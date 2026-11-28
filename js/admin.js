@@ -4781,7 +4781,7 @@ window.adminComprobarResultadosOficiales = async function() {
                 solo_pendientes: soloPendientes
             }),
             headers: { 'Content-Type': 'text/plain;charset=utf-8' }
-        });
+        }, 0);
         const data = await res.json();
 
         if (!data || data.status !== 'success') {
@@ -4833,7 +4833,7 @@ window.adminSincronizarActasOficiales = async function() {
                 password: currentPassword
             }),
             headers: { 'Content-Type': 'text/plain;charset=utf-8' }
-        });
+        }, 0);
         const data = await res.json();
         if (!data || data.status !== 'success') {
             throw new Error((data && data.message) || 'Error al sincronizar actas');

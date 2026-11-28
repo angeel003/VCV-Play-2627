@@ -157,20 +157,53 @@ export async function isModoMantenimientoActivo(db) {
     }
 }
 
+async function fetchWithTimeout(url, options = {}, defaultHeaders = {}) {
+    const { timeoutMs = 10000, headers = {}, ...rest } = options;
+    const controller = new AbortController();
+    const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+        const res = await fetch(url, {
+            headers: { 'User-Agent': 'Mozilla/5.0 (VCV-Play/Official-Checker)', ...defaultHeaders, ...headers },
+            signal: controller.signal,
+            ...rest
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status} al consultar ${url}`);
+        return { res, timer };
+    } catch (err) {
+        if (timer) clearTimeout(timer);
+        if (err && err.name === 'AbortError') {
+            throw new Error(`Tiempo de espera agotado (${Math.round(timeoutMs / 1000)}s) al consultar la federación`);
+        }
+        throw err;
+    }
+}
+
 export async function fetchJson(url, options = {}) {
-    const res = await fetch(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (VCV-Play/Official-Checker)' },
-        ...options
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status} al consultar ${url}`);
-    return res.json();
+    const { timeoutMs = 10000 } = options;
+    const { res, timer } = await fetchWithTimeout(url, options, { 'Accept': 'application/json' });
+    try {
+        return await res.json();
+    } catch (err) {
+        if (err && err.name === 'AbortError') {
+            throw new Error(`Tiempo de espera agotado (${Math.round(timeoutMs / 1000)}s) al consultar la federación`);
+        }
+        throw err;
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
 }
 
 export async function fetchText(url, options = {}) {
-    const res = await fetch(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (VCV-Play/Official-Checker)' },
-        ...options
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status} al consultar ${url}`);
-    return res.text();
+    const { timeoutMs = 10000 } = options;
+    const { res, timer } = await fetchWithTimeout(url, options);
+    try {
+        return await res.text();
+    } catch (err) {
+        if (err && err.name === 'AbortError') {
+            throw new Error(`Tiempo de espera agotado (${Math.round(timeoutMs / 1000)}s) al consultar la federación`);
+        }
+        throw err;
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
 }

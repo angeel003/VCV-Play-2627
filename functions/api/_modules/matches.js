@@ -1,7 +1,7 @@
 // ============================================================================
 // MATCHES MODULE: FORMAT MATCH, OFICIAL SCRAPER & RESULTADOS
 // ============================================================================
-import { jsonResponse, flushBatch, getMadridTimestamp, formatTsToMadridStr, isSchemaMissingErr, fetchJson, fetchText } from './shared.js';
+import { jsonResponse, flushBatch, getMadridTimestamp, formatTsToMadridStr, isSchemaMissingErr, fetchJson, fetchText, runInChunks } from './shared.js';
 import { buildMvpVotesRecuento, ensureResultadosMvpSchema } from './mvp.js';
 
 export     function formatMatch(r, resOficialMap = {}, mvpVotesMap = null, includeMvpVotes = false) {
@@ -479,25 +479,24 @@ export async function handleMatches(action, ctx) {
                 resOfMap[ro["ID Partido"]] = ro;
             }
 
-            // 7 peticiones en paralelo: 3 RFEVB (EsVoley) + 4 FVCyL (Leverade JSON API)
-            const fetchJson = async (url) => {
-                const r = await fetch(url, { headers: { 'Accept': 'application/json', 'User-Agent': 'VCVPlay-ScheduleCheck/1.0' } });
-                if (!r.ok) throw new Error(`HTTP ${r.status} en ${url}`);
-                return await r.json();
-            };
+            // 7 peticiones en paralelo con timeout para evitar bloqueos si EsVoley tarda
+            const fetchScheduleJson = (url) => fetchJson(url, {
+                timeoutMs: 12000,
+                headers: { 'Accept': 'application/json', 'User-Agent': 'VCVPlay-ScheduleCheck/1.0' }
+            });
 
             const [
                 rSm2, r1M, r1F,
                 rF2Teams, rF2Group,
                 rM2Teams, rM2Group
             ] = await Promise.allSettled([
-                fetchJson('https://intranet.esvoley.es/api/competiciones/getJornadasCalendario?grupoId=87'),
-                fetchJson('https://intranet.esvoley.es/api/competiciones/getJornadasCalendario?grupoId=100'),
-                fetchJson('https://intranet.esvoley.es/api/competiciones/getJornadasCalendario?grupoId=237'),
-                fetchJson('https://api.leverade.com/tournaments/1340439?include=teams'),
-                fetchJson('https://api.leverade.com/groups/3714977?include=rounds.matches.facility'),
-                fetchJson('https://api.leverade.com/tournaments/1340440?include=teams'),
-                fetchJson('https://api.leverade.com/groups/3706780?include=rounds.matches.facility')
+                fetchScheduleJson('https://intranet.esvoley.es/api/competiciones/getJornadasCalendario?grupoId=87'),
+                fetchScheduleJson('https://intranet.esvoley.es/api/competiciones/getJornadasCalendario?grupoId=100'),
+                fetchScheduleJson('https://intranet.esvoley.es/api/competiciones/getJornadasCalendario?grupoId=237'),
+                fetchScheduleJson('https://api.leverade.com/tournaments/1340439?include=teams'),
+                fetchScheduleJson('https://api.leverade.com/groups/3714977?include=rounds.matches.facility'),
+                fetchScheduleJson('https://api.leverade.com/tournaments/1340440?include=teams'),
+                fetchScheduleJson('https://api.leverade.com/groups/3706780?include=rounds.matches.facility')
             ]);
 
             const sourceErrors = [];
@@ -955,31 +954,66 @@ export async function handleMatches(action, ctx) {
                 resOfMap[ro["ID Partido"]] = ro;
             }
 
-            const fetchJson = async (url) => {
-                const r = await fetch(url, { headers: { 'Accept': 'application/json', 'User-Agent': 'VCVPlay-ResultsCheck/1.0' } });
-                if (!r.ok) throw new Error(`HTTP ${r.status} en ${url}`);
-                return await r.json();
-            };
+            const fetchFedJson = (url) => fetchJson(url, {
+                timeoutMs: 9000,
+                headers: { 'Accept': 'application/json', 'User-Agent': 'VCVPlay-ResultsCheck/1.0' }
+            });
 
             const sourceErrors = [];
+            const nowMs = Date.now();
 
-            // 1. Peticiones en paralelo para Leverade y calendarios RFEVB
+            // 1. Pre-filtrar candidatos directamente desde BD (evita descargar calendarios completos de EsVoley)
+            const formattedMatches = dbRows.map(rawRow => formatMatch(rawRow, resOfMap, null, false));
+            const rfevbCandidates = [];
+            let hasFvcl2F = false;
+            let hasFvcl2M = false;
+
+            for (const m of formattedMatches) {
+                const id = m.id_partido || '';
+                const dbSets = String(m.oficial_sets || '').trim();
+                const dbTs = Number(m.timestamp || 0);
+
+                // Un partido futuro (más de 2 horas tras la hora actual) aún no se ha jugado
+                if (dbTs > nowMs + 2 * 3600 * 1000) continue;
+                if (soloPendientes && dbSets !== '') continue;
+
+                if (id.startsWith('RFEVB_')) {
+                    const pId = id.replace('RFEVB_', '').trim();
+                    if (pId && !isNaN(Number(pId))) {
+                        rfevbCandidates.push({ pId, mId: id, jornada: m.jornada_eq || '' });
+                    }
+                } else if (id.startsWith('FVCL_')) {
+                    const cat = (m.categoria || '').toLowerCase();
+                    if (cat.includes('fem')) hasFvcl2F = true;
+                    else hasFvcl2M = true;
+                }
+            }
+
+            // 2. Consultar en paralelo solo las fuentes necesarias (con timeout por petición)
+            const skippedPromise = Promise.resolve({ status: 'skipped' });
             const [
-                rSm2, r1M, r1F,
-                rF2Teams, rF2Group,
-                rM2Teams, rM2Group
-            ] = await Promise.allSettled([
-                fetchJson('https://intranet.esvoley.es/api/competiciones/getJornadasCalendario?grupoId=87'),
-                fetchJson('https://intranet.esvoley.es/api/competiciones/getJornadasCalendario?grupoId=100'),
-                fetchJson('https://intranet.esvoley.es/api/competiciones/getJornadasCalendario?grupoId=237'),
-                fetchJson('https://api.leverade.com/tournaments/1340439?include=teams'),
-                fetchJson('https://api.leverade.com/groups/3714977?include=rounds.matches.results,rounds.matches.periods.results'),
-                fetchJson('https://api.leverade.com/tournaments/1340440?include=teams'),
-                fetchJson('https://api.leverade.com/groups/3706780?include=rounds.matches.results,rounds.matches.periods.results')
+                rfevbSettled,
+                leveradeRes
+            ] = await Promise.all([
+                rfevbCandidates.length > 0
+                    ? runInChunks(rfevbCandidates, 6, async (c) => {
+                        const data = await fetchFedJson(`https://intranet.esvoley.es/api/competiciones/getPartido?partidoId=${c.pId}`);
+                        return { ...c, data: data?.content || null };
+                    })
+                    : Promise.resolve([]),
+                Promise.allSettled([
+                    hasFvcl2F ? fetchFedJson('https://api.leverade.com/tournaments/1340439?include=teams') : skippedPromise,
+                    hasFvcl2F ? fetchFedJson('https://api.leverade.com/groups/3714977?include=rounds.matches.results,rounds.matches.periods.results') : skippedPromise,
+                    hasFvcl2M ? fetchFedJson('https://api.leverade.com/tournaments/1340440?include=teams') : skippedPromise,
+                    hasFvcl2M ? fetchFedJson('https://api.leverade.com/groups/3706780?include=rounds.matches.results,rounds.matches.periods.results') : skippedPromise
+                ])
             ]);
 
-            // 2. Parsear Leverade (2F y 2M)
-            const parseLeveradeGroup = (tRes, gRes, label) => {
+            const [rF2Teams, rF2Group, rM2Teams, rM2Group] = leveradeRes;
+
+            // 3. Parsear Leverade (2F y 2M) solo si había candidatos
+            const parseLeveradeGroup = (tRes, gRes, label, needed) => {
+                if (!needed) return [];
                 if (tRes.status !== 'fulfilled' || gRes.status !== 'fulfilled') {
                     const err = tRes.status !== 'fulfilled' ? tRes.reason?.message : gRes.reason?.message;
                     sourceErrors.push(`${label}: ${err || 'Error de red'}`);
@@ -1045,54 +1079,19 @@ export async function handleMatches(action, ctx) {
                 }).filter(x => Boolean(x.sets));
             };
 
-            const fvcl2F = parseLeveradeGroup(rF2Teams, rF2Group, 'FVCyL 2ª Fem.');
-            const fvcl2M = parseLeveradeGroup(rM2Teams, rM2Group, 'FVCyL 2ª Masc.');
+            const fvcl2F = parseLeveradeGroup(rF2Teams, rF2Group, 'FVCyL 2ª Fem.', hasFvcl2F);
+            const fvcl2M = parseLeveradeGroup(rM2Teams, rM2Group, 'FVCyL 2ª Masc.', hasFvcl2M);
 
-            // 3. Obtener detalle de partidos RFEVB candidatos
-            const nowMs = Date.now();
-            const rfevbCandidates = [];
-            const rfevbSources = [
-                { label: 'RFEVB SM2', res: rSm2 },
-                { label: 'RFEVB 1ª Masc.', res: r1M },
-                { label: 'RFEVB 1ª Fem.', res: r1F }
-            ];
-            for (const src of rfevbSources) {
-                if (src.res.status !== 'fulfilled') {
-                    sourceErrors.push(`${src.label}: ${src.res.reason?.message || 'Error de red'}`);
+            // 4. Parsear resultados de RFEVB obtenidos por getPartido
+            const rfevbResultsMap = new Map();
+            let rfevbFailedCount = 0;
+            for (const settled of rfevbSettled) {
+                if (settled.status !== 'fulfilled') {
+                    rfevbFailedCount++;
                     continue;
                 }
-                const jornadas = (src.res.value && src.res.value.content) || [];
-                for (const j of jornadas) {
-                    for (const p of (j.partidos || [])) {
-                        const mId = 'RFEVB_' + p.id;
-                        const dbMatchRow = dbRows.find(r => (r.ID_Partido || '') === mId);
-                        if (!dbMatchRow) continue;
-
-                        const ro = resOfMap[mId] || {};
-                        const dbSets = String(ro["Sets Oficial"] || '').trim();
-                        if (soloPendientes && dbSets !== '') continue;
-
-                        let tsEst = Number(dbMatchRow.timestamp || 0);
-                        if (tsEst > nowMs + 72 * 3600 * 1000) continue;
-
-                        rfevbCandidates.push({ pId: p.id, mId: mId, jornada: j.numero });
-                    }
-                }
-            }
-
-            // Consultar getPartido en paralelo para candidatos RFEVB
-            const rfevbDetails = await Promise.all(rfevbCandidates.map(async (c) => {
-                try {
-                    const data = await fetchJson(`https://intranet.esvoley.es/api/competiciones/getPartido?partidoId=${c.pId}`);
-                    return { ...c, data: data?.content || null };
-                } catch (e) {
-                    return { ...c, data: null };
-                }
-            }));
-
-            const rfevbResultsMap = new Map();
-            for (const item of rfevbDetails) {
-                if (!item.data) continue;
+                const item = settled.value;
+                if (!item || !item.data) continue;
                 const d = item.data;
                 const sL = Number(d.sets_local || 0);
                 const sV = Number(d.sets_visitante || 0);
@@ -1126,14 +1125,16 @@ export async function handleMatches(action, ctx) {
                     });
                 }
             }
+            if (rfevbFailedCount > 0) {
+                sourceErrors.push(`RFEVB EsVoley: ${rfevbFailedCount} partido(s) no respondieron a tiempo`);
+            }
 
-            // 4. Comparar resultados con la BD
+            // 5. Comparar resultados con la BD
             const resultsDiff = [];
             let rfevbChecked = 0;
             let fvclChecked = 0;
 
-            for (const rawRow of dbRows) {
-                const m = formatMatch(rawRow, resOfMap, null, false);
+            for (const m of formattedMatches) {
                 const id = m.id_partido || '';
                 const dbSets = String(m.oficial_sets || '').trim();
                 const dbParc = String(m.oficial_parciales || '').trim();
@@ -1477,24 +1478,27 @@ export async function handleMatches(action, ctx) {
             });
         }
 
-        // 3. Consultar getPartido de RFEVB (EsVoley) en paralelo para los candidatos
-        const details = await Promise.all(candidates.map(async (c) => {
-            try {
-                const data = await fetchJson(`https://intranet.esvoley.es/api/competiciones/getPartido?partidoId=${c.pId}`, {
-                    headers: { 'Accept': 'application/json', 'User-Agent': 'VCVPlay-ActasSync/1.0' }
-                });
-                return { ...c, data: data?.content || null };
-            } catch (e) {
-                return { ...c, data: null };
-            }
-        }));
+        // 3. Consultar getPartido de RFEVB (EsVoley) en bloques de 6 con timeout
+        let failedCount = 0;
+        const settledDetails = await runInChunks(candidates, 6, async (c) => {
+            const data = await fetchJson(`https://intranet.esvoley.es/api/competiciones/getPartido?partidoId=${c.pId}`, {
+                timeoutMs: 9000,
+                headers: { 'Accept': 'application/json', 'User-Agent': 'VCVPlay-ActasSync/1.0' }
+            });
+            return { ...c, data: data?.content || null };
+        });
 
         // 4. Guardar SOLO el acta oficial y streaming (SIN tocar sets ni resultados ni recalcular porras)
         const updatedMatches = [];
         const stmts = [];
 
-        for (const item of details) {
-            if (!item.data) continue;
+        for (const settled of settledDetails) {
+            if (settled.status !== 'fulfilled') {
+                failedCount++;
+                continue;
+            }
+            const item = settled.value;
+            if (!item || !item.data) continue;
             const d = item.data;
 
             let actaUrl = null;
@@ -1555,10 +1559,13 @@ export async function handleMatches(action, ctx) {
             status: 'success',
             checked: candidates.length,
             actas_added: updatedMatches.length,
+            errors_count: failedCount,
             matches: updatedMatches,
             message: updatedMatches.length > 0
                 ? `Se han encontrado y vinculado automáticamente ${updatedMatches.length} actas oficiales de RFEVB.`
-                : `Se comprobaron ${candidates.length} partidos jugados sin acta, pero la federación aún no ha publicado actas nuevas.`,
+                : (failedCount > 0
+                    ? `Se intentaron comprobar ${candidates.length} partidos sin acta, pero la RFEVB (EsVoley) no respondió en ${failedCount} de ellos.`
+                    : `Se comprobaron ${candidates.length} partidos jugados sin acta, pero la federación aún no ha publicado actas nuevas.`),
             timestamp: nowMs,
             fecha_hora: nowFechaHora
         });
