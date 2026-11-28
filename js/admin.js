@@ -4438,7 +4438,7 @@ window.adminComprobarHorariosOficiales = async function() {
                 incluir_pasados: incluirPasados
             }),
             headers: { 'Content-Type': 'text/plain;charset=utf-8' }
-        });
+        }, 0);
         const data = await res.json();
 
         if (!data || data.status !== 'success') {

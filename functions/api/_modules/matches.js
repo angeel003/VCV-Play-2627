@@ -479,9 +479,50 @@ export async function handleMatches(action, ctx) {
                 resOfMap[ro["ID Partido"]] = ro;
             }
 
+            // Helper reutilizable para parsear fecha/hora de RFEVB (incluyendo hora peninsular de Canarias)
+            const parseRfevbSchedule = (rawFechaStr, rawHoraStr) => {
+                const rawFecha = String(rawFechaStr || '').trim();
+                const rawHora = String(rawHoraStr || '').trim();
+                const penMatch = rawHora.match(/\((\d{1,2}:\d{2})\s*en\s*la\s*pen[ií]nsula\)/i);
+                const baseMatch = rawHora.match(/(\d{1,2}:\d{2})/);
+                const esCanarias = Boolean(penMatch);
+                const horaFinal = penMatch ? penMatch[1].padStart(5, '0') : (baseMatch ? baseMatch[1].padStart(5, '0') : '');
+
+                let fedTs = 0;
+                let fedFechaStr = 'Sin fecha';
+                if (rawFecha && horaFinal) {
+                    const fParts = rawFecha.split('/').map(Number);
+                    const hParts = horaFinal.split(':').map(Number);
+                    if (fParts.length === 3 && hParts.length === 2 && !fParts.some(isNaN) && !hParts.some(isNaN)) {
+                        let [d, mo, y] = fParts;
+                        let [hh, mm] = hParts;
+                        if (esCanarias && baseMatch) {
+                            const localH = parseInt(baseMatch[1].split(':')[0], 10);
+                            if (localH >= 23 && hh === 0) {
+                                const nextDay = new Date(Date.UTC(y, mo - 1, d + 1));
+                                y = nextDay.getUTCFullYear();
+                                mo = nextDay.getUTCMonth() + 1;
+                                d = nextDay.getUTCDate();
+                            }
+                        }
+                        fedTs = getMadridTimestamp(y, mo - 1, d, hh, mm);
+                        fedFechaStr = formatTsToMadridStr(fedTs);
+                    }
+                }
+                return { fedTs, fedFechaStr, esCanarias, rawHora };
+            };
+
+            const nowMs = Date.now();
+            const getRfevbGroupKey = (catStr) => {
+                const u = String(catStr || '').toUpperCase();
+                if (u.includes('SM2') || u.includes('SUPERLIGA')) return 'SM2';
+                if (u.includes('FEM')) return '1F';
+                return '1M';
+            };
+
             // 7 peticiones en paralelo con timeout para evitar bloqueos si EsVoley tarda
-            const fetchScheduleJson = (url) => fetchJson(url, {
-                timeoutMs: 12000,
+            const fetchScheduleJson = (url, timeoutMs = 13500) => fetchJson(url, {
+                timeoutMs,
                 headers: { 'Accept': 'application/json', 'User-Agent': 'VCVPlay-ScheduleCheck/1.0' }
             });
 
@@ -493,70 +534,95 @@ export async function handleMatches(action, ctx) {
                 fetchScheduleJson('https://intranet.esvoley.es/api/competiciones/getJornadasCalendario?grupoId=87'),
                 fetchScheduleJson('https://intranet.esvoley.es/api/competiciones/getJornadasCalendario?grupoId=100'),
                 fetchScheduleJson('https://intranet.esvoley.es/api/competiciones/getJornadasCalendario?grupoId=237'),
-                fetchScheduleJson('https://api.leverade.com/tournaments/1340439?include=teams'),
-                fetchScheduleJson('https://api.leverade.com/groups/3714977?include=rounds.matches.facility'),
-                fetchScheduleJson('https://api.leverade.com/tournaments/1340440?include=teams'),
-                fetchScheduleJson('https://api.leverade.com/groups/3706780?include=rounds.matches.facility')
+                fetchScheduleJson('https://api.leverade.com/tournaments/1340439?include=teams', 10000),
+                fetchScheduleJson('https://api.leverade.com/groups/3714977?include=rounds.matches.facility', 10000),
+                fetchScheduleJson('https://api.leverade.com/tournaments/1340440?include=teams', 10000),
+                fetchScheduleJson('https://api.leverade.com/groups/3706780?include=rounds.matches.facility', 10000)
             ]);
 
             const sourceErrors = [];
 
             // 1. Indexar partidos RFEVB por ID ('RFEVB_' + id)
             const rfevbMap = new Map();
+            const failedRfevbGroups = new Set();
             const rfevbSources = [
-                { label: 'RFEVB SM2', res: rSm2 },
-                { label: 'RFEVB 1ª Masc.', res: r1M },
-                { label: 'RFEVB 1ª Fem.', res: r1F }
+                { key: 'SM2', label: 'RFEVB SM2', res: rSm2 },
+                { key: '1M', label: 'RFEVB 1ª Masc.', res: r1M },
+                { key: '1F', label: 'RFEVB 1ª Fem.', res: r1F }
             ];
             for (const src of rfevbSources) {
                 if (src.res.status !== 'fulfilled') {
-                    sourceErrors.push(`${src.label}: ${src.res.reason ? src.res.reason.message : 'Error de red'}`);
+                    failedRfevbGroups.add(src.key);
+                    sourceErrors.push(`${src.label} (usando respaldo por partido): ${src.res.reason ? src.res.reason.message : 'Error de red'}`);
                     continue;
                 }
                 const jornadas = (src.res.value && src.res.value.content) || [];
                 for (const j of jornadas) {
                     for (const p of (j.partidos || [])) {
-                        const rawFecha = String(p.fecha || '').trim(); // DD/MM/YYYY
-                        const rawHora = String(p.hora || '').trim();   // HH:mm o "12:00 (13:00 en la Península)"
-                        const penMatch = rawHora.match(/\((\d{1,2}:\d{2})\s*en\s*la\s*pen[ií]nsula\)/i);
-                        const baseMatch = rawHora.match(/(\d{1,2}:\d{2})/);
-                        const esCanarias = Boolean(penMatch);
-                        const horaFinal = penMatch ? penMatch[1].padStart(5, '0') : (baseMatch ? baseMatch[1].padStart(5, '0') : '');
-
-                        let fedTs = 0;
-                        let fedFechaStr = 'Sin fecha';
-                        if (rawFecha && horaFinal) {
-                            const fParts = rawFecha.split('/').map(Number);
-                            const hParts = horaFinal.split(':').map(Number);
-                            if (fParts.length === 3 && hParts.length === 2 && !fParts.some(isNaN) && !hParts.some(isNaN)) {
-                                let [d, mo, y] = fParts;
-                                let [hh, mm] = hParts;
-                                // Por seguridad si un partido en Canarias empezara a las 23:xx local (00:xx peninsular del día siguiente)
-                                if (esCanarias && baseMatch) {
-                                    const localH = parseInt(baseMatch[1].split(':')[0], 10);
-                                    if (localH >= 23 && hh === 0) {
-                                        const nextDay = new Date(Date.UTC(y, mo - 1, d + 1));
-                                        y = nextDay.getUTCFullYear();
-                                        mo = nextDay.getUTCMonth() + 1;
-                                        d = nextDay.getUTCDate();
-                                    }
-                                }
-                                fedTs = getMadridTimestamp(y, mo - 1, d, hh, mm);
-                                fedFechaStr = formatTsToMadridStr(fedTs);
-                            }
-                        }
+                        const parsed = parseRfevbSchedule(p.fecha, p.hora);
                         rfevbMap.set('RFEVB_' + p.id, {
                             id: 'RFEVB_' + p.id,
                             jornada: j.numero,
-                            fed_fecha: fedFechaStr,
-                            fed_ts: fedTs,
+                            fed_fecha: parsed.fedFechaStr,
+                            fed_ts: parsed.fedTs,
                             pabellon: String(p.pabellon || '').trim(),
-                            es_canarias: esCanarias,
-                            raw_hora: rawHora,
+                            es_canarias: parsed.esCanarias,
+                            raw_hora: parsed.rawHora,
                             local: p.equipo_local || p.nombre_equipo_local || '',
                             visitante: p.equipo_visitante || p.nombre_equipo_visitante || '',
                             postponed: Boolean(p.esAplazado),
                             canceled: Boolean(p.esSuspendido)
+                        });
+                    }
+                }
+            }
+
+            // Respaldo automático con getPartido si alguna categoría RFEVB falló/agotó timeout en getJornadasCalendario
+            if (failedRfevbGroups.size > 0) {
+                const fallbackCandidates = [];
+                for (const rawRow of dbRows) {
+                    const m = formatMatch(rawRow, resOfMap, null, false);
+                    const id = m.id_partido || '';
+                    if (!id.startsWith('RFEVB_')) continue;
+                    if (!failedRfevbGroups.has(getRfevbGroupKey(m.categoria))) continue;
+                    const pId = id.replace('RFEVB_', '').trim();
+                    if (!pId || isNaN(Number(pId))) continue;
+
+                    const estado = String(m.estado || '').toUpperCase();
+                    const hasOfficialResult = Boolean(m.oficial_sets && String(m.oficial_sets).trim() !== '');
+                    const dbTs = Number(m.timestamp || 0);
+                    const isPast = hasOfficialResult || estado === 'CERRADO' || estado === 'FINALIZADO' || (dbTs > 0 && dbTs < nowMs - 12 * 3600 * 1000);
+                    if (!incluirPasados && isPast) continue;
+
+                    fallbackCandidates.push({ id, pId, jornada: m.jornada_eq || '', dbTs });
+                }
+                fallbackCandidates.sort((a, b) => (a.dbTs || 0) - (b.dbTs || 0));
+                const limitedFallback = fallbackCandidates.slice(0, 24);
+                if (limitedFallback.length > 0) {
+                    const fbSettled = await runInChunks(limitedFallback, 6, async (c) => {
+                        const data = await fetchScheduleJson(`https://intranet.esvoley.es/api/competiciones/getPartido?partidoId=${c.pId}`, 7500);
+                        return { ...c, data: data?.content || null };
+                    });
+                    for (const s of fbSettled) {
+                        if (s.status !== 'fulfilled' || !s.value || !s.value.data) continue;
+                        const d = s.value.data;
+                        const fh = String(d.fecha_hora || '').trim();
+                        const spaceIdx = fh.indexOf(' ');
+                        const rawFecha = spaceIdx > 0 ? fh.slice(0, spaceIdx) : (d.fecha || '');
+                        const rawHora = spaceIdx > 0 ? fh.slice(spaceIdx + 1) : (d.hora || '');
+                        const parsed = parseRfevbSchedule(rawFecha, rawHora);
+                        rfevbMap.set(s.value.id, {
+                            id: s.value.id,
+                            jornada: s.value.jornada,
+                            fed_fecha: parsed.fedFechaStr,
+                            fed_ts: parsed.fedTs,
+                            pabellon: String(d.pabellon || '').trim(),
+                            es_canarias: parsed.esCanarias,
+                            raw_hora: parsed.rawHora,
+                            local: d.equipo_local || '',
+                            visitante: d.equipo_visitante || '',
+                            postponed: Boolean(d.esAplazado),
+                            canceled: Boolean(d.esSuspendido)
                         });
                     }
                 }
@@ -650,7 +716,6 @@ export async function handleMatches(action, ctx) {
                 if (n.includes('salamanca')) return 'salamanca';
                 return n.replace(/\s+/g, '');
             };
-            const nowMs = Date.now();
             const changes = [];
             let rfevbChecked = 0;
             let fvclChecked = 0;
