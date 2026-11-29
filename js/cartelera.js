@@ -90,13 +90,15 @@ window.renderCarteleraHTML = function(data) {
 
                 let safeLocalName = (window.getEscudoSlug ? window.getEscudoSlug(localTeamName) : localTeamName.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, ''));
                 let safeVisitName = (window.getEscudoSlug ? window.getEscudoSlug(visitTeamName) : visitTeamName.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, ''));
-                let localLogo = `<picture><source srcset="files/images/escudos/${safeLocalName}.webp?v=20261129_v3" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeLocalName}.png?v=20261129_v3" alt="${localTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\\'font-weight:900; font-size: 1.2rem;\\'>${localAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
-                let visitLogo = `<picture><source srcset="files/images/escudos/${safeVisitName}.webp?v=20261129_v3" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeVisitName}.png?v=20261129_v3" alt="${visitTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\\'font-weight:900; font-size: 1.2rem;\\'>${visitAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
+                let localLogo = `<picture><source srcset="files/images/escudos/${safeLocalName}.webp?v=20261129_v4" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeLocalName}.png?v=20261129_v4" alt="${localTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\\'font-weight:900; font-size: 1.2rem;\\'>${localAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
+                let visitLogo = `<picture><source srcset="files/images/escudos/${safeVisitName}.webp?v=20261129_v4" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeVisitName}.png?v=20261129_v4" alt="${visitTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\\'font-weight:900; font-size: 1.2rem;\\'>${visitAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
                 
                 
-                let btnStreaming = eq.streaming 
-                    ? `<a href="${eq.streaming}" target="_blank" class="btn-streaming-v2 active" style="text-decoration:none;"><i data-lucide="play" style="width:14px;height:14px;"></i> Streaming</a>` 
-                    : `<button class="btn-streaming-v2 disabled" disabled><i data-lucide="play-square" style="width:14px;height:14px;"></i> Sin enlace</button>`;
+                let btnStreaming = (typeof window.buildStreamingBtnHtml === 'function')
+                    ? window.buildStreamingBtnHtml(eq)
+                    : (eq.streaming
+                        ? `<a href="${eq.streaming}" target="_blank" class="btn-streaming-v2 active" style="text-decoration:none;"><i data-lucide="play" style="width:14px;height:14px;"></i> Streaming</a>`
+                        : `<button class="btn-streaming-v2 disabled" disabled><i data-lucide="play-square" style="width:14px;height:14px;"></i> Sin enlace</button>`);
 
                 let catFilename = eq.categoria + ".svg";
                 let catLower = (eq.categoria || "").toLowerCase();
@@ -278,8 +280,8 @@ window.renderCarteleraHTML = function(data) {
                             <div style="display:inline-flex; align-items:center; justify-content:center; gap:6px;">
                                 <span>+${pPts} pts</span>
                                 <picture style="display:inline-flex; vertical-align:middle;">
-                                    <source srcset="files/images/escudos/${winnerSafe}.webp?v=20261129_v3" type="image/webp">
-                                    <img loading="lazy" src="files/images/escudos/${winnerSafe}.png?v=20261129_v3" alt="" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\'font-weight:800; font-size:0.75rem;\'>${winnerAbrev}</span>';" style="width:22px; height:22px; object-fit:contain;">
+                                    <source srcset="files/images/escudos/${winnerSafe}.webp?v=20261129_v4" type="image/webp">
+                                    <img loading="lazy" src="files/images/escudos/${winnerSafe}.png?v=20261129_v4" alt="" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\'font-weight:800; font-size:0.75rem;\'>${winnerAbrev}</span>';" style="width:22px; height:22px; object-fit:contain;">
                                 </picture>
                             </div>`;
                         } else {
@@ -468,7 +470,7 @@ window.renderCarteleraHTML = function(data) {
                                 ${isDerby && localGana ? '<span class="derby-win-pill">🏆 GANA</span>' : ''}
                             </div>
                             <div class="vs-divider-v2" style="display:flex; flex-direction:column; align-items:center; gap:3px; min-width:85px;">
-                                <div style="font-size: 0.68rem; color:var(--vcv-dorado); font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">
+                                <div style="font-size: 0.68rem; color:var(--vcv-dorado); font-weight:800; text-transform:uppercase; letter-spacing:0.5px; opacity:0.52;">
                                     J. ${eq.jornada_eq || '-'}
                                 </div>
                                 ${hasOfficialSets ? `
@@ -480,7 +482,7 @@ window.renderCarteleraHTML = function(data) {
                                 <span style="font-size:0.62rem; font-weight:800; letter-spacing:0.5px; padding:1px 6px; border-radius:4px; background:rgba(255,255,255,0.08); color:var(--text-muted);">
                                     FINAL
                                 </span>` : `
-                                <div style="font-size: 0.85rem; font-weight:900; color:var(--text-muted);">VS</div>
+                                <div style="font-size: 0.85rem; font-weight:900; color:var(--text-muted); opacity:0.45;">VS</div>
                                 <span style="font-size:0.62rem; font-weight:800; padding:1px 6px; border-radius:4px; background:rgba(230,126,34,0.15); color:#e67e22; border:1px solid rgba(230,126,34,0.3);">EN JUEGO</span>
                                 `}
                                 ${btnStreaming}
@@ -493,6 +495,7 @@ window.renderCarteleraHTML = function(data) {
                             </div>
                         </div>
 
+                        <div class="stream-inline-slot"></div>
                         ${parcialesHtml}
                         ${tuPronosticoBannerHtml}
                         ${mvpHtml}
@@ -648,8 +651,8 @@ window.renderCarteleraHTML = function(data) {
                               <span class="team-role-v2" style="color: var(--success)">LOCAL</span>
                             </div>
                             <div class="vs-divider-v2" style="display:flex; flex-direction:column; align-items:center; gap:6px;">
-                              <div style="font-size:0.75rem; color:var(--text-muted); font-weight:800; background:var(--bg-general); padding:2px 8px; border-radius:12px; border:1px solid var(--border-color); margin-bottom:-4px; white-space:nowrap;">J. ${eq.jornada_eq}</div>
-                              <div>VS</div>
+                              <div style="font-size:0.75rem; color:var(--text-muted); font-weight:800; background:var(--bg-general); padding:2px 8px; border-radius:12px; border:1px solid var(--border-color); margin-bottom:-4px; white-space:nowrap; opacity:0.52;">J. ${eq.jornada_eq}</div>
+                              <div style="opacity:0.45;">VS</div>
                               ${btnStreaming}
                             </div>
                             <div class="team-box-v2">
@@ -658,6 +661,7 @@ window.renderCarteleraHTML = function(data) {
                               <span class="team-role-v2" style="color: var(--text-muted)">VISITANTE</span>
                             </div>
                         </div>
+                        <div class="stream-inline-slot"></div>
                         <div style="text-align: center; margin-top: 10px; margin-bottom: 5px;">
                             <div class="reloj-partido" data-ts="${eq.timestamp}" data-eq="${eq.id_partido}" style="display:inline-block;"></div>
                         </div>

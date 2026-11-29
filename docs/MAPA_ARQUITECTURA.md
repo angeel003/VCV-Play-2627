@@ -35,6 +35,7 @@ Ruta base: functions/api/
 - js/
   - js/auth.js: Manejo de sesion, login, registro, recuperacion de credenciales y desconexion.
   - js/cartelera.js: Renderizado de tarjetas de partidos, badges de estado y enlaces a actas oficiales.
+  - js/stream_player.js: Mini-reproductor de streaming dentro de tarjetas, ventana flotante PiP y pantalla completa.
   - js/cartelera_interactive.js: Eventos interactivos de pronosticos (stepper de puntos, seleccion de sets, comparador).
   - js/clasificacion.js: Clasificacion de ligas (General, 1ª Vuelta, 2ª Vuelta, Ultimas 4), podios, perfil e insignias.
   - js/share_cards.js: Base y utilidades para tarjetas compartibles en Canvas.

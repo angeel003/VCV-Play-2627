@@ -130,6 +130,7 @@ Construida sobre una arquitectura Serverless Edge con **Cloudflare Pages**, **Cl
 | `js/admin_users.js` | Submódulo admin para solicitudes de registro, usuarios, ligas, insignias y plantillas. |
 | `js/admin_federaciones.js` | Submódulo admin para consulta/sincronización de actas, marcadores y horarios RFEVB/FVCL. |
 | `js/cartelera.js` | Renderizado de tarjetas de partidos, relojes de cuenta atrás y pronósticos de temporada. |
+| `js/stream_player.js` | Mini-reproductor inline, ventana flotante / Picture-in-Picture y resolución de enlaces de streaming. |
 | `js/cartelera_interactive.js` | Interacción de porras, votación MVP y comparativa de jugadores. |
 | `js/clasificacion.js` | Clasificación de ligas (General, 1ª Vuelta, 2ª Vuelta, Últimas 4), podios, perfil e insignias. |
 | `js/share_cards.js` | Utilidades base para generación y descarga/compartición de tarjetas Canvas. |

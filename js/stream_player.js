@@ -1,0 +1,593 @@
+// ============================================================================
+// STREAM PLAYER MODULE: MINI-REPRODUCTOR INLINE, FLOTANTE IN-APP Y PIP EXTERNO
+// ============================================================================
+(function() {
+    const state = {
+        activeMatchId: null,
+        mode: null, // 'inline' | 'floating' | 'docpip'
+        inlineSlot: null,
+        pipWindow: null,
+        minimized: false
+    };
+
+    function findMatchById(matchId) {
+        const data = window.appData || {};
+        const lists = [data.equipos, data.todos_partidos, data.calendario_procesado];
+        for (const arr of lists) {
+            if (!Array.isArray(arr)) continue;
+            const found = arr.find(m => m && String(m.id_partido) === String(matchId));
+            if (found) return found;
+        }
+        return null;
+    }
+
+    function escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    window.resolveStreamSource = function(rawUrl) {
+        const cleanUrl = String(rawUrl || '').trim();
+        if (!cleanUrl) return { canEmbed: false, kind: 'external', provider: 'Streaming', embedUrl: '', rawUrl: '' };
+
+        let parsed;
+        try {
+            parsed = new URL(cleanUrl);
+        } catch (e) {
+            return { canEmbed: false, kind: 'external', provider: 'Streaming', embedUrl: '', rawUrl: cleanUrl };
+        }
+
+        const host = parsed.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+        const path = parsed.pathname || '';
+
+        // 1. YouTube (watch, live, youtu.be, shorts, embed)
+        let ytId = '';
+        if (host === 'youtu.be') {
+            ytId = path.replace(/^\/+/, '').split('/')[0];
+        } else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+            if (path.startsWith('/watch')) {
+                ytId = parsed.searchParams.get('v') || '';
+            } else {
+                const segs = path.replace(/^\/+/, '').split('/');
+                if (['live', 'embed', 'shorts', 'v'].includes(segs[0]) && segs[1]) {
+                    ytId = segs[1];
+                }
+            }
+        }
+        if (ytId) {
+            const safeYtId = encodeURIComponent(ytId);
+            return {
+                canEmbed: true,
+                kind: 'iframe',
+                provider: 'YouTube',
+                embedUrl: `https://www.youtube.com/embed/${safeYtId}?autoplay=1&rel=0&playsinline=1&modestbranding=1`,
+                rawUrl: cleanUrl
+            };
+        }
+
+        // 2. Twitch (canal o VOD)
+        if (host === 'twitch.tv') {
+            const parentHost = (window.location && window.location.hostname) ? window.location.hostname : 'localhost';
+            const segs = path.replace(/^\/+/, '').split('/').filter(Boolean);
+            if (segs[0] === 'videos' && segs[1]) {
+                return {
+                    canEmbed: true,
+                    kind: 'iframe',
+                    provider: 'Twitch',
+                    embedUrl: `https://player.twitch.tv/?video=${encodeURIComponent(segs[1])}&parent=${encodeURIComponent(parentHost)}&autoplay=true`,
+                    rawUrl: cleanUrl
+                };
+            }
+            if (segs[0]) {
+                return {
+                    canEmbed: true,
+                    kind: 'iframe',
+                    provider: 'Twitch',
+                    embedUrl: `https://player.twitch.tv/?channel=${encodeURIComponent(segs[0])}&parent=${encodeURIComponent(parentHost)}&autoplay=true`,
+                    rawUrl: cleanUrl
+                };
+            }
+        }
+
+        // 3. Vimeo
+        if (host === 'vimeo.com') {
+            const vid = path.replace(/^\/+/, '').split('/')[0];
+            if (vid && /^\d+$/.test(vid)) {
+                return {
+                    canEmbed: true,
+                    kind: 'iframe',
+                    provider: 'Vimeo',
+                    embedUrl: `https://player.vimeo.com/video/${vid}?autoplay=1`,
+                    rawUrl: cleanUrl
+                };
+            }
+        }
+
+        // 4. Siroko TV (/tv/es/embed/12345 directo o /tv/es/video/... pendiente de resolver)
+        if (host === 'siroko.com' && path.startsWith('/tv/')) {
+            if (/\/tv\/(?:[a-z]{2}\/)?embed\/\d+/i.test(path)) {
+                return {
+                    canEmbed: true,
+                    kind: 'iframe',
+                    provider: 'Siroko TV',
+                    embedUrl: `${parsed.origin}${path}`,
+                    rawUrl: cleanUrl
+                };
+            }
+            const knownEntry = LOCAL_SIROKO_EMBEDS[path];
+            if (knownEntry && typeof knownEntry === 'object' && knownEntry.isLive) {
+                return {
+                    canEmbed: false,
+                    isLive: true,
+                    needsResolve: true,
+                    kind: 'external',
+                    provider: 'Siroko TV',
+                    embedUrl: '',
+                    rawUrl: cleanUrl,
+                    cacheKey: path
+                };
+            }
+            const knownPathEmb = typeof knownEntry === 'string' ? knownEntry : '';
+            return {
+                canEmbed: Boolean(knownPathEmb),
+                needsResolve: true,
+                kind: knownPathEmb ? 'iframe' : 'external',
+                provider: 'Siroko TV',
+                embedUrl: knownPathEmb || '',
+                rawUrl: cleanUrl,
+                cacheKey: path
+            };
+        }
+
+        // 5. Archivo multimedia directo
+        if (/\.(mp4|webm|ogg|m3u8)(\?|$)/i.test(cleanUrl)) {
+            return {
+                canEmbed: true,
+                kind: 'video',
+                provider: 'Vídeo Directo',
+                embedUrl: cleanUrl,
+                rawUrl: cleanUrl
+            };
+        }
+
+        // 6. Plataformas que bloquean iframe (TikTok, etc.)
+        let provider = 'Web Externa';
+        if (host.includes('tiktok.com')) provider = 'TikTok';
+        else if (host.includes('instagram.com')) provider = 'Instagram';
+        else if (host.includes('facebook.com') || host.includes('fb.watch')) provider = 'Facebook';
+
+        return {
+            canEmbed: false,
+            kind: 'external',
+            provider,
+            embedUrl: '',
+            rawUrl: cleanUrl
+        };
+    };
+
+    const LOCAL_SIROKO_EMBEDS = {
+        '/tv/es/video/sm2-26-27-gr-c-jornada-1-universidad-de-granada-universidad-de-valladolid-vcv': 'https://www.siroko.com/tv/es/embed/9597',
+        '/tv/es/video/sm2-gr-c-26-27-jornada-2-universidad-de-valladolid-vcv-cde-parla-voley': 'https://www.siroko.com/tv/es/embed/9759',
+        '/tv/es/video/sm2-jornada-4-universidad-de-valladolid-vcv-club-voleibol-oviedo': 'https://www.siroko.com/tv/es/embed/10082',
+        '/tv/es/video/sm2-grupo-c-26-27-jornada-5-club-voleibol-dumbria-universidad-de-valladolid-vcv': 'https://www.siroko.com/tv/es/embed/10298',
+        '/tv/es/video/sm2-grupo-c-jornada-6-universidad-de-valladolid-vcv-arenal-emeve': 'https://www.siroko.com/tv/es/embed/10529',
+        '/tv/es/video/sm2-grupo-c-jornada-7-voley-playa-madrid-universidad-de-valladolid-vcv': 'https://www.siroko.com/tv/es/embed/10893',
+        '/tv/es/video/sm2-grupo-c-26-27-jornada-8-universidad-de-valladolid-vcv-cox-cv-collado-villalba': 'https://www.siroko.com/tv/es/embed/11132',
+        '/tv/es/video/sm2-grupo-c-26-27-jornada-9-cisneros-la-laguna-universidad-de-valladolid-vcv': { isLive: true }
+    };
+    const resolvedSirokoCache = new Map();
+
+    async function resolveStreamSourceAsync(rawUrl) {
+        const base = window.resolveStreamSource(rawUrl);
+        if (!base.needsResolve) return base;
+        if (resolvedSirokoCache.has(base.rawUrl)) {
+            const cached = resolvedSirokoCache.get(base.rawUrl);
+            if (cached && cached.is_live) {
+                return { ...base, canEmbed: false, isLive: true, kind: 'external', embedUrl: '' };
+            }
+            if (cached && cached.embed_url) {
+                return { ...base, canEmbed: true, isLive: false, kind: 'iframe', embedUrl: cached.embed_url };
+            }
+            return base;
+        }
+        try {
+            const endpoint = window.scriptURL || '/api/vcv';
+            const res = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'resolve_stream_embed', url: base.rawUrl })
+            });
+            if (res.ok) {
+                const json = await res.json();
+                if (json && json.status === 'success') {
+                    resolvedSirokoCache.set(base.rawUrl, json);
+                    if (json.is_live) {
+                        return { ...base, canEmbed: false, isLive: true, kind: 'external', embedUrl: '' };
+                    }
+                    if (json.embed_url) {
+                        return { ...base, canEmbed: true, isLive: false, kind: 'iframe', embedUrl: json.embed_url };
+                    }
+                }
+            }
+        } catch (e) {}
+        return base;
+    }
+
+    window.buildStreamingBtnHtml = function(eq, opts = {}) {
+        if (!eq) return '';
+        const options = typeof opts === 'string' ? { extraStyle: opts, showDisabled: true } : (opts || {});
+        const showDisabled = options.showDisabled !== false;
+        const extraStyle = options.extraStyle || '';
+        const hasStream = Boolean(eq.streaming && String(eq.streaming).trim() !== '');
+        if (!hasStream) {
+            return showDisabled
+                ? `<button type="button" class="btn-streaming-v2 disabled" disabled style="${extraStyle}"><i data-lucide="play-square" style="width:13px;height:13px;"></i> Sin enlace</button>`
+                : '';
+        }
+        const rawId = String(eq.id_partido || '');
+        const attrId = escapeHtml(rawId);
+        const jsId = rawId.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const isActive = state.activeMatchId && String(state.activeMatchId) === rawId;
+        const label = isActive ? 'Viendo' : 'Streaming';
+        return `<button type="button" class="btn-streaming-v2 active ${isActive ? 'is-playing' : ''}" data-stream-btn="${attrId}" style="${extraStyle}" onclick="window.toggleInlineStream('${jsId}', this)"><i data-lucide="${isActive ? 'tv' : 'play'}" style="width:13px;height:13px;"></i> ${label}</button>`;
+    };
+
+    function refreshAllStreamButtons() {
+        document.querySelectorAll('[data-stream-btn]').forEach(btn => {
+            const id = btn.getAttribute('data-stream-btn');
+            const isPlaying = Boolean(state.activeMatchId && String(state.activeMatchId) === String(id));
+            btn.classList.toggle('is-playing', isPlaying);
+            btn.innerHTML = isPlaying
+                ? '<i data-lucide="tv" style="width:13px;height:13px;"></i> Viendo'
+                : '<i data-lucide="play" style="width:13px;height:13px;"></i> Streaming';
+        });
+        if (typeof window.renderLucideIcons === 'function') {
+            window.renderLucideIcons();
+        } else if (window.lucide) {
+            window.lucide.createIcons();
+        }
+    }
+
+    function getMatchTitle(match) {
+        if (!match) return 'Directo VCV Play';
+        const loc = match.ubicacion === 'LOCAL' ? match.equipo_local : (match.rival || match.equipo_local);
+        const vis = match.ubicacion === 'LOCAL' ? match.rival : match.equipo_local;
+        return `${loc || ''} vs ${vis || ''}`.trim();
+    }
+
+    function buildMediaMarkup(srcInfo, titleStr, mediaBoxId) {
+        if (srcInfo.kind === 'iframe') {
+            return `
+            <div class="stream-media-stage" id="${mediaBoxId}">
+                <iframe
+                    src="${escapeHtml(srcInfo.embedUrl)}"
+                    title="${escapeHtml(titleStr)}"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                    allowfullscreen
+                    playsinline
+                    referrerpolicy="strict-origin-when-cross-origin">
+                </iframe>
+            </div>`;
+        }
+        if (srcInfo.kind === 'video') {
+            return `
+            <div class="stream-media-stage" id="${mediaBoxId}">
+                <video src="${escapeHtml(srcInfo.embedUrl)}" controls autoplay playsinline></video>
+            </div>`;
+        }
+        const badgeTxt = srcInfo.isLive
+            ? `🔴 DIRECTO EN ${escapeHtml(srcInfo.provider).toUpperCase()}`
+            : `📺 ${escapeHtml(srcInfo.provider)}`;
+        const descHtml = srcInfo.isLive
+            ? `El directo en vivo de <b>${escapeHtml(srcInfo.provider)}</b> solo se reproduce desde su propia web (los partidos ya grabados sí se ven aquí). Ábrelo en ventana flotante o en pestaña aparte sin perder la app.`
+            : `<b>${escapeHtml(srcInfo.provider)}</b> bloquea incrustar su reproductor dentro de otras páginas web, pero puedes abrir el directo en una ventana independiente sin perder la app.`;
+        const extLabel = srcInfo.isLive ? 'Ver directo ↗' : `Abrir en ${escapeHtml(srcInfo.provider)} ↗`;
+        return `
+        <div class="stream-external-stage" id="${mediaBoxId}">
+            <div class="stream-ext-badge">${badgeTxt}</div>
+            <p class="stream-ext-desc">
+                ${descHtml}
+            </p>
+            <div class="stream-ext-actions">
+                <button type="button" class="stream-ext-btn primary" onclick="window.openExternalStreamPopup('${escapeHtml(srcInfo.rawUrl).replace(/'/g, '&#39;')}')">
+                    🗗 Ventana flotante
+                </button>
+                <a href="${escapeHtml(srcInfo.rawUrl)}" target="_blank" rel="noopener noreferrer" class="stream-ext-btn secondary">
+                    ${extLabel}
+                </a>
+            </div>
+        </div>`;
+    }
+
+    const ICON_SVG = {
+        pip: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"/><rect width="10" height="7" x="12" y="13" rx="2"/></svg>',
+        fs: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></svg>',
+        ext: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" x2="21" y1="14" y2="3"/></svg>',
+        min: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+        exp: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>',
+        close: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
+    };
+
+    function buildPlayerCardHtml(match, srcInfo, contextMode) {
+        const titleStr = getMatchTitle(match);
+        const mediaId = contextMode === 'floating' ? 'vcv-stream-media-floating' : `vcv-stream-media-${escapeHtml(match.id_partido)}`;
+        const isFloating = contextMode === 'floating';
+        const safeJsId = escapeHtml(match.id_partido).replace(/'/g, '&#39;');
+
+        const pipOrCompactBtn = isFloating
+            ? `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="${state.minimized ? 'Expandir mini-reproductor' : 'Minimizar barra'}" aria-label="Minimizar o expandir" onclick="window.toggleFloatingStreamCompact()">${state.minimized ? ICON_SVG.exp : ICON_SVG.min}</button>`
+            : `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="Ventana flotante (mover por pantalla o cambiar de app)" aria-label="Ventana flotante" onclick="window.openSmartFloatingStream('${safeJsId}', '${mediaId}')">${ICON_SVG.pip}</button>`;
+
+        const fsBtn = srcInfo.canEmbed
+            ? `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="Pantalla completa" aria-label="Pantalla completa" onclick="window.fullscreenStreamPlayer('${mediaId}')">${ICON_SVG.fs}</button>`
+            : '';
+
+        return `
+        <div class="stream-player-shell ${isFloating ? 'is-floating' : 'is-inline'} ${isFloating && state.minimized ? 'is-compact' : ''}">
+            <div class="stream-player-bar" ${isFloating ? 'data-stream-drag-handle="1"' : ''}>
+                <div class="stream-player-meta">
+                    <span class="stream-live-dot"></span>
+                    <span class="stream-player-title" title="${escapeHtml(titleStr)}">${escapeHtml(titleStr)}</span>
+                </div>
+                <div class="stream-player-controls">
+                    ${pipOrCompactBtn}
+                    ${fsBtn}
+                    <a href="${escapeHtml(srcInfo.rawUrl)}" target="_blank" rel="noopener noreferrer" class="stream-ctrl-btn stream-ctrl-icon" title="Abrir en web/app original" aria-label="Abrir enlace original">${ICON_SVG.ext}</a>
+                    <button type="button" class="stream-ctrl-btn stream-ctrl-icon close" title="Cerrar reproductor" aria-label="Cerrar reproductor" onclick="window.closeStreamPlayer()">${ICON_SVG.close}</button>
+                </div>
+            </div>
+            <div class="stream-player-body">
+                ${buildMediaMarkup(srcInfo, titleStr, mediaId)}
+            </div>
+        </div>`;
+    }
+
+    function clearInlineSlot() {
+        document.querySelectorAll('.stream-inline-slot').forEach(slot => {
+            slot.innerHTML = '';
+            slot.style.display = 'none';
+        });
+        state.inlineSlot = null;
+    }
+
+    function removeFloatingShell() {
+        const el = document.getElementById('vcvFloatingPlayer');
+        if (el) el.remove();
+    }
+
+    function closeDocPipIfOpen() {
+        if (state.pipWindow && !state.pipWindow.closed) {
+            try { state.pipWindow.close(); } catch (e) {}
+        }
+        state.pipWindow = null;
+    }
+
+    window.closeStreamPlayer = function() {
+        clearInlineSlot();
+        removeFloatingShell();
+        closeDocPipIfOpen();
+        state.activeMatchId = null;
+        state.mode = null;
+        state.minimized = false;
+        refreshAllStreamButtons();
+    };
+
+    window.toggleInlineStream = async function(matchId, btnEl) {
+        const match = findMatchById(matchId);
+        if (!match || !match.streaming) return;
+
+        const card = btnEl ? btnEl.closest('.vcv-card-v2') : document.getElementById(`card-v2-${matchId}`);
+        let slot = card ? card.querySelector('.stream-inline-slot') : null;
+
+        // Si ya está abierto inline en esta misma tarjeta -> cerrar
+        if (state.activeMatchId === String(matchId) && state.mode === 'inline' && slot && slot === state.inlineSlot) {
+            window.closeStreamPlayer();
+            return;
+        }
+
+        // Cerrar cualquier reproductor previo
+        clearInlineSlot();
+        removeFloatingShell();
+        closeDocPipIfOpen();
+
+        if (!slot && card) {
+            slot = document.createElement('div');
+            slot.className = 'stream-inline-slot';
+            card.appendChild(slot);
+        }
+
+        if (!slot) {
+            window.dockStreamFloating(matchId);
+            return;
+        }
+
+        state.activeMatchId = String(matchId);
+        state.mode = 'inline';
+        state.inlineSlot = slot;
+        state.minimized = false;
+
+        const initialInfo = window.resolveStreamSource(match.streaming);
+        if (initialInfo.needsResolve && !initialInfo.canEmbed) {
+            slot.innerHTML = `<div class="stream-player-shell is-inline"><div class="stream-external-stage"><div class="stream-ext-badge">📺 ${escapeHtml(initialInfo.provider)}</div><p class="stream-ext-desc">Cargando reproductor del partido...</p></div></div>`;
+            slot.style.display = 'block';
+        }
+
+        const srcInfo = await resolveStreamSourceAsync(match.streaming);
+        if (state.activeMatchId !== String(matchId) || state.mode !== 'inline') return;
+
+        slot.innerHTML = buildPlayerCardHtml(match, srcInfo, 'inline');
+        slot.style.display = 'block';
+        refreshAllStreamButtons();
+
+        setTimeout(() => {
+            try { slot.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+        }, 60);
+    };
+
+    function attachDragToFloating(containerEl) {
+        const handle = containerEl.querySelector('[data-stream-drag-handle]');
+        if (!handle) return;
+
+        let startX = 0, startY = 0, origLeft = 0, origTop = 0, dragging = false;
+
+        handle.addEventListener('pointerdown', (e) => {
+            if (e.target && e.target.closest('button, a')) return;
+            dragging = true;
+            const rect = containerEl.getBoundingClientRect();
+            origLeft = rect.left;
+            origTop = rect.top;
+            startX = e.clientX;
+            startY = e.clientY;
+            containerEl.style.right = 'auto';
+            containerEl.style.bottom = 'auto';
+            containerEl.style.left = origLeft + 'px';
+            containerEl.style.top = origTop + 'px';
+            try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+        });
+
+        handle.addEventListener('pointermove', (e) => {
+            if (!dragging) return;
+            const dx = e.clientX - startX;
+            const dy = e.clientY - startY;
+            const maxX = Math.max(8, window.innerWidth - containerEl.offsetWidth - 8);
+            const maxY = Math.max(8, window.innerHeight - containerEl.offsetHeight - 8);
+            const nextLeft = Math.min(maxX, Math.max(8, origLeft + dx));
+            const nextTop = Math.min(maxY, Math.max(8, origTop + dy));
+            containerEl.style.left = nextLeft + 'px';
+            containerEl.style.top = nextTop + 'px';
+        });
+
+        const stopDrag = () => { dragging = false; };
+        handle.addEventListener('pointerup', stopDrag);
+        handle.addEventListener('pointercancel', stopDrag);
+    }
+
+    window.dockStreamFloating = async function(matchId) {
+        const match = findMatchById(matchId);
+        if (!match || !match.streaming) return;
+
+        clearInlineSlot();
+        closeDocPipIfOpen();
+        removeFloatingShell();
+
+        state.activeMatchId = String(matchId);
+        state.mode = 'floating';
+        state.minimized = false;
+
+        const srcInfo = await resolveStreamSourceAsync(match.streaming);
+        if (state.activeMatchId !== String(matchId) || state.mode !== 'floating') return;
+
+        const container = document.createElement('div');
+        container.id = 'vcvFloatingPlayer';
+        container.className = 'vcv-floating-stream-wrap';
+        container.innerHTML = buildPlayerCardHtml(match, srcInfo, 'floating');
+        document.body.appendChild(container);
+        attachDragToFloating(container);
+        refreshAllStreamButtons();
+    };
+
+    window.toggleFloatingStreamCompact = function() {
+        const container = document.getElementById('vcvFloatingPlayer');
+        if (!container) return;
+        state.minimized = !state.minimized;
+        const shell = container.querySelector('.stream-player-shell');
+        if (shell) shell.classList.toggle('is-compact', state.minimized);
+        const btn = container.querySelector('button[onclick*="toggleFloatingStreamCompact"]');
+        if (btn) btn.innerHTML = state.minimized ? ICON_SVG.exp : ICON_SVG.min;
+    };
+
+    window.fullscreenStreamPlayer = function(mediaBoxId) {
+        const stage = document.getElementById(mediaBoxId);
+        if (!stage) return;
+        const target = stage.querySelector('video') || stage;
+        const req = target.requestFullscreen || target.webkitRequestFullscreen || target.msRequestFullscreen;
+        if (req) {
+            try { req.call(target); } catch (e) {}
+        }
+    };
+
+    window.openExternalStreamPopup = function(url) {
+        if (!url) return;
+        const w = Math.min(520, Math.max(340, Math.round(window.screen.availWidth * 0.36)));
+        const h = Math.round(w * 9 / 16) + 48;
+        const left = Math.max(20, window.screen.availWidth - w - 24);
+        const top = Math.max(20, window.screen.availHeight - h - 60);
+        const pop = window.open(
+            url,
+            'vcv_stream_popup',
+            `popup=yes,width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=no`
+        );
+        if (!pop) {
+            window.open(url, '_blank', 'noopener,noreferrer');
+        }
+    };
+
+    window.openSmartFloatingStream = async function(matchId, mediaBoxId) {
+        const match = findMatchById(matchId);
+        if (!match || !match.streaming) return;
+        const srcInfo = await resolveStreamSourceAsync(match.streaming);
+
+        // 1. Vídeo nativo HTML5 -> Picture-in-Picture del sistema operativo (móvil y escritorio)
+        const stage = document.getElementById(mediaBoxId);
+        const videoEl = stage ? stage.querySelector('video') : null;
+        if (videoEl && typeof videoEl.requestPictureInPicture === 'function') {
+            try {
+                await videoEl.requestPictureInPicture();
+                return;
+            } catch (e) {}
+        }
+
+        // 2. Chrome/Edge escritorio -> Document Picture-in-Picture (ventana emergente flotante siempre visible al cambiar de pestaña o app)
+        if (srcInfo.canEmbed && 'documentPictureInPicture' in window && typeof window.documentPictureInPicture.requestWindow === 'function') {
+            try {
+                closeDocPipIfOpen();
+                const pipWin = await window.documentPictureInPicture.requestWindow({
+                    width: 440,
+                    height: 270
+                });
+                state.pipWindow = pipWin;
+                state.mode = 'docpip';
+
+                const doc = pipWin.document;
+                doc.head.innerHTML = `<title>${escapeHtml(getMatchTitle(match))}</title><style>
+                    html, body { margin:0; padding:0; width:100%; height:100%; background:#0b0611; color:#fff; font-family:system-ui,sans-serif; overflow:hidden; display:flex; flex-direction:column; }
+                    .pip-bar { display:flex; align-items:center; justify-content:space-between; padding:6px 10px; background:#190c26; font-size:12px; font-weight:700; border-bottom:1px solid rgba(212,175,55,0.3); }
+                    .pip-frame { flex:1; width:100%; border:0; background:#000; }
+                </style>`;
+                doc.body.innerHTML = `
+                    <div class="pip-bar"><span>🔴 ${escapeHtml(getMatchTitle(match))}</span></div>
+                    <iframe class="pip-frame" src="${escapeHtml(srcInfo.embedUrl)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>
+                `;
+
+                clearInlineSlot();
+                removeFloatingShell();
+                refreshAllStreamButtons();
+
+                pipWin.addEventListener('pagehide', () => {
+                    if (state.pipWindow === pipWin) {
+                        state.pipWindow = null;
+                        state.activeMatchId = null;
+                        state.mode = null;
+                        refreshAllStreamButtons();
+                    }
+                });
+                return;
+            } catch (err) {
+                console.warn('Document PiP no disponible o cancelado:', err);
+            }
+        }
+
+        // 3. Fallback: en escritorio sin Document PiP abre popup flotante; en móvil (donde OS bloquea PiP de iframes sobre otras apps) deja mini-reproductor flotante dentro de la app
+        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+        if (!isMobile && !srcInfo.canEmbed) {
+            window.openExternalStreamPopup(srcInfo.rawUrl);
+            return;
+        }
+        window.dockStreamFloating(matchId);
+    };
+    window.openStreamCrossAppPiP = window.openSmartFloatingStream;
+})();

@@ -262,14 +262,16 @@ function renderMatchCardHtml(eq) {
 
     let safeLocalName = (window.getEscudoSlug ? window.getEscudoSlug(localTeamName) : localTeamName.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, ''));
     let safeVisitName = (window.getEscudoSlug ? window.getEscudoSlug(visitTeamName) : visitTeamName.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, ''));
-    let localLogo = `<picture><source srcset="files/images/escudos/${safeLocalName}.webp?v=20261129_v3" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeLocalName}.png?v=20261129_v3" alt="${localTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\'font-weight:900; font-size: 1.2rem;\'>${localAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
-    let visitLogo = `<picture><source srcset="files/images/escudos/${safeVisitName}.webp?v=20261129_v3" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeVisitName}.png?v=20261129_v3" alt="${visitTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\'font-weight:900; font-size: 1.2rem;\'>${visitAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
+    let localLogo = `<picture><source srcset="files/images/escudos/${safeLocalName}.webp?v=20261129_v4" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeLocalName}.png?v=20261129_v4" alt="${localTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\'font-weight:900; font-size: 1.2rem;\'>${localAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
+    let visitLogo = `<picture><source srcset="files/images/escudos/${safeVisitName}.webp?v=20261129_v4" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeVisitName}.png?v=20261129_v4" alt="${visitTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\'font-weight:900; font-size: 1.2rem;\'>${visitAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
     
     let infoPabellon = eq.pabellon ? `<div style="margin-top:2px; font-size:0.75rem; color:var(--text-muted); word-break:break-word;"><i data-lucide="map-pin" style="width: 12px; height: 12px; display: inline-block; vertical-align: middle; margin-top:-2px; flex-shrink:0;"></i> <span>${eq.pabellon}</span></div>` : '';
 
-    let btnStreaming = eq.streaming 
-        ? `<a href="${eq.streaming}" target="_blank" class="btn-streaming-v2 active" style="text-decoration:none;"><i data-lucide="play" style="width:14px;height:14px;"></i> Streaming</a>` 
-        : `<button class="btn-streaming-v2 disabled" disabled style="background:var(--bg-input); border:1px solid var(--border-color); color:var(--text-muted); padding:4px 8px; border-radius:6px; font-size:0.7rem; font-weight:bold; cursor:not-allowed;"><i data-lucide="play-square" style="width:12px;height:12px;"></i> Sin enlace</button>`;
+    let btnStreaming = (typeof window.buildStreamingBtnHtml === 'function')
+        ? window.buildStreamingBtnHtml(eq)
+        : (eq.streaming
+            ? `<a href="${eq.streaming}" target="_blank" class="btn-streaming-v2 active" style="text-decoration:none;"><i data-lucide="play" style="width:14px;height:14px;"></i> Streaming</a>`
+            : `<button class="btn-streaming-v2 disabled" disabled style="background:var(--bg-input); border:1px solid var(--border-color); color:var(--text-muted); padding:4px 8px; border-radius:6px; font-size:0.7rem; font-weight:bold; cursor:not-allowed;"><i data-lucide="play-square" style="width:12px;height:12px;"></i> Sin enlace</button>`);
 
     let catFilename = eq.categoria + ".svg";
     let catLower = (eq.categoria || "").toLowerCase();
@@ -364,8 +366,8 @@ function renderMatchCardHtml(eq) {
                 ${localRoleHtml}
             </div>
             <div class="vs-divider-v2" style="display:flex; flex-direction:column; align-items:center; gap:10px;">
-                <div style="font-size:0.75rem; color:var(--vcv-dorado); font-weight:900; text-transform:uppercase; letter-spacing:1px; white-space:nowrap; margin-bottom:-4px;">J. ${eq.jornada_eq || '-'}</div>
-                <div>VS</div>
+                <div style="font-size:0.75rem; color:var(--vcv-dorado); font-weight:900; text-transform:uppercase; letter-spacing:1px; white-space:nowrap; margin-bottom:-4px; opacity:0.52;">J. ${eq.jornada_eq || '-'}</div>
+                <div style="opacity:0.45;">VS</div>
                 ${btnStreaming}
             </div>
             <div class="team-box-v2">
@@ -374,6 +376,7 @@ function renderMatchCardHtml(eq) {
                 ${visitRoleHtml}
             </div>
         </div>
+        <div class="stream-inline-slot"></div>
         ${(btnActaHtml || btnStatsHtml) ? `
         <div class="match-actions-footer" style="display:flex; align-items:center; justify-content:center; gap:8px; margin-top:14px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.06); flex-wrap:wrap;">
             ${btnActaHtml}
@@ -399,8 +402,8 @@ function renderMatchResultCardHtml(eq) {
 
     let safeLocalName = (window.getEscudoSlug ? window.getEscudoSlug(localTeamName) : localTeamName.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, ''));
     let safeVisitName = (window.getEscudoSlug ? window.getEscudoSlug(visitTeamName) : visitTeamName.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, ''));
-    let localLogo = `<picture><source srcset="files/images/escudos/${safeLocalName}.webp?v=20261129_v3" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeLocalName}.png?v=20261129_v3" alt="${localTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\'font-weight:900; font-size: 1.2rem;\'>${localAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
-    let visitLogo = `<picture><source srcset="files/images/escudos/${safeVisitName}.webp?v=20261129_v3" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeVisitName}.png?v=20261129_v3" alt="${visitTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\'font-weight:900; font-size: 1.2rem;\'>${visitAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
+    let localLogo = `<picture><source srcset="files/images/escudos/${safeLocalName}.webp?v=20261129_v4" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeLocalName}.png?v=20261129_v4" alt="${localTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\'font-weight:900; font-size: 1.2rem;\'>${localAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
+    let visitLogo = `<picture><source srcset="files/images/escudos/${safeVisitName}.webp?v=20261129_v4" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeVisitName}.png?v=20261129_v4" alt="${visitTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\'font-weight:900; font-size: 1.2rem;\'>${visitAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
     
     let infoPabellon = eq.pabellon ? `<div style="margin-top:2px; font-size:0.75rem; color:var(--text-muted); word-break:break-word;"><i data-lucide="map-pin" style="width: 12px; height: 12px; display: inline-block; vertical-align: middle; margin-top:-2px; flex-shrink:0;"></i> <span>${eq.pabellon}</span></div>` : '';
 
@@ -487,9 +490,11 @@ function renderMatchResultCardHtml(eq) {
     let localRoleHtml = `<span class="team-role-v2" style="color: var(--success); font-weight:800;">🏠 LOCAL</span>${isDerby && localGana ? '<span class="derby-win-pill">🏆 GANA</span>' : ''}`;
     let visitRoleHtml = `<span class="team-role-v2" style="color: var(--text-muted); font-weight:800;">✈️ VISITANTE</span>${isDerby && visitGana ? '<span class="derby-win-pill">🏆 GANA</span>' : ''}`;
 
-    let btnStreaming = eq.streaming 
-        ? `<a href="${eq.streaming}" target="_blank" class="btn-streaming-v2 active" style="text-decoration:none; margin-top:2px;"><i data-lucide="play" style="width:12px;height:12px;"></i> Streaming</a>` 
-        : "";
+    let btnStreaming = (typeof window.buildStreamingBtnHtml === 'function')
+        ? window.buildStreamingBtnHtml(eq, { showDisabled: false, extraStyle: 'margin-top:2px;' })
+        : (eq.streaming
+            ? `<a href="${eq.streaming}" target="_blank" class="btn-streaming-v2 active" style="text-decoration:none; margin-top:2px;"><i data-lucide="play" style="width:12px;height:12px;"></i> Streaming</a>`
+            : "");
 
     // Desglose de Parciales y Total de Puntos
     let parcialesHtml = "";
@@ -656,7 +661,7 @@ function renderMatchResultCardHtml(eq) {
             </div>
             
             <div class="vs-divider-v2" style="display:flex; flex-direction:column; align-items:center; gap:4px; min-width:85px;">
-                <div style="font-size:0.7rem; color:var(--vcv-dorado); font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">
+                <div style="font-size:0.7rem; color:var(--vcv-dorado); font-weight:800; text-transform:uppercase; letter-spacing:0.5px; opacity:0.52;">
                     J. ${eq.jornada_eq || '-'}
                 </div>
                 <div style="display:flex; align-items:center; gap:6px;">
@@ -677,6 +682,7 @@ function renderMatchResultCardHtml(eq) {
             </div>
         </div>
 
+        <div class="stream-inline-slot"></div>
         ${parcialesHtml}
         ${mvpHtml}
         ${(btnActaHtml || btnStatsHtml) ? `
