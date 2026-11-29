@@ -2839,7 +2839,7 @@ window.cambiarLigaCompartir = function(nuevaLiga) {
     window.dibujarTarjetaCompartir();
 };
 
-const SHARE_ASSET_VER = '20261124_v5';
+const SHARE_ASSET_VER = '20261129_v2';
 let canvasFontsReadyPromise = null;
 
 function waitForCanvasFonts() {
