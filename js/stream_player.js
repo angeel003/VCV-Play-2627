@@ -334,12 +334,21 @@
             ? `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="Pantalla completa" aria-label="Pantalla completa" onclick="window.fullscreenStreamPlayer('${mediaId}')">${ICON_SVG.fs}</button>`
             : '';
 
+        const hasOfficial = Boolean(match.oficial_sets && String(match.oficial_sets).trim() !== '');
+        const isPlayingNow = Boolean(!hasOfficial && match.estado !== 'CERRADO' && match.estado !== 'FINALIZADO' && match.timestamp && Date.now() >= Number(match.timestamp));
+        const inlineLabel = isPlayingNow
+            ? `En directo · ${srcInfo.provider}`
+            : (hasOfficial ? `Diferido · ${srcInfo.provider}` : `Streaming · ${srcInfo.provider}`);
+
         const metaHtml = isFloating
             ? `<div class="stream-player-meta">
                     <span class="stream-live-dot"></span>
                     <span class="stream-player-title" title="${escapeHtml(titleStr)}">${escapeHtml(titleStr)}</span>
                 </div>`
-            : '';
+            : `<div class="stream-player-meta is-compact-label">
+                    <span class="stream-live-dot ${isPlayingNow ? '' : 'is-vod'}"></span>
+                    <span class="stream-player-title">${escapeHtml(inlineLabel)}</span>
+                </div>`;
 
         return `
         <div class="stream-player-shell ${isFloating ? 'is-floating' : 'is-inline'} ${isFloating && state.minimized ? 'is-compact' : ''}">

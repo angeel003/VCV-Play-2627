@@ -1847,8 +1847,18 @@ html {
         flex-wrap: nowrap;
     }
     .stream-player-shell.is-inline .stream-player-bar {
-        justify-content: flex-end;
-        padding: 5px 8px;
+        justify-content: space-between;
+        padding: 5px 8px 5px 10px;
+    }
+    .stream-player-meta.is-compact-label .stream-player-title {
+        font-size: 0.7rem;
+        font-weight: 700;
+        color: #d8c8e8;
+        letter-spacing: 0.2px;
+    }
+    .stream-live-dot.is-vod {
+        background: var(--vcv-dorado);
+        box-shadow: 0 0 6px rgba(243, 206, 94, 0.55);
     }
     .stream-player-shell.is-floating .stream-player-bar {
         cursor: grab;
