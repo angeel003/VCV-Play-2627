@@ -176,8 +176,7 @@
         '/tv/es/video/sm2-grupo-c-26-27-jornada-5-club-voleibol-dumbria-universidad-de-valladolid-vcv': 'https://www.siroko.com/tv/es/embed/10298',
         '/tv/es/video/sm2-grupo-c-jornada-6-universidad-de-valladolid-vcv-arenal-emeve': 'https://www.siroko.com/tv/es/embed/10529',
         '/tv/es/video/sm2-grupo-c-jornada-7-voley-playa-madrid-universidad-de-valladolid-vcv': 'https://www.siroko.com/tv/es/embed/10893',
-        '/tv/es/video/sm2-grupo-c-26-27-jornada-8-universidad-de-valladolid-vcv-cox-cv-collado-villalba': 'https://www.siroko.com/tv/es/embed/11132',
-        '/tv/es/video/sm2-grupo-c-26-27-jornada-9-cisneros-la-laguna-universidad-de-valladolid-vcv': { isLive: true }
+        '/tv/es/video/sm2-grupo-c-26-27-jornada-8-universidad-de-valladolid-vcv-cox-cv-collado-villalba': 'https://www.siroko.com/tv/es/embed/11132'
     };
     const resolvedSirokoCache = new Map();
 
@@ -186,13 +185,17 @@
         if (!base.needsResolve) return base;
         if (resolvedSirokoCache.has(base.rawUrl)) {
             const cached = resolvedSirokoCache.get(base.rawUrl);
-            if (cached && cached.is_live) {
-                return { ...base, canEmbed: false, isLive: true, kind: 'external', embedUrl: '' };
+            if (cached && cached.expiresAt > Date.now()) {
+                if (cached.is_live) {
+                    return { ...base, canEmbed: false, isLive: true, isProcessing: false, kind: 'external', embedUrl: '' };
+                }
+                if (cached.is_processing) {
+                    return { ...base, canEmbed: false, isLive: false, isProcessing: true, kind: 'external', embedUrl: '' };
+                }
+                if (cached.embed_url) {
+                    return { ...base, canEmbed: true, isLive: false, isProcessing: false, kind: 'iframe', embedUrl: cached.embed_url };
+                }
             }
-            if (cached && cached.embed_url) {
-                return { ...base, canEmbed: true, isLive: false, kind: 'iframe', embedUrl: cached.embed_url };
-            }
-            return base;
         }
         try {
             const endpoint = window.scriptURL || '/api/vcv';
@@ -204,12 +207,16 @@
             if (res.ok) {
                 const json = await res.json();
                 if (json && json.status === 'success') {
-                    resolvedSirokoCache.set(base.rawUrl, json);
+                    const ttl = (json.is_live || json.is_processing) ? 90000 : 3600000;
+                    resolvedSirokoCache.set(base.rawUrl, { ...json, expiresAt: Date.now() + ttl });
                     if (json.is_live) {
-                        return { ...base, canEmbed: false, isLive: true, kind: 'external', embedUrl: '' };
+                        return { ...base, canEmbed: false, isLive: true, isProcessing: false, kind: 'external', embedUrl: '' };
+                    }
+                    if (json.is_processing) {
+                        return { ...base, canEmbed: false, isLive: false, isProcessing: true, kind: 'external', embedUrl: '' };
                     }
                     if (json.embed_url) {
-                        return { ...base, canEmbed: true, isLive: false, kind: 'iframe', embedUrl: json.embed_url };
+                        return { ...base, canEmbed: true, isLive: false, isProcessing: false, kind: 'iframe', embedUrl: json.embed_url };
                     }
                 }
             }
@@ -282,11 +289,19 @@
         const isMobile = /Android|iPhone|iPad|iPod/i.test((navigator && navigator.userAgent) || '');
         const badgeTxt = srcInfo.isLive
             ? `🔴 DIRECTO EN ${escapeHtml(srcInfo.provider).toUpperCase()}`
-            : `📺 ${escapeHtml(srcInfo.provider)}`;
+            : (srcInfo.isProcessing
+                ? `⏳ GRABACIÓN EN PROCESO · ${escapeHtml(srcInfo.provider).toUpperCase()}`
+                : `📺 ${escapeHtml(srcInfo.provider)}`);
         const descHtml = srcInfo.isLive
             ? `El directo en vivo de <b>${escapeHtml(srcInfo.provider)}</b> solo se reproduce desde su propia web (los partidos ya grabados sí se ven aquí). Ábrelo directamente para verlo en vivo.`
-            : `<b>${escapeHtml(srcInfo.provider)}</b> no permite incrustar su reproductor dentro de otras webs; ábrelo directamente en su web/app.`;
-        const extLabel = srcInfo.isLive ? `Ver directo en ${escapeHtml(srcInfo.provider)} ↗` : `Abrir en ${escapeHtml(srcInfo.provider)} ↗`;
+            : (srcInfo.isProcessing
+                ? `El directo acaba de terminar y <b>${escapeHtml(srcInfo.provider)}</b> todavía está procesando y publicando el vídeo en diferido. En cuanto lo habiliten se podrá reproducir aquí directamente.`
+                : `<b>${escapeHtml(srcInfo.provider)}</b> no permite incrustar su reproductor dentro de otras webs; ábrelo directamente en su web/app.`);
+        const extLabel = srcInfo.isLive
+            ? `Ver directo en ${escapeHtml(srcInfo.provider)} ↗`
+            : (srcInfo.isProcessing
+                ? `Comprobar en ${escapeHtml(srcInfo.provider)} ↗`
+                : `Abrir en ${escapeHtml(srcInfo.provider)} ↗`);
         const popupBtnHtml = isMobile
             ? ''
             : `<button type="button" class="stream-ext-btn primary" onclick="window.openExternalStreamPopup('${escapeHtml(srcInfo.rawUrl).replace(/'/g, '&#39;')}')">

@@ -119,6 +119,7 @@ export async function handleMatches(action, ctx) {
                     status: 'success',
                     embed_url: cached.embedUrl || '',
                     is_live: Boolean(cached.isLive),
+                    is_processing: Boolean(cached.isProcessing),
                     can_embed: Boolean(cached.embedUrl),
                     provider: 'Siroko TV',
                     cached: true
@@ -128,10 +129,11 @@ export async function handleMatches(action, ctx) {
             const html = await fetchText(parsed.href, { timeoutMs: 7000 });
             const isLiveSiroko = /id=["']ceeblue-player-container["']/i.test(html) || /live\.siroko\.com\/wrts\//i.test(html);
             if (isLiveSiroko) {
-                sirokoEmbedIsolateCache.set(cacheKey, { isLive: true, embedUrl: '', expiresAt: Date.now() + 180000 });
+                sirokoEmbedIsolateCache.set(cacheKey, { isLive: true, isProcessing: false, embedUrl: '', expiresAt: Date.now() + 180000 });
                 return jsonResponse({
                     status: 'success',
                     is_live: true,
+                    is_processing: false,
                     can_embed: false,
                     embed_url: '',
                     provider: 'Siroko TV'
@@ -142,8 +144,28 @@ export async function handleMatches(action, ctx) {
             if (!embMatch) {
                 return jsonResponse({ status: 'error', message: 'No se encontró reproductor embebible de Siroko TV' }, 404);
             }
-            sirokoEmbedIsolateCache.set(cacheKey, { isLive: false, embedUrl: embMatch[0], expiresAt: Date.now() + 6 * 3600000 });
-            return jsonResponse({ status: 'success', is_live: false, can_embed: true, embed_url: embMatch[0], provider: 'Siroko TV' });
+
+            // Comprobar si el /embed/ ya tiene .mp4 / .m3u8 real o sigue apuntando al endpoint dummy sin vídeo tras acabar el directo
+            let hasPlayableSource = true;
+            try {
+                const embHtml = await fetchText(embMatch[0], { timeoutMs: 5000 });
+                hasPlayableSource = /<source[^>]+src=["'][^"']*\.(?:mp4|m3u8)/i.test(embHtml);
+            } catch (eEmb) {}
+
+            if (!hasPlayableSource) {
+                sirokoEmbedIsolateCache.set(cacheKey, { isLive: false, isProcessing: true, embedUrl: '', expiresAt: Date.now() + 120000 });
+                return jsonResponse({
+                    status: 'success',
+                    is_live: false,
+                    is_processing: true,
+                    can_embed: false,
+                    embed_url: '',
+                    provider: 'Siroko TV'
+                });
+            }
+
+            sirokoEmbedIsolateCache.set(cacheKey, { isLive: false, isProcessing: false, embedUrl: embMatch[0], expiresAt: Date.now() + 6 * 3600000 });
+            return jsonResponse({ status: 'success', is_live: false, is_processing: false, can_embed: true, embed_url: embMatch[0], provider: 'Siroko TV' });
         } catch (err) {
             return jsonResponse({ status: 'error', message: err.message || 'No se pudo resolver el enlace' }, 502);
         }
