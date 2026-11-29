@@ -279,13 +279,20 @@
                 <video src="${escapeHtml(srcInfo.embedUrl)}" controls autoplay playsinline></video>
             </div>`;
         }
+        const isMobile = /Android|iPhone|iPad|iPod/i.test((navigator && navigator.userAgent) || '');
         const badgeTxt = srcInfo.isLive
             ? `🔴 DIRECTO EN ${escapeHtml(srcInfo.provider).toUpperCase()}`
             : `📺 ${escapeHtml(srcInfo.provider)}`;
         const descHtml = srcInfo.isLive
-            ? `El directo en vivo de <b>${escapeHtml(srcInfo.provider)}</b> solo se reproduce desde su propia web (los partidos ya grabados sí se ven aquí). Ábrelo en ventana flotante o en pestaña aparte sin perder la app.`
-            : `<b>${escapeHtml(srcInfo.provider)}</b> bloquea incrustar su reproductor dentro de otras páginas web, pero puedes abrir el directo en una ventana independiente sin perder la app.`;
-        const extLabel = srcInfo.isLive ? 'Ver directo ↗' : `Abrir en ${escapeHtml(srcInfo.provider)} ↗`;
+            ? `El directo en vivo de <b>${escapeHtml(srcInfo.provider)}</b> solo se reproduce desde su propia web (los partidos ya grabados sí se ven aquí). Ábrelo directamente para verlo en vivo.`
+            : `<b>${escapeHtml(srcInfo.provider)}</b> no permite incrustar su reproductor dentro de otras webs; ábrelo directamente en su web/app.`;
+        const extLabel = srcInfo.isLive ? `Ver directo en ${escapeHtml(srcInfo.provider)} ↗` : `Abrir en ${escapeHtml(srcInfo.provider)} ↗`;
+        const popupBtnHtml = isMobile
+            ? ''
+            : `<button type="button" class="stream-ext-btn primary" onclick="window.openExternalStreamPopup('${escapeHtml(srcInfo.rawUrl).replace(/'/g, '&#39;')}')">
+                    🗗 Ventana flotante
+                </button>`;
+        const extBtnClass = isMobile ? 'stream-ext-btn primary' : 'stream-ext-btn secondary';
         return `
         <div class="stream-external-stage" id="${mediaBoxId}">
             <div class="stream-ext-badge">${badgeTxt}</div>
@@ -293,10 +300,8 @@
                 ${descHtml}
             </p>
             <div class="stream-ext-actions">
-                <button type="button" class="stream-ext-btn primary" onclick="window.openExternalStreamPopup('${escapeHtml(srcInfo.rawUrl).replace(/'/g, '&#39;')}')">
-                    🗗 Ventana flotante
-                </button>
-                <a href="${escapeHtml(srcInfo.rawUrl)}" target="_blank" rel="noopener noreferrer" class="stream-ext-btn secondary">
+                ${popupBtnHtml}
+                <a href="${escapeHtml(srcInfo.rawUrl)}" target="_blank" rel="noopener noreferrer" class="${extBtnClass}">
                     ${extLabel}
                 </a>
             </div>
@@ -320,7 +325,9 @@
 
         const pipOrCompactBtn = isFloating
             ? `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="${state.minimized ? 'Expandir mini-reproductor' : 'Minimizar barra'}" aria-label="Minimizar o expandir" onclick="window.toggleFloatingStreamCompact()">${state.minimized ? ICON_SVG.exp : ICON_SVG.min}</button>`
-            : `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="Ventana flotante (mover por pantalla o cambiar de app)" aria-label="Ventana flotante" onclick="window.openSmartFloatingStream('${safeJsId}', '${mediaId}')">${ICON_SVG.pip}</button>`;
+            : (srcInfo.canEmbed
+                ? `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="Ventana flotante" aria-label="Ventana flotante" onclick="window.openSmartFloatingStream('${safeJsId}', '${mediaId}')">${ICON_SVG.pip}</button>`
+                : '');
 
         const fsBtn = srcInfo.canEmbed
             ? `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="Pantalla completa" aria-label="Pantalla completa" onclick="window.fullscreenStreamPlayer('${mediaId}')">${ICON_SVG.fs}</button>`
@@ -581,11 +588,14 @@
             }
         }
 
-        // 3. Fallback: en escritorio sin Document PiP abre popup flotante; en móvil (donde OS bloquea PiP de iframes sobre otras apps) deja mini-reproductor flotante dentro de la app
-        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-        if (!isMobile && !srcInfo.canEmbed) {
-            window.openExternalStreamPopup(srcInfo.rawUrl);
+        // 3. Fallback: en escritorio sin Document PiP abre popup flotante; en móvil (donde iOS/Android no permiten PiP sobre otras apps desde iframe web) mantiene mini-reproductor en la app con aviso honesto
+        const isMobile = /Android|iPhone|iPad|iPod/i.test((navigator && navigator.userAgent) || '');
+        if (!srcInfo.canEmbed) {
+            if (!isMobile) window.openExternalStreamPopup(srcInfo.rawUrl);
             return;
+        }
+        if (isMobile && typeof window.mostrarToast === 'function') {
+            window.mostrarToast('Mini-reproductor activo en VCV Play (el móvil no permite flotar webs sobre otras apps; usa ↗ para app nativa)');
         }
         window.dockStreamFloating(matchId);
     };
