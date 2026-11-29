@@ -10,6 +10,15 @@ window.renderCarteleraHTML = function(data) {
 
     nowMs = Date.now();
 
+    // Helper: clave de semana (Lunes 00:00 -> Domingo 23:59) para agrupar la jornada actual frente a la siguiente
+    const getJornadaWeekKey = (eq) => {
+        if (!eq || !eq.timestamp) return Infinity;
+        const d = new Date(Number(eq.timestamp));
+        if (isNaN(d.getTime())) return Infinity;
+        const day = (d.getDay() + 6) % 7; // Lun=0 ... Dom=6
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate() - day).getTime();
+    };
+
     // Helper: determinar si un partido ya se ha jugado, se ha cerrado o han pasado horas desde su inicio
     const isPartidoTerminado = (eq) => {
         if (!eq) return false;
@@ -20,18 +29,23 @@ window.renderCarteleraHTML = function(data) {
         return false;
     };
 
-    // Reordenar partidos:
-    // 1º Los que no se hayan jugado o se estén jugando (más próximos primero)
-    // 2º Debajo, los partidos cerrados o de los que ya hayan pasado horas (en el mismo orden cronológico)
+    // Reordenar partidos manteniendo la jornada actual siempre arriba:
+    // 1º Semana / jornada actual arriba (primero abiertos/en juego y justo debajo los acabados de esta jornada)
+    // 2º Debajo, partidos de próximas semanas en orden cronológico
     data.equipos.sort((a, b) => {
-        let termA = isPartidoTerminado(a);
-        let termB = isPartidoTerminado(b);
+        const weekA = getJornadaWeekKey(a);
+        const weekB = getJornadaWeekKey(b);
+        if (weekA !== weekB) {
+            return weekA - weekB;
+        }
+        const termA = isPartidoTerminado(a);
+        const termB = isPartidoTerminado(b);
         if (termA !== termB) {
             return termA ? 1 : -1;
         }
-        let tsA = a.timestamp || Infinity; 
-        let tsB = b.timestamp || Infinity;
-        return tsA - tsB; 
+        const tsA = a.timestamp || Infinity;
+        const tsB = b.timestamp || Infinity;
+        return tsA - tsB;
     });
     
     equiposTotalesInfo = data.equipos;
