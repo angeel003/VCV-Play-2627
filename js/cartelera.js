@@ -464,7 +464,8 @@ window.renderCarteleraHTML = function(data) {
                             <div class="team-box-v2">
                                 <div class="team-avatar-v2">${localLogo}</div>
                                 <span class="team-name-v2" style="${hasOfficialSets && localGana ? 'font-weight:900; color:var(--text-main);' : ''}">${localTeamName}</span>
-                                <span class="team-role-v2" style="color: var(--success); font-weight:800;">🏠 LOCAL${isDerby && localGana ? ' <span style="background:rgba(212,175,55,0.2); color:var(--vcv-dorado); font-size:0.62rem; padding:1px 5px; border-radius:4px; border:1px solid rgba(212,175,55,0.4); white-space:nowrap;">GANA</span>' : ''}</span>
+                                <span class="team-role-v2" style="color: var(--success); font-weight:800;">🏠 LOCAL</span>
+                                ${isDerby && localGana ? '<span class="derby-win-pill">🏆 GANA</span>' : ''}
                             </div>
                             <div class="vs-divider-v2" style="display:flex; flex-direction:column; align-items:center; gap:3px; min-width:85px;">
                                 <div style="font-size: 0.68rem; color:var(--vcv-dorado); font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">
@@ -487,7 +488,8 @@ window.renderCarteleraHTML = function(data) {
                             <div class="team-box-v2">
                                 <div class="team-avatar-v2">${visitLogo}</div>
                                 <span class="team-name-v2" style="${hasOfficialSets && visitGana ? 'font-weight:900; color:var(--text-main);' : ''}">${visitTeamName}</span>
-                                <span class="team-role-v2" style="color: var(--text-muted); font-weight:800;">✈️ VISITANTE${isDerby && visitGana ? ' <span style="background:rgba(212,175,55,0.2); color:var(--vcv-dorado); font-size:0.62rem; padding:1px 5px; border-radius:4px; border:1px solid rgba(212,175,55,0.4); white-space:nowrap;">GANA</span>' : ''}</span>
+                                <span class="team-role-v2" style="color: var(--text-muted); font-weight:800;">✈️ VISITANTE</span>
+                                ${isDerby && visitGana ? '<span class="derby-win-pill">🏆 GANA</span>' : ''}
                             </div>
                         </div>
 

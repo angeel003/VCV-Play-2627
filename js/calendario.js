@@ -484,8 +484,8 @@ function renderMatchResultCardHtml(eq) {
             : 'border-left: 4px solid rgba(231, 76, 60, 0.5);';
     }
 
-    let localRoleHtml = `<span class="team-role-v2" style="color: var(--success); font-weight:800; display:inline-flex; align-items:center; justify-content:center; gap:4px; white-space:nowrap;">🏠 LOCAL${isDerby && localGana ? ' <span style="background:rgba(212,175,55,0.2); color:var(--vcv-dorado); font-size:0.62rem; padding:1px 5px; border-radius:4px; border:1px solid rgba(212,175,55,0.4); white-space:nowrap;">GANA</span>' : ''}</span>`;
-    let visitRoleHtml = `<span class="team-role-v2" style="color: var(--text-muted); font-weight:800; display:inline-flex; align-items:center; justify-content:center; gap:4px; white-space:nowrap;">✈️ VISITANTE${isDerby && visitGana ? ' <span style="background:rgba(212,175,55,0.2); color:var(--vcv-dorado); font-size:0.62rem; padding:1px 5px; border-radius:4px; border:1px solid rgba(212,175,55,0.4); white-space:nowrap;">GANA</span>' : ''}</span>`;
+    let localRoleHtml = `<span class="team-role-v2" style="color: var(--success); font-weight:800;">🏠 LOCAL</span>${isDerby && localGana ? '<span class="derby-win-pill">🏆 GANA</span>' : ''}`;
+    let visitRoleHtml = `<span class="team-role-v2" style="color: var(--text-muted); font-weight:800;">✈️ VISITANTE</span>${isDerby && visitGana ? '<span class="derby-win-pill">🏆 GANA</span>' : ''}`;
 
     let btnStreaming = eq.streaming 
         ? `<a href="${eq.streaming}" target="_blank" class="btn-streaming-v2 active" style="text-decoration:none; margin-top:2px;"><i data-lucide="play" style="width:12px;height:12px;"></i> Streaming</a>` 

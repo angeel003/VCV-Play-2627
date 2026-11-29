@@ -1427,6 +1427,23 @@ html {
       gap: 4px;
       white-space: nowrap;
     }
+    .derby-win-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      margin-top: 4px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(212, 175, 55, 0.2);
+      color: var(--vcv-dorado);
+      border: 1px solid rgba(212, 175, 55, 0.45);
+      font-size: 0.62rem;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
     .vs-divider-v2 {
       font-weight: 900;
       font-size: 1rem;
