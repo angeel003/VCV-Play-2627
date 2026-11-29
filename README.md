@@ -114,31 +114,38 @@ Construida sobre una arquitectura Serverless Edge con **Cloudflare Pages**, **Cl
 
 | Directorio / Archivo | Responsabilidad |
 | :--- | :--- |
-| `index.html` | Entrada de producción (`vcvplay.com`) con estructura HTML, modales, estilos y carga modular de `js/`. |
+| `index.html` | Entrada de producción (`vcvplay.com`) con estructura HTML, modales y carga modular de `css/` y `js/`. |
 | `dev.html` | Entorno de pruebas y desarrollo antes de promocionar cambios a producción. |
-| `patros.html` | Página independiente de patrocinadores y colaboradores oficiales del club. |
-| `functions/api/vcv.js` | Enrutador principal HTTP, middleware de autenticación y micro-caché D1 (~1.650 líneas). |
-| `functions/api/_modules/shared.js` | Utilidades compartidas: hashing PBKDF2/SHA-256, CORS, sanitización y respuestas JSON. |
-| `functions/api/_modules/matches.js` | Lógica de partidos: consulta, formateo por ligas y recálculo automático de porras. |
+| `patros.html` | Redirección limpia a la propuesta interactiva de patrocinadores del club. |
+| `propuesta-patrocinios-vcv-2627.html` | Dossier y propuesta comercial interactiva de patrocinios de VCV Play 2026-2027. |
+| `functions/api/vcv.js` | Enrutador principal HTTP, middleware de autenticación y micro-caché D1. |
+| `functions/api/_modules/shared.js` | Utilidades compartidas: hashing PBKDF2/SHA-256, CORS, deduplicación/saneado D1, fetch con timeout y JSON. |
+| `functions/api/_modules/matches.js` | Lógica de partidos: consulta, formateo por ligas, escrutinio federativo y recálculo automático de porras. |
 | `functions/api/_modules/mvp.js` | Módulo de MVP: estadísticas de jugadores, votos de jornada y rankings. |
 | `functions/api/_modules/push.js` | Notificaciones Web Push: cifrado RFC 8291 / ECDH P-256, firmas VAPID y cola de envíos. |
 | `functions/api/_modules/admin.js` | Endpoints de administración: gestión de usuarios, ligas, actas, ajustes de partidos y auditoría. |
+| `css/app.css` | Hoja de estilos principal de la aplicación, cartelera, rankings y panel admin. |
 | `js/config.js` | Configuración global, endpoint `/api/vcv`, `fetchSeguro`, formato de fechas y utilidades. |
-| `js/admin.js` | Intranet de administración: actas, horarios, solicitudes de registro, usuarios, ligas, MVP y push. |
+| `js/admin.js` | Intranet de administración: partidos, ajustes, caché, auditoría y notificaciones push. |
+| `js/admin_users.js` | Submódulo admin para solicitudes de registro, usuarios, ligas, insignias y plantillas. |
+| `js/admin_federaciones.js` | Submódulo admin para consulta/sincronización de actas, marcadores y horarios RFEVB/FVCL. |
 | `js/cartelera.js` | Renderizado de tarjetas de partidos, relojes de cuenta atrás y pronósticos de temporada. |
-| `js/cartelera_interactive.js` | Interacción de porras, votación MVP, comparador, Wrapped y generador de tarjetas Canvas. |
+| `js/cartelera_interactive.js` | Interacción de porras, votación MVP y comparativa de jugadores. |
+| `js/clasificacion.js` | Clasificación de ligas (General, 1ª Vuelta, 2ª Vuelta, Últimas 4), podios, perfil e insignias. |
+| `js/share_cards.js` | Utilidades base para generación y descarga/compartición de tarjetas Canvas. |
+| `js/share_cards_mvp.js` | Tarjetas compartibles de votación MVP y Wrapped de temporada. |
+| `js/share_cards_match.js` | Tarjetas compartibles de previa, resultado y resumen de jornada. |
 | `js/ranking.js` | Historial de partidos del usuario, estadísticas personales y filtros por jornada/equipo. |
 | `js/calendario.js` | Calendario anual completo de la temporada con buscador y filtros por categoría/equipo. |
 | `js/auth.js` | Autenticación, auto-login (`localStorage`), registro "Crear cuenta", modo invitado y perfil. |
 | `js/push_notifications.js` | Motor Web Push VAPID, gestión de suscripciones, soporte iOS PWA y preferencias de avisos. |
 | `js/ui_gestures.js` | Navegación inferior móvil, gestos táctiles (swipe) y registro del Service Worker. |
-| `sw.js` | Service Worker para caché PWA y recepción de eventos `push` y `notificationclick`. |
+| `sw.js` | Service Worker para PWA y recepción de eventos `push` y `notificationclick`. |
 | `manifest.json` | Manifiesto PWA (iconos, colores, orientación y modo standalone). |
-| `files/` | Recursos estáticos: escudos oficiales, fotos de plantillas, avatares y gráficos del club. |
+| `files/` | Recursos estáticos de producción: escudos activos, fotos de plantillas, fuentes e iconos del club. |
 | `sql/` | Esquemas SQL de referencia, índices y volcados de respaldo de D1. |
-| `docs/` | Documentación funcional, arquitectura técnica, hoja de ruta de correo y registro de cambios. |
-| `ARQUITECTURA_FRONTEND.md` | Guía de arquitectura y flujo de carga del frontend (espejada en `docs/`). |
-| `iniciar_local.bat` | Script para levantar el servidor local de desarrollo con Wrangler. |
+| `docs/` | Documentación funcional, mapas de arquitectura, hoja de ruta de correo y changelog. |
+| `iniciar_local.bat` | Script para levantar el servidor local de desarrollo. |
 | `wrangler.toml` | Configuración de Cloudflare Pages y binding `DB` de la base de datos D1. |
 
 ---
@@ -179,8 +186,8 @@ VCV Play puede instalarse directamente en el dispositivo sin necesidad de tienda
 ## Documentación Adicional
 
 - [Guía de uso de VCV Play](docs/GUIA_VCV_PLAY.md)
-- [Mapa de Arquitectura del Sistema](MAPA_ARQUITECTURA.md)
-- [Arquitectura del Frontend](ARQUITECTURA_FRONTEND.md)
+- [Mapa de Arquitectura del Sistema](docs/MAPA_ARQUITECTURA.md)
+- [Arquitectura del Frontend](docs/ARQUITECTURA_FRONTEND.md)
 - [Resumen de Arquitectura Técnica y API](docs/RESUMEN_ARQUITECTURA_FANTASY_VCV.md)
 - [Plan de Correo Propio, Recuperación y Turnstile](docs/PLAN_CORREO_RECUPERACION_Y_REGISTRO.md)
 - [Registro de cambios (Changelog)](docs/changelog.txt)

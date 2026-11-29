@@ -30,20 +30,22 @@ Ruta base: functions/api/
   Documento HTML principal de la aplicacion (SPA). Contiene las secciones y contenedores de cartelera, clasificaciones, calendario, perfil y modales. Carga scripts de forma diferida (defer) y carga dinamica (lazy) de admin.js solo para administradores.
 
 - css/
-  - css/app.css: Estilos principales de la aplicacion, componentes, botones, modales y cartelera.
-  - css/tokens.css: Variables de diseno y paleta de colores.
-  - css/layout.css: Estructuras de rejilla y disposicion de pantallas.
-  - css/base.css: Reset y tipografias.
-  - css/admin.css: Estilos especificos del panel de administracion.
+  - css/app.css: Hoja de estilos principal de la aplicacion (tokens, cartelera, rankings, modales y panel admin).
 
 - js/
   - js/auth.js: Manejo de sesion, login, registro, recuperacion de credenciales y desconexion.
   - js/cartelera.js: Renderizado de tarjetas de partidos, badges de estado y enlaces a actas oficiales.
-  - js/cartelera_interactive.js: Eventos interactivos de pronosticos (stepper de puntos, seleccion de sets, modales de votacion MVP).
-  - js/ranking.js: Renderizado de tablas de clasificacion de ligas, desempates y vista de podio.
+  - js/cartelera_interactive.js: Eventos interactivos de pronosticos (stepper de puntos, seleccion de sets, comparador).
+  - js/clasificacion.js: Clasificacion de ligas (General, 1ª Vuelta, 2ª Vuelta, Ultimas 4), podios, perfil e insignias.
+  - js/share_cards.js: Base y utilidades para tarjetas compartibles en Canvas.
+  - js/share_cards_mvp.js: Tarjetas compartibles de MVP y Wrapped de temporada.
+  - js/share_cards_match.js: Tarjetas compartibles de previa, resultado y resumen de jornada.
+  - js/ranking.js: Historial de partidos y estadisticas personales por jornada y equipo.
   - js/calendario.js: Vista de calendario completo por jornadas y meses.
-  - js/push_notifications.js: Registro de Service Worker, suscripcion a Web Push y gestion de preferencias de notificacion en el perfil.
-  - js/admin.js: Interfaz del panel de control de administracion (gestion de usuarios, partidos, horarios, insignias, escrutinio). Se carga bajo demanda para optimizar memoria.
+  - js/push_notifications.js: Registro de Service Worker, suscripcion a Web Push y preferencias de notificacion.
+  - js/admin.js: Nucleo del panel de administracion (partidos, cache, auditoria y push); carga dinamica para admins.
+  - js/admin_users.js: Submodulo admin para registro, usuarios, ligas, insignias y plantilla.
+  - js/admin_federaciones.js: Submodulo admin para actas, marcadores y horarios oficiales RFEVB/FVCL.
   - js/config.js: Constantes de configuracion cliente y URLs base.
   - js/ui_gestures.js: Gestos tactiles y navegacion movil.
 
