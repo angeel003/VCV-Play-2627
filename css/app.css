@@ -1844,7 +1844,7 @@ html {
         padding: 7px 10px;
         background: linear-gradient(90deg, rgba(106, 44, 112, 0.48), rgba(24, 12, 34, 0.96));
         border-bottom: 1px solid rgba(212, 175, 55, 0.22);
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
     }
     .stream-player-shell.is-floating .stream-player-bar {
         cursor: grab;
@@ -1855,7 +1855,7 @@ html {
         align-items: center;
         gap: 6px;
         min-width: 0;
-        flex: 1 1 120px;
+        flex: 1 1 auto;
     }
     .stream-live-dot {
         width: 8px;
@@ -1935,8 +1935,11 @@ html {
     }
     .stream-media-stage:fullscreen,
     .stream-media-stage:-webkit-full-screen {
-        width: 100vw;
-        height: 100vh;
+        width: 100% !important;
+        height: 100% !important;
+        max-width: none !important;
+        max-height: none !important;
+        aspect-ratio: auto !important;
     }
     body.stream-fs-lock {
         overflow: hidden !important;

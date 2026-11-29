@@ -422,13 +422,15 @@
         state.minimized = false;
 
         const initialInfo = window.resolveStreamSource(match.streaming);
-        if (initialInfo.needsResolve && !initialInfo.canEmbed) {
-            slot.innerHTML = `<div class="stream-player-shell is-inline"><div class="stream-external-stage"><div class="stream-ext-badge">📺 ${escapeHtml(initialInfo.provider)}</div><p class="stream-ext-desc">Cargando reproductor del partido...</p></div></div>`;
-            slot.style.display = 'block';
+        let srcInfo = initialInfo;
+        if (initialInfo.needsResolve) {
+            if (!initialInfo.canEmbed) {
+                slot.innerHTML = `<div class="stream-player-shell is-inline"><div class="stream-external-stage"><div class="stream-ext-badge">📺 ${escapeHtml(initialInfo.provider)}</div><p class="stream-ext-desc">Cargando reproductor del partido...</p></div></div>`;
+                slot.style.display = 'block';
+            }
+            srcInfo = await resolveStreamSourceAsync(match.streaming);
+            if (state.activeMatchId !== String(matchId) || state.mode !== 'inline') return;
         }
-
-        const srcInfo = await resolveStreamSourceAsync(match.streaming);
-        if (state.activeMatchId !== String(matchId) || state.mode !== 'inline') return;
 
         slot.innerHTML = buildPlayerCardHtml(match, srcInfo, 'inline');
         slot.style.display = 'block';
@@ -549,18 +551,61 @@
         const fsEnabled = (document.fullscreenEnabled !== false) && (document.webkitFullscreenEnabled !== false);
         const req = fsEnabled ? (target.requestFullscreen || target.webkitRequestFullscreen || target.msRequestFullscreen) : null;
         if (req) {
+            let fallbackTimer = null;
+            const onFsError = () => {
+                if (fallbackTimer) clearTimeout(fallbackTimer);
+                togglePseudoFullscreen(shell);
+            };
+            if (typeof document.addEventListener === 'function') {
+                document.addEventListener('fullscreenerror', onFsError, { once: true });
+                document.addEventListener('webkitfullscreenerror', onFsError, { once: true });
+            }
+            // En WebViews / PWAs de Android que ignoran requestFullscreen sin lanzar excepción ni evento
+            fallbackTimer = setTimeout(() => {
+                const activeFs = document.fullscreenElement || document.webkitFullscreenElement;
+                if (!activeFs) {
+                    togglePseudoFullscreen(shell);
+                }
+            }, 350);
             try {
                 const res = req.call(target);
-                if (res && typeof res.catch === 'function') {
-                    res.catch(() => togglePseudoFullscreen(shell));
+                if (res && typeof res.then === 'function') {
+                    res.then(() => {
+                        if (fallbackTimer) clearTimeout(fallbackTimer);
+                    }).catch(() => onFsError());
                 }
                 return;
-            } catch (e) {}
+            } catch (e) {
+                onFsError();
+                return;
+            }
         }
 
         // Fallback para iPhone / iOS Safari (donde Apple bloquea requestFullscreen en div/iframe)
         togglePseudoFullscreen(shell);
     };
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('resize', () => {
+            const floatEl = document.getElementById('vcvFloatingPlayer');
+            if (!floatEl || floatEl.classList.contains('has-pseudo-fs')) return;
+            if (!floatEl.style.left && !floatEl.style.top) return;
+            const maxX = Math.max(8, window.innerWidth - floatEl.offsetWidth - 8);
+            const maxY = Math.max(8, window.innerHeight - floatEl.offsetHeight - 8);
+            const curL = parseFloat(floatEl.style.left);
+            const curT = parseFloat(floatEl.style.top);
+            if (!isNaN(curL)) floatEl.style.left = Math.min(maxX, Math.max(8, curL)) + 'px';
+            if (!isNaN(curT)) floatEl.style.top = Math.min(maxY, Math.max(8, curT)) + 'px';
+        });
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                const fsShell = document.querySelector('.stream-player-shell.is-pseudo-fullscreen');
+                if (fsShell) togglePseudoFullscreen(fsShell);
+            }
+        });
+    }
 
     window.openExternalStreamPopup = function(url) {
         if (!url) return;
