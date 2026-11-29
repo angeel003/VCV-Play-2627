@@ -1818,6 +1818,111 @@ window.getPodioBadgesForUser = function(targetUser, currentLigaContext = null) {
         
         modal.style.display = 'flex';
     };
+window.currentRankingMode = window.currentRankingMode || 'general';
+
+window.cambiarModoRanking = function(mode) {
+    const allowed = ['general', 'vuelta1', 'vuelta2', 'ultimas4'];
+    window.currentRankingMode = allowed.includes(mode) ? mode : 'general';
+    if (typeof window.renderRankingV2 === 'function') {
+        window.renderRankingV2();
+    }
+};
+
+// Cálculo unificado de clasificación según modalidad (General, 1ª Vuelta, 2ª Vuelta, Últimas 4 Jornadas)
+window.getComputedRankingForLiga = function(data, ligaName, mode = 'general') {
+    const baseList = (data && data.clasificaciones && data.clasificaciones[ligaName])
+        ? data.clasificaciones[ligaName].map(r => ({ ...r }))
+        : [];
+    const isLigaFrozen = Boolean(data && data.is_frozen && (!data.ligas_congeladas || data.ligas_congeladas.some(l => String(l).trim().toLowerCase() === String(ligaName).trim().toLowerCase())));
+
+    if (!isLigaFrozen && baseList.length > 0) {
+        baseList.forEach(r => {
+            if (r.puntos_pendientes && r.puntos_pendientes > 0) {
+                r.puntos = (r.puntos || 0) + r.puntos_pendientes;
+                r.puntos_pendientes = 0;
+            }
+        });
+    }
+
+    const activeJornadasSet = new Set();
+    if (data && data.stats_ligas) {
+        baseList.forEach(r => {
+            const jMap = data.stats_ligas[r.jugador]?.[ligaName]?.porJornada;
+            if (!jMap) return;
+            for (const jKey in jMap) {
+                const jNum = parseInt(jKey, 10);
+                if (!isNaN(jNum) && jMap[jKey] > 0) activeJornadasSet.add(jNum);
+            }
+        });
+    }
+    const activeJornadas = Array.from(activeJornadasSet).sort((a, b) => a - b);
+    const maxJornada = activeJornadas.length > 0 ? activeJornadas[activeJornadas.length - 1] : 1;
+    const VUELTA1_MAX_J = 12; // Oct–Dic 2026 (parón navideño tras J12; Ene 2027 arranca en J16)
+
+    const sumForJornadas = (jugador, jArr) => {
+        const jMap = data?.stats_ligas?.[jugador]?.[ligaName]?.porJornada;
+        if (!jMap || !jArr || jArr.length === 0) return 0;
+        let total = 0;
+        for (let idx = 0; idx < jArr.length; idx++) {
+            total += (jMap[jArr[idx]] || 0);
+        }
+        return total;
+    };
+
+    let targetJornadas = activeJornadas;
+    let prevJornadas = activeJornadas.slice(0, -1);
+    if (mode === 'vuelta1') {
+        targetJornadas = activeJornadas.filter(j => j <= VUELTA1_MAX_J);
+        prevJornadas = targetJornadas.slice(0, -1);
+    } else if (mode === 'vuelta2') {
+        targetJornadas = activeJornadas.filter(j => j > VUELTA1_MAX_J);
+        prevJornadas = targetJornadas.slice(0, -1);
+    } else if (mode === 'ultimas4') {
+        targetJornadas = activeJornadas.slice(-4);
+        prevJornadas = activeJornadas.length > 4
+            ? activeJornadas.slice(-5, -1)
+            : activeJornadas.slice(0, -1);
+    }
+
+    const ranking = baseList.map(r => {
+        const basePts = r.puntos || 0;
+        const pts = (mode === 'general') ? basePts : sumForJornadas(r.jugador, targetJornadas);
+        return {
+            ...r,
+            puntos: pts,
+            _basePuntos: basePts,
+            puntos_pendientes: (mode === 'general') ? (r.puntos_pendientes || 0) : 0
+        };
+    });
+    ranking.sort((a, b) => (b.puntos - a.puntos) || (b._basePuntos - a._basePuntos));
+    ranking.forEach(r => {
+        r.realRank = ranking.findIndex(x => x.puntos === r.puntos) + 1;
+    });
+
+    let previousRanking = [];
+    if (prevJornadas.length > 0 && data && data.stats_ligas) {
+        previousRanking = ranking.map(r => ({
+            jugador: r.jugador,
+            pts: sumForJornadas(r.jugador, prevJornadas)
+        }));
+        previousRanking.sort((a, b) => b.pts - a.pts);
+        previousRanking.forEach(r => {
+            r.realRank = previousRanking.findIndex(x => x.pts === r.pts) + 1;
+        });
+    }
+
+    return {
+        ranking,
+        previousRanking,
+        targetJornadas,
+        activeJornadas,
+        maxJornada,
+        maxJornadaJugada: activeJornadas.length > 0 ? maxJornada : 0,
+        isLigaFrozen,
+        mode
+    };
+};
+
 window.renderRankingV2 = function() {
         let savedScroll = 0;
         let oldSlider = document.getElementById('league-slider-container');
@@ -1841,71 +1946,22 @@ window.renderRankingV2 = function() {
         }
 
         let ligaName = window.currentLiga || data.ligas[0];
-        let ranking = (data.clasificaciones && data.clasificaciones[ligaName]) ? [...data.clasificaciones[ligaName]] : [];
+        let mode = window.currentRankingMode || 'general';
+        const computed = window.getComputedRankingForLiga(data, ligaName, mode);
+        let ranking = computed.ranking;
+        let previousRanking = computed.previousRanking;
+        let targetJornadas = computed.targetJornadas;
+        let maxJornada = computed.maxJornada;
+        let maxJornadaJugada = computed.maxJornadaJugada;
+        let isLigaFrozen = computed.isLigaFrozen;
         let totalJugadores = ranking.length;
-
-        // Determinar si esta liga específica participa en el apagón de fin de semana
-        let isLigaFrozen = Boolean(data.is_frozen && (!data.ligas_congeladas || data.ligas_congeladas.some(l => String(l).trim().toLowerCase() === String(ligaName).trim().toLowerCase())));
-
-        // Si esta liga NO está congelada pero tenía puntos pendientes calculados por el fin de semana, sumarlos en vivo
-        if (!isLigaFrozen && ranking.length > 0) {
-            ranking.forEach(r => {
-                if (r.puntos_pendientes && r.puntos_pendientes > 0) {
-                    r.puntos = (r.puntos || 0) + r.puntos_pendientes;
-                    r.puntos_pendientes = 0;
-                }
-            });
-            ranking.sort((a, b) => b.puntos - a.puntos);
-        }
-        
-        let maxJornada = 1;
-        let maxJornadaJugada = 0;
-        if (data.stats_ligas) {
-            ranking.forEach(r => {
-                let u = r.jugador;
-                if (data.stats_ligas[u] && data.stats_ligas[u][ligaName] && data.stats_ligas[u][ligaName].porJornada) {
-                    for (let j in data.stats_ligas[u][ligaName].porJornada) {
-                        let jNum = parseInt(j);
-                        if (jNum > maxJornadaJugada && data.stats_ligas[u][ligaName].porJornada[j] > 0) {
-                            maxJornadaJugada = jNum;
-                        }
-                    }
-                }
-            });
-        }
-        if (maxJornadaJugada > 0) maxJornada = maxJornadaJugada;
-        
-        // Calcular Ranking Previo para flechas de tendencia (estrictamente dentro de esta liga)
-        let previousRanking = [];
-        if (maxJornada > 1 && data.stats_ligas) {
-            ranking.forEach(r => {
-                let u = r.jugador;
-                let ptsUpToPrev = 0;
-                if (data.stats_ligas[u] && data.stats_ligas[u][ligaName] && data.stats_ligas[u][ligaName].porJornada) {
-                    for (let x = 1; x < maxJornada; x++) {
-                        ptsUpToPrev += (data.stats_ligas[u][ligaName].porJornada[x] || 0);
-                    }
-                }
-                previousRanking.push({ jugador: u, pts: ptsUpToPrev });
-            });
-            previousRanking.sort((a,b) => b.pts - a.pts);
-            // Asignar realRank para empates
-            previousRanking.forEach(r => {
-                r.realRank = previousRanking.findIndex(x => x.pts === r.pts) + 1;
-            });
-        }
-        
-        // Asignar realRank al ranking actual
-        ranking.forEach(r => {
-            r.realRank = ranking.findIndex(x => x.puntos === r.puntos) + 1;
-        });
         
         const getTrendHtml = (jugador, currentArrayIdx) => {
             if (isLigaFrozen) {
                 return `<span style="color:#3498db; font-size:0.95rem; font-weight:800; display:flex; align-items:center;">❄️</span>`;
             }
             let hasAnyPrevPts = previousRanking.some(x => x.pts > 0);
-            if (maxJornadaJugada <= 1 || previousRanking.length === 0 || !hasAnyPrevPts) {
+            if (targetJornadas.length <= 1 || previousRanking.length === 0 || !hasAnyPrevPts) {
                 return `<span style="color:var(--text-muted); font-size:0.8rem; display:flex; align-items:center;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></span>`;
             }
             let prevUser = previousRanking.find(x => x.jugador === jugador);
@@ -2000,6 +2056,10 @@ window.renderRankingV2 = function() {
             html += `<div style="padding: 16px 16px 0 16px;">`;
         }
         
+        const badgeLabel = mode === 'vuelta1'
+            ? '1ª Vuelta'
+            : (mode === 'vuelta2' ? '2ª Vuelta' : (mode === 'ultimas4' ? 'Últimas 4 J.' : `Jornada ${maxJornada}`));
+
         // Cabecera y Jornada
         html += `<div class="card-title-row" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
                     <h2 style="font-size: 1.15rem; font-weight: 800; margin:0; color:var(--text-main); display:flex; align-items:center; gap:6px;">Clasificación de Ligas <svg onclick="document.getElementById('ayudaRankingModal').style.display='flex'" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-muted); cursor:pointer;"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></h2>
@@ -2007,7 +2067,7 @@ window.renderRankingV2 = function() {
                         <button onclick="window.abrirModalCompartirJornada('${ligaName}')" title="Compartir mi posición en esta liga" style="background:transparent; border:none; color:#c794ce; width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0; opacity:0.85; transition:all 0.2s ease;" onmouseover="this.style.opacity='1'; this.style.transform='scale(1.15)';" onmouseout="this.style.opacity='0.85'; this.style.transform='none';">
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg>
                         </button>
-                        <span style="font-size: 0.72rem; font-weight: 700; padding: 3px 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; text-transform: uppercase; letter-spacing: 0.4px; background: rgba(106, 44, 112, 0.4); color: #e2a6ea; border: 1px solid rgba(144, 60, 152, 0.6);">Jornada ${maxJornada}</span>
+                        <span style="font-size: 0.72rem; font-weight: 700; padding: 3px 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; text-transform: uppercase; letter-spacing: 0.4px; background: rgba(106, 44, 112, 0.4); color: #e2a6ea; border: 1px solid rgba(144, 60, 152, 0.6);">${badgeLabel}</span>
                     </div>
                  </div>`;
 
@@ -2037,13 +2097,27 @@ window.renderRankingV2 = function() {
 
 
         // Botones de Liga SIN EMOJI
-        html += `<div id="league-slider-container" style="display: flex; gap: 8px; overflow-x: auto; margin-bottom: 12px; padding-bottom: 4px; scrollbar-width: none;">`;
+        html += `<div id="league-slider-container" style="display: flex; gap: 8px; overflow-x: auto; margin-bottom: 10px; padding-bottom: 4px; scrollbar-width: none;">`;
         data.ligas.forEach(l => {
             let activeClass = l === ligaName ? 'active' : '';
             html += `<button class="cat-filter-btn ${activeClass}" onclick="cambiarLiga('${l}')">Liga ${l}</button>`;
         });
         html += `</div>`;
-        
+
+        // Selector de modalidad de ranking (General / 1ª Vuelta / 2ª Vuelta / Últimas 4 Jornadas)
+        const modeTabs = [
+            { id: 'general', label: 'General' },
+            { id: 'vuelta1', label: '1ª Vuelta' },
+            { id: 'vuelta2', label: '2ª Vuelta' },
+            { id: 'ultimas4', label: 'Últimas 4' }
+        ];
+        html += `<div class="ranking-mode-bar" role="tablist" aria-label="Tipo de clasificación">`;
+        modeTabs.forEach(tab => {
+            const cls = mode === tab.id ? 'ranking-mode-btn active' : 'ranking-mode-btn';
+            html += `<button type="button" role="tab" aria-selected="${mode === tab.id}" class="${cls}" onclick="window.cambiarModoRanking('${tab.id}')">${tab.label}</button>`;
+        });
+        html += `</div>`;
+
         let equiposQuePuntuan = [];
         if (data.ligas_equipos) {
             let rowLiga = data.ligas_equipos.find(r => r.Liga === ligaName);
@@ -2055,8 +2129,19 @@ window.renderRankingV2 = function() {
                 }
             }
         }
+        let modeDesc = '';
+        if (mode === 'vuelta1') {
+            modeDesc = `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">1ª Vuelta · Temporada Oct–Dic (hasta el parón navideño)</div>`;
+        } else if (mode === 'vuelta2') {
+            modeDesc = targetJornadas.length > 0
+                ? `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">2ª Vuelta · Todos empiezan de 0 desde enero (${targetJornadas.length} ${targetJornadas.length === 1 ? 'jornada' : 'jornadas'})</div>`
+                : `<div style="background:rgba(212,175,55,0.1); border:1px dashed rgba(212,175,55,0.4); border-radius:8px; padding:8px 10px; text-align:center; font-size:0.74rem; color:var(--secondary-color); margin:4px 0 8px; font-weight:700;">⏳ La 2ª Vuelta comienza en enero tras el parón navideño. Todos partiréis de 0 puntos.</div>`;
+        } else if (mode === 'ultimas4') {
+            const jTxt = targetJornadas.length > 0 ? targetJornadas.map(j => 'J' + j).join(', ') : 'sin datos todavía';
+            modeDesc = `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">🔥 Estado de forma · Últimas ${targetJornadas.length || 4} jornadas (${jTxt})</div>`;
+        }
         let textoEquipos = equiposQuePuntuan.length > 0 ? "Aquí puntúan: " + equiposQuePuntuan.join(", ") : "Esta clasificación no tiene equipos asignados.";
-        html += `<div style="text-align:center; font-size: 0.75rem; color: var(--text-muted); margin-top: 5px; margin-bottom: 20px; font-style: italic;">${textoEquipos}</div>`;
+        html += `${modeDesc}<div style="text-align:center; font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; margin-bottom: 18px; font-style: italic;">${textoEquipos}</div>`;
 
         // PODIUM
         if (ranking.length > 0) {
@@ -5820,7 +5905,11 @@ async function dibujarTarjetaJornadaCanvas(ctx, W, H, uName, nReal, data) {
     const midX = W / 2;
     const marginX = isStory ? 68 : 56;
     const liga = window.currentShareLiga || (data.ligas ? data.ligas[0] : 'General');
-    const ranking = (data.clasificaciones && data.clasificaciones[liga]) ? data.clasificaciones[liga] : [];
+    const shareMode = window.currentRankingMode || 'general';
+    const computedShare = (typeof window.getComputedRankingForLiga === 'function')
+        ? window.getComputedRankingForLiga(data, liga, shareMode)
+        : null;
+    const ranking = computedShare ? computedShare.ranking : ((data.clasificaciones && data.clasificaciones[liga]) ? data.clasificaciones[liga] : []);
 
     let pos = '-';
     let realRankNum = 0;
@@ -5829,7 +5918,7 @@ async function dibujarTarjetaJornadaCanvas(ctx, W, H, uName, nReal, data) {
     if (userIndex !== -1) {
         const entry = ranking[userIndex];
         uName = entry.jugador || uName;
-        realRankNum = ranking.findIndex(x => x.puntos === entry.puntos) + 1;
+        realRankNum = entry.realRank || (ranking.findIndex(x => x.puntos === entry.puntos) + 1);
         pos = '#' + realRankNum;
         pts = entry.puntos || 0;
     }
@@ -5837,7 +5926,7 @@ async function dibujarTarjetaJornadaCanvas(ctx, W, H, uName, nReal, data) {
     const top3Entries = ranking.slice(0, 3).map((r) => ({
         jugador: r.jugador,
         puntos: r.puntos || 0,
-        realRank: ranking.findIndex(x => x.puntos === r.puntos) + 1
+        realRank: r.realRank || (ranking.findIndex(x => x.puntos === r.puntos) + 1)
     }));
 
     // Cargar escudo VCV + avatar real del jugador y avatares del Top 3
@@ -5856,8 +5945,11 @@ async function dibujarTarjetaJornadaCanvas(ctx, W, H, uName, nReal, data) {
         drawShareUserMedallion(ctx, cx, cy, r, avEntry, ringColor, lineWidth, isLeader);
 
     // 1. ATMÓSFERA FULL-BLEED + CABECERA
+    const shareSubLabel = shareMode === 'vuelta1'
+        ? '1ª VUELTA · OCT–DIC'
+        : (shareMode === 'vuelta2' ? '2ª VUELTA · ENE–FINAL' : (shareMode === 'ultimas4' ? 'ÚLTIMAS 4 JORNADAS' : 'JORNADA ' + (data.jornada || 'ACTUAL')));
     pintarAtmosferaEditorialCanvas(ctx, W, H, { secondaryAccentRgb: '212, 175, 55' });
-    drawEditorialHeaderCanvas(ctx, W, H, vcvCrest, 'LIGA ' + liga.toUpperCase(), 'JORNADA ' + (data.jornada || 'ACTUAL'));
+    drawEditorialHeaderCanvas(ctx, W, H, vcvCrest, 'LIGA ' + liga.toUpperCase(), shareSubLabel);
 
     // Tipografía fantasma gigante + Escudo VCV marca de agua sutil
     ctx.save();
