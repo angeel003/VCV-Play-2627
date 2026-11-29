@@ -8,7 +8,9 @@ import {
     isSchemaMissingErr,
     hashPassword,
     verifyPasswordHash,
-    isModoMantenimientoActivo
+    isModoMantenimientoActivo,
+    deduplicateEntityRows,
+    ensureSingleEntityRow
 } from './shared.js';
 import { notifyAdminsPush, getLunesSemanaClave } from './push.js';
 
@@ -521,7 +523,7 @@ export async function handleAdmin(action, ctx) {
         // Ligas and Auto-Assign Permissions
         if (hasSelectedLigas) {
             for (const l of ligas_seleccionadas) {
-                addStmts.push(db.prepare(`UPDATE "Ligas" SET "${l}" = 'X' WHERE "Jugador" = ?`).bind(new_u));
+                addStmts.push(db.prepare(`UPDATE "Ligas" SET "${l}" = 'X' WHERE lower(trim("Jugador")) = lower(trim(?))`).bind(cleanUser));
             }
             const allLigasEquipos = (ligasEqRes && ligasEqRes.results) || [];
             const equiposToPermit = new Set();
@@ -536,8 +538,8 @@ export async function handleAdmin(action, ctx) {
                 }
             }
             for (const team of equiposToPermit) {
-                addStmts.push(db.prepare(`UPDATE "Permisos_Equipos" SET "${team}" = 'X' WHERE "Jugador" = ?`).bind(new_u));
-                addStmts.push(db.prepare(`UPDATE "Permisos_Secreta" SET "${team}" = 'X' WHERE "Usuario" = ?`).bind(new_u));
+                addStmts.push(db.prepare(`UPDATE "Permisos_Equipos" SET "${team}" = 'X' WHERE lower(trim("Jugador")) = lower(trim(?))`).bind(cleanUser));
+                addStmts.push(db.prepare(`UPDATE "Permisos_Secreta" SET "${team}" = 'X' WHERE lower(trim("Usuario")) = lower(trim(?))`).bind(cleanUser));
             }
         }
 
@@ -851,16 +853,18 @@ export async function handleAdmin(action, ctx) {
                     .bind(uFinal, nRealFinal, eqClubFinal, JSON.stringify(ligasSel), nowTs, usuario, id)
             ];
 
-            // Asegurar que exista fila en Ligas y Permisos si no existiera
-            updateStmts.push(db.prepare('INSERT OR IGNORE INTO "Ligas" ("Jugador") VALUES (?)').bind(uFinal));
-            updateStmts.push(db.prepare('INSERT OR IGNORE INTO "Permisos_Equipos" ("Jugador") VALUES (?)').bind(uFinal));
-            updateStmts.push(db.prepare('INSERT OR IGNORE INTO "Permisos_Secreta" ("Usuario") VALUES (?)').bind(uFinal));
+            // Garantizar fila única (fusionando si existieran duplicados previos) antes de asignar ligas/permisos
+            await Promise.all([
+                ensureSingleEntityRow(db, 'Ligas', 'Jugador', uFinal),
+                ensureSingleEntityRow(db, 'Permisos_Equipos', 'Jugador', uFinal),
+                ensureSingleEntityRow(db, 'Permisos_Secreta', 'Usuario', uFinal)
+            ]);
 
             // Actualizar todas las columnas de ligas
             const allLeagueCols = Object.keys(sampleLigas || {}).filter(k => k !== 'Jugador' && k !== 'id');
             for (const col of allLeagueCols) {
                 const isX = ligasSel.includes(col);
-                updateStmts.push(db.prepare(`UPDATE "Ligas" SET "${col}" = ${isX ? "'X'" : "NULL"} WHERE "Jugador" = ?`).bind(uFinal));
+                updateStmts.push(db.prepare(`UPDATE "Ligas" SET "${col}" = ${isX ? "'X'" : "NULL"} WHERE lower(trim("Jugador")) = lower(trim(?))`).bind(uFinal));
             }
 
             // Sincronizar Permisos_Equipos y Permisos_Secreta según las ligas aprobadas
@@ -880,8 +884,8 @@ export async function handleAdmin(action, ctx) {
             const allPermCols = Object.keys(samplePerm || {}).filter(k => k !== 'Jugador' && k !== 'id');
             for (const team of allPermCols) {
                 const hasAccess = equiposToPermit.has(team);
-                updateStmts.push(db.prepare(`UPDATE "Permisos_Equipos" SET "${team}" = ${hasAccess ? "'X'" : "NULL"} WHERE "Jugador" = ?`).bind(uFinal));
-                updateStmts.push(db.prepare(`UPDATE "Permisos_Secreta" SET "${team}" = ${hasAccess ? "'X'" : "NULL"} WHERE "Usuario" = ?`).bind(uFinal));
+                updateStmts.push(db.prepare(`UPDATE "Permisos_Equipos" SET "${team}" = ${hasAccess ? "'X'" : "NULL"} WHERE lower(trim("Jugador")) = lower(trim(?))`).bind(uFinal));
+                updateStmts.push(db.prepare(`UPDATE "Permisos_Secreta" SET "${team}" = ${hasAccess ? "'X'" : "NULL"} WHERE lower(trim("Usuario")) = lower(trim(?))`).bind(uFinal));
             }
 
             await flushBatch(db, updateStmts);
@@ -909,7 +913,7 @@ export async function handleAdmin(action, ctx) {
         ]);
 
         const users = (usersRes && usersRes.results) || [];
-        const ligasRows = (ligasRowsRes && ligasRowsRes.results) || [];
+        const ligasRows = deduplicateEntityRows((ligasRowsRes && ligasRowsRes.results) || [], 'Jugador', users).rows;
 
         let ligasDisponibles = [];
         if (ligasRows.length > 0) {
@@ -957,11 +961,8 @@ export async function handleAdmin(action, ctx) {
 
         const ligasSel = Array.isArray(ligas_seleccionadas) ? ligas_seleccionadas : [];
 
-        let existLigasRow = await db.prepare('SELECT * FROM "Ligas" WHERE "Jugador" = ?').bind(target_usuario).first();
-        if (!existLigasRow) {
-            await db.prepare('INSERT INTO "Ligas" ("Jugador") VALUES (?)').bind(target_usuario).run();
-            existLigasRow = await db.prepare('SELECT * FROM "Ligas" WHERE "Jugador" = ?').bind(target_usuario).first();
-        }
+        const existLigasRow = await ensureSingleEntityRow(db, 'Ligas', 'Jugador', target_usuario);
+        const cleanTarget = (existLigasRow && existLigasRow.Jugador) || target_usuario.trim().replace(/^@/, '');
 
         const sampleLigas = existLigasRow || await db.prepare('SELECT * FROM "Ligas" LIMIT 1').first();
         const allLeagueCols = Object.keys(sampleLigas || {}).filter(k => k !== 'Jugador' && k !== 'id');
@@ -969,7 +970,7 @@ export async function handleAdmin(action, ctx) {
         const stmts = [];
         for (const col of allLeagueCols) {
             const isX = ligasSel.includes(col);
-            stmts.push(db.prepare(`UPDATE "Ligas" SET "${col}" = ? WHERE "Jugador" = ?`).bind(isX ? 'X' : '', target_usuario));
+            stmts.push(db.prepare(`UPDATE "Ligas" SET "${col}" = ? WHERE lower(trim("Jugador")) = lower(trim(?))`).bind(isX ? 'X' : '', cleanTarget));
         }
 
         try {
@@ -1198,11 +1199,7 @@ export async function handleAdmin(action, ctx) {
         // 5. Modificar Ligas y Sincronizar Permisos de Equipos
         if (Array.isArray(body.ligas_seleccionadas)) {
             const ligasSel = body.ligas_seleccionadas;
-            let existLigasRow = await db.prepare('SELECT * FROM "Ligas" WHERE "Jugador" = ?').bind(canonicalU).first();
-            if (!existLigasRow) {
-                await db.prepare('INSERT INTO "Ligas" ("Jugador") VALUES (?)').bind(canonicalU).run();
-                existLigasRow = await db.prepare('SELECT * FROM "Ligas" WHERE "Jugador" = ?').bind(canonicalU).first();
-            }
+            const existLigasRow = await ensureSingleEntityRow(db, 'Ligas', 'Jugador', canonicalU);
 
             const sampleLigas = existLigasRow || await db.prepare('SELECT * FROM "Ligas" LIMIT 1').first();
             const allLeagueCols = Object.keys(sampleLigas || {}).filter(k => k !== 'Jugador' && k !== 'id');
@@ -1210,7 +1207,7 @@ export async function handleAdmin(action, ctx) {
             const ligStmts = [];
             for (const col of allLeagueCols) {
                 const isX = ligasSel.includes(col);
-                ligStmts.push(db.prepare(`UPDATE "Ligas" SET "${col}" = ? WHERE "Jugador" = ?`).bind(isX ? 'X' : '', canonicalU));
+                ligStmts.push(db.prepare(`UPDATE "Ligas" SET "${col}" = ? WHERE lower(trim("Jugador")) = lower(trim(?))`).bind(isX ? 'X' : '', canonicalU));
             }
 
             try {

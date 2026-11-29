@@ -14,7 +14,9 @@ import {
     isSchemaMissingErr,
     runInChunks,
     parseReglasPuntuacion,
-    isModoMantenimientoActivo
+    isModoMantenimientoActivo,
+    deduplicateEntityRows,
+    healDuplicateEntityRowsInDb
 } from './_modules/shared.js';
 
 import {
@@ -340,6 +342,25 @@ export async function onRequestPost(context) {
             await db.prepare('INSERT OR IGNORE INTO "Reglas_Puntuacion" ("Regla", "Puntos") VALUES (\'Porcentaje Extra MVP\', \'10\')').run();
         } catch(e) {}
 
+        // Saneamiento previo de duplicados antes de aplicar índices UNIQUE
+        let healedUsers = [];
+        try {
+            const uRes = await db.prepare('SELECT "Usuario" FROM "Usuarios"').all();
+            healedUsers = (uRes && uRes.results) || [];
+        } catch(e) {}
+        await healDuplicateEntityRowsInDb(db, 'Ligas', 'Jugador', healedUsers);
+        await healDuplicateEntityRowsInDb(db, 'Permisos_Equipos', 'Jugador', healedUsers);
+        await healDuplicateEntityRowsInDb(db, 'Permisos_Secreta', 'Usuario', healedUsers);
+
+        const dropBeforeUnique = [
+            'DROP INDEX IF EXISTS idx_ligas_jugador',
+            'DROP INDEX IF EXISTS idx_permisos_equipos_jugador',
+            'DROP INDEX IF EXISTS idx_permisos_secreta_usuario'
+        ];
+        for (const dq of dropBeforeUnique) {
+            try { await db.prepare(dq).run(); } catch(e) {}
+        }
+
         const indexQueries = [
             'CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_usuario ON "Usuarios"("Usuario")',
             'CREATE INDEX IF NOT EXISTS idx_usuarios_login ON "Usuarios"("Usuario", "Password")',
@@ -352,9 +373,12 @@ export async function onRequestPost(context) {
             'CREATE INDEX IF NOT EXISTS idx_pred_secretas_usuario ON "Predicciones_Secretas"("Usuario")',
             'CREATE INDEX IF NOT EXISTS idx_pred_secretas_usuario_equipo ON "Predicciones_Secretas"("Usuario", "Equipo")',
             'CREATE INDEX IF NOT EXISTS idx_insignias_usuario ON "Insignias"("Usuario")',
-            'CREATE INDEX IF NOT EXISTS idx_ligas_jugador ON "Ligas"("Jugador")',
-            'CREATE INDEX IF NOT EXISTS idx_permisos_equipos_jugador ON "Permisos_Equipos"("Jugador")',
-            'CREATE INDEX IF NOT EXISTS idx_permisos_secreta_usuario ON "Permisos_Secreta"("Usuario")',
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_ligas_jugador ON "Ligas"("Jugador")',
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_ligas_jugador_lower ON "Ligas"(lower(trim("Jugador")))',
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_permisos_equipos_jugador ON "Permisos_Equipos"("Jugador")',
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_permisos_equipos_lower ON "Permisos_Equipos"(lower(trim("Jugador")))',
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_permisos_secreta_usuario ON "Permisos_Secreta"("Usuario")',
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_permisos_secreta_lower ON "Permisos_Secreta"(lower(trim("Usuario")))',
             'CREATE UNIQUE INDEX IF NOT EXISTS idx_resultados_id_partido ON "Resultados_Oficiales"("ID Partido")',
             'CREATE INDEX IF NOT EXISTS idx_notificaciones_vis_ts ON "Notificaciones"("Visibilidad", "timestamp", "ID")',
             'CREATE INDEX IF NOT EXISTS idx_peticiones_nombre_estado ON "Peticiones_Nombre"("Estado")',
@@ -1009,19 +1033,24 @@ export async function onRequestPost(context) {
             }
         }
 
-        // Ligas del usuario y catálogo completo (una única lectura de Ligas)
-        const allLigasRows = (allLigasRes && allLigasRes.results) || [];
-        const rowLigas = allLigasRows.find(r => r.Jugador === canonicalUsuario) || null;
+        // Ligas del usuario y catálogo completo (una única lectura de Ligas, deduplicada y auto-saneada)
+        const rawUsersForLigas = (allUsersRes && allUsersRes.results) || [];
+        const ligasDedup = deduplicateEntityRows((allLigasRes && allLigasRes.results) || [], 'Jugador', rawUsersForLigas);
+        const allLigasRows = ligasDedup.rows;
+        if (ligasDedup.needsDbCleanup) {
+            runInBg(context, healDuplicateEntityRowsInDb(db, 'Ligas', 'Jugador', rawUsersForLigas));
+        }
+        const rowLigas = allLigasRows.find(r => r.Jugador.toLowerCase() === canonicalUsuario.toLowerCase()) || null;
         const misLigas = [];
         if (rowLigas) {
             for (const col in rowLigas) {
-                if (col !== "Jugador" && rowLigas[col] && rowLigas[col].toString().toUpperCase() === "X") {
+                if (col !== "Jugador" && col !== "id" && rowLigas[col] && rowLigas[col].toString().toUpperCase() === "X") {
                     misLigas.push(col);
                 }
             }
         }
         const sampleLigas = allLigasRows[0] || null;
-        const todasLasLigas = sampleLigas ? Object.keys(sampleLigas).filter(k => k !== "Jugador") : [];
+        const todasLasLigas = sampleLigas ? Object.keys(sampleLigas).filter(k => k !== "Jugador" && k !== "id") : [];
 
         // Ligas_Equipos mapping
         const ligasEqRows = (ligasEqRes && ligasEqRes.results) || [];
@@ -1543,18 +1572,22 @@ export async function onRequestPost(context) {
             if (b.Usuario) userVerificadoMap[b.Usuario] = b.Verificado || 'APROBADO';
         }
 
-        // Formatear clasificaciones por liga (reutilizando allLigasRows prefetched)
+        // Formatear clasificaciones por liga (reutilizando allLigasRows prefetched y ya deduplicado)
         const clasificacionesFormateadas = {};
         for (const lName of misLigas) {
             const ranking = [];
+            const seenInLiga = new Set();
             const isThisLigaFrozen = isFrozen && ligasCongeladasSet.has(lName);
             for (const row of allLigasRows) {
                 const uName = row.Jugador;
+                const uKey = String(uName || '').trim().toLowerCase();
+                if (!uKey || seenInLiga.has(uKey)) continue;
                 if (row[lName] && row[lName].toString().toUpperCase() === "X") {
                     // Los usuarios provisionales (PENDIENTE) solo son visibles para sí mismos, no para el resto de usuarios
                     if (userVerificadoMap[uName] === 'PENDIENTE' && uName !== usuario) {
                         continue;
                     }
+                    seenInLiga.add(uKey);
                     ranking.push({
                         jugador: uName,
                         nombre_real: mapNombresReales[uName] || uName,

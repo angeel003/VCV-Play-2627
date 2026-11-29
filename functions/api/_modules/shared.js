@@ -207,3 +207,136 @@ export async function fetchText(url, options = {}) {
         if (timer) clearTimeout(timer);
     }
 }
+
+function buildCanonUserMap(canonicalUsers = []) {
+    const canonByLower = new Map();
+    for (const u of canonicalUsers || []) {
+        const raw = typeof u === 'string' ? u : (u && (u.Usuario || u.Jugador || u.usuario));
+        const trimmed = String(raw || '').trim();
+        if (trimmed) canonByLower.set(trimmed.toLowerCase(), trimmed);
+    }
+    return canonByLower;
+}
+
+function buildMergeGroupStmts(db, table, userCol, group, canonUser, flagCols) {
+    const keepRow = group[0];
+    const setClauses = [`"${userCol}" = ?`];
+    const bindArgs = [canonUser];
+    for (const col of flagCols) {
+        const isX = group.some(r => r[col] && r[col].toString().trim().toUpperCase() === 'X');
+        setClauses.push(`"${col}" = ?`);
+        bindArgs.push(isX ? 'X' : null);
+    }
+    bindArgs.push(keepRow._rid);
+
+    const stmts = [
+        db.prepare(`UPDATE "${table}" SET ${setClauses.join(', ')} WHERE rowid = ?`).bind(...bindArgs)
+    ];
+    for (let i = 1; i < group.length; i++) {
+        stmts.push(db.prepare(`DELETE FROM "${table}" WHERE rowid = ?`).bind(group[i]._rid));
+    }
+    return { stmts, keepRid: keepRow._rid, removedCount: Math.max(0, group.length - 1) };
+}
+
+export function deduplicateEntityRows(rows, userCol, canonicalUsers = []) {
+    const canonByLower = buildCanonUserMap(canonicalUsers);
+    const mergedByLower = new Map();
+    let hasDuplicates = false;
+    let hasCaseOrTrimMismatch = false;
+
+    for (const row of rows || []) {
+        if (!row) continue;
+        const rawUser = String(row[userCol] || '');
+        const trimmed = rawUser.trim();
+        if (!trimmed) continue;
+
+        const lowerKey = trimmed.toLowerCase();
+        const canonUser = canonByLower.get(lowerKey) || trimmed;
+        if (rawUser !== canonUser) hasCaseOrTrimMismatch = true;
+
+        const existing = mergedByLower.get(lowerKey);
+        if (!existing) {
+            mergedByLower.set(lowerKey, { ...row, [userCol]: canonUser });
+            continue;
+        }
+
+        hasDuplicates = true;
+        for (const col of Object.keys(row)) {
+            if (col === userCol || col === 'id' || col === '_rid') continue;
+            const val = row[col];
+            if (val && val.toString().trim().toUpperCase() === 'X') {
+                existing[col] = 'X';
+            }
+        }
+    }
+
+    return {
+        rows: Array.from(mergedByLower.values()),
+        hasDuplicates,
+        needsDbCleanup: hasDuplicates || hasCaseOrTrimMismatch
+    };
+}
+
+export async function healDuplicateEntityRowsInDb(db, table, userCol, canonicalUsers = []) {
+    try {
+        const canonByLower = buildCanonUserMap(canonicalUsers);
+        const res = await db.prepare(`SELECT rowid AS _rid, * FROM "${table}" ORDER BY rowid ASC`).all();
+        const rows = (res && res.results) || [];
+        if (rows.length === 0) return 0;
+
+        const groups = new Map();
+        for (const row of rows) {
+            const trimmed = String(row[userCol] || '').trim();
+            if (!trimmed) continue;
+            const key = trimmed.toLowerCase();
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(row);
+        }
+
+        const flagCols = Object.keys(rows[0]).filter(k => k !== '_rid' && k !== userCol && k !== 'id');
+        const stmts = [];
+        let removedCount = 0;
+
+        for (const [lowerKey, group] of groups.entries()) {
+            const canonUser = canonByLower.get(lowerKey) || String(group[0][userCol] || '').trim();
+            if (group.length === 1 && String(group[0][userCol] || '') === canonUser) continue;
+            const merged = buildMergeGroupStmts(db, table, userCol, group, canonUser, flagCols);
+            stmts.push(...merged.stmts);
+            removedCount += merged.removedCount;
+        }
+
+        if (stmts.length > 0) {
+            await flushBatch(db, stmts);
+        }
+        return removedCount;
+    } catch (e) {
+        console.warn(`Error saneando duplicados en ${table}:`, e);
+        return 0;
+    }
+}
+
+export async function ensureSingleEntityRow(db, table, userCol, targetUser) {
+    const cleanTarget = String(targetUser || '').trim().replace(/^@/, '');
+    if (!cleanTarget) return null;
+
+    const existingRes = await db.prepare(
+        `SELECT rowid AS _rid, * FROM "${table}" WHERE lower(trim("${userCol}")) = lower(trim(?)) ORDER BY rowid ASC`
+    ).bind(cleanTarget).all();
+    const existing = (existingRes && existingRes.results) || [];
+
+    if (existing.length === 0) {
+        await db.prepare(`INSERT INTO "${table}" ("${userCol}") VALUES (?)`).bind(cleanTarget).run();
+        return await db.prepare(
+            `SELECT * FROM "${table}" WHERE lower(trim("${userCol}")) = lower(trim(?)) ORDER BY rowid ASC LIMIT 1`
+        ).bind(cleanTarget).first();
+    }
+
+    if (existing.length === 1 && String(existing[0][userCol] || '') === cleanTarget) {
+        return existing[0];
+    }
+
+    const flagCols = Object.keys(existing[0]).filter(k => k !== '_rid' && k !== userCol && k !== 'id');
+    const merged = buildMergeGroupStmts(db, table, userCol, existing, cleanTarget, flagCols);
+    await flushBatch(db, merged.stmts);
+    return await db.prepare(`SELECT * FROM "${table}" WHERE rowid = ?`).bind(merged.keepRid).first();
+}

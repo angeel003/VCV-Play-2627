@@ -1097,9 +1097,19 @@ window.cambiarModoRanking = function(mode) {
 
 // Cálculo unificado de clasificación según modalidad (General, 1ª Vuelta, 2ª Vuelta, Últimas 4 Jornadas)
 window.getComputedRankingForLiga = function(data, ligaName, mode = 'general') {
-    const baseList = (data && data.clasificaciones && data.clasificaciones[ligaName])
-        ? data.clasificaciones[ligaName].map(r => ({ ...r }))
+    const rawBaseList = (data && data.clasificaciones && data.clasificaciones[ligaName])
+        ? data.clasificaciones[ligaName]
         : [];
+    const seenPlayersMap = new Map();
+    rawBaseList.forEach(item => {
+        if (!item || !item.jugador) return;
+        const key = String(item.jugador).trim().toLowerCase();
+        const prev = seenPlayersMap.get(key);
+        if (!prev || (item.puntos || 0) > (prev.puntos || 0)) {
+            seenPlayersMap.set(key, { ...item });
+        }
+    });
+    const baseList = Array.from(seenPlayersMap.values());
     const isLigaFrozen = Boolean(data && data.is_frozen && (!data.ligas_congeladas || data.ligas_congeladas.some(l => String(l).trim().toLowerCase() === String(ligaName).trim().toLowerCase())));
 
     if (!isLigaFrozen && baseList.length > 0) {
