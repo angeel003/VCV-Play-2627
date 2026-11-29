@@ -1,8 +1,30 @@
 // ==================================================================
 // GENERADOR DE TARJETAS CANVAS: PARTIDO Y CLASIFICACIÓN DE LIGA
 // ==================================================================
+// Helper de caja redondeada compatible con todos los navegadores y WebViews
+function drawRoundedBoxPath(ctx, x, y, w, h, radius) {
+    const rArr = Array.isArray(radius) ? radius : [radius, radius, radius, radius];
+    if (typeof ctx.roundRect === 'function') {
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, rArr);
+        return;
+    }
+    const [tl, tr, br, bl] = rArr.map(v => Math.max(0, Math.min(v || 0, Math.min(w, h) / 2)));
+    ctx.beginPath();
+    ctx.moveTo(x + tl, y);
+    ctx.lineTo(x + w - tr, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + tr);
+    ctx.lineTo(x + w, y + h - br);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - br, y + h);
+    ctx.lineTo(x + bl, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - bl);
+    ctx.lineTo(x, y + tl);
+    ctx.quadraticCurveTo(x, y, x + tl, y);
+    ctx.closePath();
+}
+
 // =========================================================================
-// PARTIDOS Y PRONÓSTICOS — EDITORIAL MODERNO (1080x1080 & 1080x1920)
+// PARTIDOS Y PRONÓSTICOS — EDITORIAL MODERNO V2 (1080x1080 & 1080x1920)
 // =========================================================================
 async function dibujarTarjetaPartidoCanvas(ctx, W, H, uName, nReal, data) {
     const idPart = window.currentShareMatchId;
@@ -11,7 +33,7 @@ async function dibujarTarjetaPartidoCanvas(ctx, W, H, uName, nReal, data) {
 
     const isStory = H > W;
     const midX = W / 2;
-    const marginX = isStory ? 68 : 56;
+    const marginX = isStory ? 62 : 52;
     const locName = (match.ubicacion === 'LOCAL') ? match.equipo_local : match.rival;
     const visName = (match.ubicacion === 'LOCAL') ? match.rival : match.equipo_local;
     const cat = (match.categoria || 'VOLEIBOL').toUpperCase();
@@ -40,7 +62,6 @@ async function dibujarTarjetaPartidoCanvas(ctx, W, H, uName, nReal, data) {
     const cleanPab = (typeof window.cleanPabellon === 'function')
         ? window.cleanPabellon(match.pabellon)
         : String(match.pabellon || '').trim();
-    const venueLabel = cleanPab ? cleanPab.toUpperCase() : `JORNADA ${jNum} · ${cat}`;
 
     const [valcylLogoImg, vcvCrestPrimary, vcvCrestFallback, imgLoc, imgVis, mvpFocusImg, myAvatar, ...candImgs] = await Promise.all([
         cargarImagenCanvas(`files/images/valcyl_logo.png?v=${SHARE_ASSET_VER}`),
@@ -54,23 +75,46 @@ async function dibujarTarjetaPartidoCanvas(ctx, W, H, uName, nReal, data) {
     ]);
     const vcvCrest = vcvCrestPrimary || vcvCrestFallback;
 
-    // 1. ATMÓSFERA EDITORIAL FULL-BLEED + CABECERA
+    // 1. ATMÓSFERA EDITORIAL FULL-BLEED + CABECERA LEGIBLE (zona segura en Stories)
     const hasPred = Boolean(pUser && pUser.sets);
     pintarAtmosferaEditorialCanvas(ctx, W, H, { secondaryAccentRgb: (yaJugado && hasPred) ? '46, 204, 113' : null });
 
-    const hdrRight1 = hasValidUser ? '@' + uName : `${cat}  ·  JORNADA ${jNum}`;
-    const hdrRight2 = hasValidUser ? `${cat}  ·  JORNADA ${jNum}` : '';
-    drawEditorialHeaderCanvas(ctx, W, H, vcvCrest, hdrRight1, hdrRight2);
+    const topY = isStory ? 132 : 42;
+    let topBrandX = marginX;
+    if (vcvCrest) {
+        const crestS = isStory ? 50 : 44;
+        drawImageContain(ctx, vcvCrest, marginX, topY, crestS, crestS);
+        topBrandX = marginX + crestS + 14;
+    }
+    ctx.fillStyle = '#d4af37';
+    ctx.font = `900 ${isStory ? 29 : 26}px "Space Grotesk", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.fillText('VCV PLAY', topBrandX, topY + (isStory ? 27 : 24));
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+    ctx.font = `700 ${isStory ? 18 : 16}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText('TEMPORADA 2026/2027', topBrandX, topY + (isStory ? 51 : 45));
 
-    // 2. CINTA EDITORIAL DE ESTADO + FECHA (Sin cajas pesadas)
-    const metaY = isStory ? 226 : 122;
+    ctx.textAlign = 'right';
+    if (hasValidUser) {
+        ctx.fillStyle = '#f3ce5e';
+        drawTextFitted(ctx, '@' + uName, W - marginX, topY + (isStory ? 26 : 24), 400, isStory ? 26 : 23, '900 "Space Grotesk", sans-serif', 16);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+        drawTextFitted(ctx, `${cat}  ·  JORNADA ${jNum}`, W - marginX, topY + (isStory ? 51 : 46), 420, isStory ? 18 : 16.5, '700 "Plus Jakarta Sans", sans-serif', 13);
+    } else {
+        ctx.fillStyle = '#f3ce5e';
+        drawTextFitted(ctx, `${cat}  ·  JORNADA ${jNum}`, W - marginX, topY + 32, 420, isStory ? 24 : 21, '900 "Space Grotesk", sans-serif', 15);
+    }
+
+    // 2. PÍLDORA UNIFICADA DE ESTADO + FECHA
+    const pillY = isStory ? 220 : 112;
+    const pillH = isStory ? 44 : 38;
     let statusLabel = 'ABIERTA';
     let statusColor = '#2ecc71';
     if (yaJugado) {
         statusLabel = 'FINALIZADO';
         statusColor = '#2ecc71';
     } else if (isCerrado) {
-        statusLabel = isPastDeadline ? 'EN JUEGO / CERRADA' : 'CERRADA';
+        statusLabel = isPastDeadline ? 'EN JUEGO' : 'CERRADA';
         statusColor = '#ff6b81';
     }
 
@@ -86,80 +130,91 @@ async function dibujarTarjetaPartidoCanvas(ctx, W, H, uName, nReal, data) {
         }
     }
 
-    const metaTokens = [];
     let isDerbyMatch = Boolean(match.es_derby);
     if (!isDerbyMatch && Array.isArray(data.mis_equipos_siguiendo)) {
         const hasLoc = data.mis_equipos_siguiendo.includes(match.equipo_local);
         const hasRiv = data.mis_equipos_siguiendo.includes(match.rival);
         if (hasLoc && hasRiv) isDerbyMatch = true;
     }
-    if (isDerbyMatch) metaTokens.push({ text: 'DERBY ×2', color: '#ff6b81', icon: 'flame' });
-    metaTokens.push({ text: statusLabel, color: statusColor, icon: (isCerrado && !yaJugado) ? 'lock' : 'dot' });
-    metaTokens.push({ text: matchDateStr, color: 'rgba(229, 214, 240, 0.78)', icon: null });
 
-    ctx.font = `900 ${isStory ? 17 : 15}px "Space Grotesk", sans-serif`;
-    let metaTotalW = 0;
-    metaTokens.forEach((tk, idx) => {
-        if (tk.icon) tk.iconW = 20;
-        else tk.iconW = 0;
-        tk.txtW = ctx.measureText(tk.text).width;
-        metaTotalW += tk.iconW + tk.txtW + (idx < metaTokens.length - 1 ? 34 : 0);
-    });
-    let mxCur = midX - metaTotalW / 2;
-    metaTokens.forEach((tk, idx) => {
-        if (tk.icon === 'flame') {
-            drawVectorFlame(ctx, mxCur + 8, metaY - 5, 16, tk.color);
-        } else if (tk.icon === 'lock') {
-            drawVectorLock(ctx, mxCur + 8, metaY - 5, 13, tk.color);
-        } else if (tk.icon === 'dot') {
-            ctx.fillStyle = tk.color;
-            ctx.beginPath(); ctx.arc(mxCur + 7, metaY - 5, 5, 0, Math.PI * 2); ctx.fill();
-        }
-        ctx.fillStyle = tk.color;
+    const metaFontPx = isStory ? 20 : 17.5;
+    ctx.font = `800 ${metaFontPx}px "Space Grotesk", sans-serif`;
+    const stTxtW = ctx.measureText(statusLabel).width;
+    const dtTxtW = ctx.measureText(matchDateStr).width;
+    const dbTxtW = isDerbyMatch ? ctx.measureText('DERBY ×2').width + 24 : 0;
+    const rawPillW = (isDerbyMatch ? dbTxtW + 20 : 0) + 22 + stTxtW + 32 + dtTxtW + 42;
+    const pillW = Math.min(W - marginX * 2, rawPillW);
+    const pillX = midX - pillW / 2;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.30)';
+    ctx.lineWidth = 1.4;
+    drawRoundedBoxPath(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+    ctx.fill();
+    ctx.stroke();
+
+    let mxCur = pillX + 22;
+    const textBaseY = pillY + pillH * 0.66;
+    if (isDerbyMatch) {
+        drawVectorFlame(ctx, mxCur + 7, pillY + pillH / 2, 16, '#ff6b81');
+        ctx.fillStyle = '#ff6b81';
         ctx.textAlign = 'left';
-        ctx.fillText(tk.text, mxCur + tk.iconW, metaY);
-        mxCur += tk.iconW + tk.txtW;
-        if (idx < metaTokens.length - 1) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
-            ctx.fillText('·', mxCur + 13, metaY);
-            mxCur += 34;
-        }
-    });
-    drawEditorialRule(ctx, marginX, W - marginX, metaY + (isStory ? 26 : 20), 0.35, 1.2, 0);
+        ctx.fillText('DERBY ×2', mxCur + 20, textBaseY);
+        mxCur += dbTxtW + 8;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+        ctx.fillText('·', mxCur, textBaseY);
+        mxCur += 18;
+    }
+    if (isCerrado && !yaJugado) {
+        drawVectorLock(ctx, mxCur + 7, pillY + pillH / 2, 14, statusColor);
+    } else {
+        ctx.fillStyle = statusColor;
+        ctx.beginPath(); ctx.arc(mxCur + 6, pillY + pillH / 2, 6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = statusColor;
+    ctx.textAlign = 'left';
+    ctx.fillText(statusLabel, mxCur + 20, textBaseY);
+    mxCur += 20 + stTxtW + 14;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.fillText('·', mxCur, textBaseY);
+    mxCur += 18;
+    ctx.fillStyle = 'rgba(235, 224, 245, 0.90)';
+    const availDtW = (pillX + pillW - 18) - mxCur;
+    drawTextFitted(ctx, matchDateStr, mxCur, textBaseY, availDtW, metaFontPx, '800 "Space Grotesk", sans-serif', 13);
+    ctx.restore();
 
-    // 3. ESCENARIO DE ENFRENTAMIENTO (Escudos fantasma + Focos + Escudos Hero + Marcador)
-    const crestCenterY = isStory ? 445 : 246;
-    const crestSize = isStory ? 196 : 146;
-    const locX = isStory ? 218 : 204;
+    // 3. ESCENARIO DE ENFRENTAMIENTO (Escudos grandes + Marcador aireado + Tags integrados + Sede visible)
+    const crestCenterY = isStory ? 416 : 254;
+    const crestSize = isStory ? 216 : 172;
+    const locX = isStory ? 232 : 218;
     const visX = W - locX;
 
-    // Escudos gigantes fantasma de fondo
-    const bgCrestSize = isStory ? 350 : 260;
+    const bgCrestSize = isStory ? 370 : 280;
     const bgCrestY = crestCenterY - bgCrestSize / 2;
     if (imgLoc) {
-        ctx.save(); ctx.globalAlpha = 0.08;
-        drawImageContain(ctx, imgLoc, isStory ? -20 : 12, bgCrestY, bgCrestSize, bgCrestSize);
+        ctx.save(); ctx.globalAlpha = 0.065;
+        drawImageContain(ctx, imgLoc, -20, bgCrestY, bgCrestSize, bgCrestSize);
         ctx.restore();
     }
     if (imgVis) {
-        ctx.save(); ctx.globalAlpha = 0.08;
-        drawImageContain(ctx, imgVis, W - (isStory ? -20 : 12) - bgCrestSize, bgCrestY, bgCrestSize, bgCrestSize);
+        ctx.save(); ctx.globalAlpha = 0.065;
+        drawImageContain(ctx, imgVis, W + 20 - bgCrestSize, bgCrestY, bgCrestSize, bgCrestSize);
         ctx.restore();
     }
 
-    // Halos oscuros violetas tras cada escudo para máximo contraste (resalta logos blancos como Galdakao)
     const drawTeamHaloAndCrest = (cx, cy, img, labelFallback) => {
-        const g = ctx.createRadialGradient(cx, cy, 12, cx, cy, isStory ? 148 : 112);
-        g.addColorStop(0, 'rgba(138, 43, 182, 0.36)');
-        g.addColorStop(0.55, 'rgba(93, 23, 137, 0.14)');
+        const g = ctx.createRadialGradient(cx, cy, 14, cx, cy, isStory ? 168 : 132);
+        g.addColorStop(0, 'rgba(148, 52, 196, 0.40)');
+        g.addColorStop(0.60, 'rgba(93, 23, 137, 0.14)');
         g.addColorStop(1, 'rgba(9, 2, 14, 0)');
         ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(cx, cy, isStory ? 148 : 112, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(cx, cy, isStory ? 168 : 132, 0, Math.PI * 2); ctx.fill();
 
         if (img) {
             ctx.save();
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-            ctx.shadowBlur = 18;
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.60)';
+            ctx.shadowBlur = 20;
             drawImageContain(ctx, img, cx - crestSize / 2, cy - crestSize / 2, crestSize, crestSize);
             ctx.restore();
         } else {
@@ -168,124 +223,151 @@ async function dibujarTarjetaPartidoCanvas(ctx, W, H, uName, nReal, data) {
             ctx.lineWidth = 2;
             ctx.beginPath(); ctx.arc(cx, cy, crestSize * 0.44, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
             ctx.fillStyle = '#ffffff';
-            ctx.font = `900 ${isStory ? 44 : 34}px "Space Grotesk", sans-serif`;
+            ctx.font = `900 ${isStory ? 48 : 38}px "Space Grotesk", sans-serif`;
             ctx.textAlign = 'center';
-            ctx.fillText(String(labelFallback || 'VCV').substring(0, 3).toUpperCase(), cx, cy + 12);
+            ctx.fillText(String(labelFallback || 'VCV').substring(0, 3).toUpperCase(), cx, cy + 14);
         }
     };
     drawTeamHaloAndCrest(locX, crestCenterY, imgLoc, locName);
     drawTeamHaloAndCrest(visX, crestCenterY, imgVis, visName);
 
-    // Marcador central / VS monumental sin caja
+    // Marcador central / VS con separación clara entre título, resultado y parciales
     ctx.save();
     ctx.shadowColor = 'rgba(9, 2, 14, 0.96)';
     ctx.shadowBlur = 24;
-    const drawPinVenueCentered = (pinY) => {
-        const pinSize = isStory ? 16 : 14;
-        const pinGap = 8;
-        const venueMaxW = isStory ? 350 : 292;
-        let vFontPx = isStory ? 16 : 13.5;
-        ctx.font = `800 ${vFontPx}px "Space Grotesk", sans-serif`;
-        while (ctx.measureText(venueLabel).width > (venueMaxW - pinSize - pinGap) && vFontPx > 10.5) {
-            vFontPx -= 0.5;
-            ctx.font = `800 ${vFontPx}px "Space Grotesk", sans-serif`;
-        }
-        let finalVenueTxt = venueLabel;
-        if (ctx.measureText(finalVenueTxt).width > (venueMaxW - pinSize - pinGap)) {
-            while (finalVenueTxt.length > 3 && ctx.measureText(finalVenueTxt + '…').width > (venueMaxW - pinSize - pinGap)) {
-                finalVenueTxt = finalVenueTxt.slice(0, -1);
-            }
-            finalVenueTxt += '…';
-        }
-        const vTxtW = ctx.measureText(finalVenueTxt).width;
-        const vTotW = pinSize + pinGap + vTxtW;
-        const vStart = midX - vTotW / 2;
-        drawVectorPin(ctx, vStart + pinSize / 2, pinY - Math.round(vFontPx * 0.34), pinSize, '#f3ce5e');
-        ctx.fillStyle = 'rgba(229, 214, 240, 0.88)';
-        ctx.textAlign = 'left';
-        ctx.fillText(finalVenueTxt, vStart + pinSize + pinGap, pinY);
-    };
-
+    ctx.textAlign = 'center';
     if (yaJugado && hasOficialSets) {
-        ctx.fillStyle = 'rgba(243, 206, 94, 0.78)';
-        ctx.font = `900 ${isStory ? 15 : 13}px "Space Grotesk", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.fillText('MARCADOR OFICIAL', midX, crestCenterY - (isStory ? 66 : 48));
+        ctx.fillStyle = '#f3ce5e';
+        ctx.font = `800 ${isStory ? 18 : 15.5}px "Space Grotesk", sans-serif`;
+        ctx.fillText('MARCADOR OFICIAL', midX, crestCenterY - (isStory ? 84 : 66));
 
         const cleanScore = String(match.oficial_sets).replace(/\s*-\s*/, ' – ');
         ctx.fillStyle = '#ffffff';
-        drawTextFitted(ctx, cleanScore, midX, crestCenterY + (isStory ? 38 : 26), isStory ? 340 : 280, isStory ? 116 : 88, '900 "Space Grotesk", sans-serif', 54);
+        drawTextFitted(ctx, cleanScore, midX, crestCenterY + (isStory ? 26 : 18), isStory ? 340 : 280, isStory ? 112 : 88, '900 "Space Grotesk", sans-serif', 54);
 
         if (match.oficial_parciales && String(match.oficial_parciales).trim() !== '') {
-            ctx.fillStyle = '#f3ce5e';
+            ctx.fillStyle = 'rgba(243, 206, 94, 0.92)';
             const cleanParcs = String(match.oficial_parciales).split(/\s*,\s*/).join('   ·   ');
-            drawTextFitted(ctx, cleanParcs, midX, crestCenterY + (isStory ? 78 : 58), isStory ? 430 : 390, isStory ? 18 : 15, '700 "Space Grotesk", sans-serif', 11);
-        } else if (cleanPab) {
-            drawPinVenueCentered(crestCenterY + (isStory ? 76 : 56));
+            drawTextFitted(ctx, cleanParcs, midX, crestCenterY + (isStory ? 92 : 70), isStory ? 368 : 356, isStory ? 20 : 17.5, '700 "Space Grotesk", sans-serif', 12.5);
+        } else {
+            ctx.fillStyle = 'rgba(229, 214, 240, 0.80)';
+            ctx.font = `700 ${isStory ? 20 : 17}px "Space Grotesk", sans-serif`;
+            ctx.fillText(`JORNADA ${jNum}`, midX, crestCenterY + (isStory ? 88 : 66));
         }
     } else {
-        ctx.fillStyle = 'rgba(243, 206, 94, 0.72)';
-        ctx.font = `900 ${isStory ? 16 : 13}px "Space Grotesk", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.fillText(isCerrado ? 'EN JUEGO / CERRADO' : 'ENFRENTAMIENTO', midX, crestCenterY - (isStory ? 46 : 38));
+        ctx.fillStyle = '#f3ce5e';
+        ctx.font = `800 ${isStory ? 18 : 15.5}px "Space Grotesk", sans-serif`;
+        ctx.fillText(isCerrado ? 'EN JUEGO / CERRADO' : 'ENFRENTAMIENTO', midX, crestCenterY - (isStory ? 70 : 54));
 
         ctx.fillStyle = '#d4af37';
-        ctx.font = `900 ${isStory ? 104 : 78}px "Space Grotesk", sans-serif`;
-        ctx.fillText('VS', midX, crestCenterY + (isStory ? 32 : 24));
+        ctx.font = `900 ${isStory ? 104 : 80}px "Space Grotesk", sans-serif`;
+        ctx.fillText('VS', midX, crestCenterY + (isStory ? 34 : 24));
 
-        drawPinVenueCentered(crestCenterY + (isStory ? 72 : 55));
+        ctx.fillStyle = 'rgba(229, 214, 240, 0.82)';
+        ctx.font = `700 ${isStory ? 20 : 17}px "Space Grotesk", sans-serif`;
+        ctx.fillText(`JORNADA ${jNum}`, midX, crestCenterY + (isStory ? 86 : 66));
     }
     ctx.restore();
 
-    // Nombres de equipo debajo de sus escudos + tags LOCAL / VISITANTE
-    const teamNameY = isStory ? 592 : 344;
-    const teamMaxW = isStory ? 360 : 310;
+    // Píldoras LOCAL / VISITANTE integradas justo encima de cada equipo
+    const tagY = isStory ? 566 : 368;
+    const drawRolePill = (cx, y, txt, isLoc) => {
+        ctx.font = `800 ${isStory ? 15 : 13.5}px "Space Grotesk", sans-serif`;
+        const tw = ctx.measureText(txt).width;
+        const pw = tw + 24;
+        const ph = isStory ? 28 : 24;
+        ctx.save();
+        ctx.fillStyle = isLoc ? 'rgba(46, 204, 113, 0.16)' : 'rgba(255, 255, 255, 0.08)';
+        ctx.strokeStyle = isLoc ? 'rgba(46, 204, 113, 0.45)' : 'rgba(255, 255, 255, 0.22)';
+        ctx.lineWidth = 1.2;
+        drawRoundedBoxPath(ctx, cx - pw / 2, y - ph / 2, pw, ph, ph / 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = isLoc ? '#4ade80' : '#d8c8e8';
+        ctx.textAlign = 'center';
+        ctx.fillText(txt, cx, y + (isStory ? 5 : 4.5));
+        ctx.restore();
+    };
+    drawRolePill(locX, tagY, 'LOCAL', true);
+    drawRolePill(visX, tagY, 'VISITANTE', false);
+
+    // Nombres de equipo bien proporcionados y dentro de margen lateral
+    const teamNameY = isStory ? 616 : 412;
+    const teamMaxW = isStory ? 344 : 316;
     ctx.fillStyle = '#ffffff';
-    drawTextWrappedCentered(ctx, String(locName || 'VCV').toUpperCase(), locX, teamNameY, teamMaxW, isStory ? 32 : 27, isStory ? 26 : 23, '900 "Space Grotesk", sans-serif', 14, 2);
-    drawTextWrappedCentered(ctx, String(visName || 'RIVAL').toUpperCase(), visX, teamNameY, teamMaxW, isStory ? 32 : 27, isStory ? 26 : 23, '900 "Space Grotesk", sans-serif', 14, 2);
+    const linesLoc = drawTextWrappedCentered(ctx, String(locName || 'VCV').toUpperCase(), locX, teamNameY, teamMaxW, isStory ? 34 : 29, isStory ? 29 : 24, '900 "Space Grotesk", sans-serif', 16, 2);
+    const linesVis = drawTextWrappedCentered(ctx, String(visName || 'RIVAL').toUpperCase(), visX, teamNameY, teamMaxW, isStory ? 34 : 29, isStory ? 29 : 24, '900 "Space Grotesk", sans-serif', 16, 2);
 
-    const roleTagY = isStory ? 664 : 412;
-    ctx.font = `900 ${isStory ? 15 : 13}px "Space Grotesk", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#2ecc71';
-    ctx.fillText('LOCAL', locX, roleTagY);
-    ctx.fillStyle = 'rgba(183, 164, 190, 0.85)';
-    ctx.fillText('VISITANTE', visX, roleTagY);
+    // Sede siempre visible debajo de los nombres
+    const usedTwoLines = Math.max(linesLoc, linesVis) >= 2;
+    const venueY = isStory
+        ? (usedTwoLines ? 684 : 658)
+        : (usedTwoLines ? 464 : 444);
 
-    const sepMatchY = isStory ? 726 : 440;
-    drawEditorialRule(ctx, marginX, W - marginX, sepMatchY, 0.50, 1.5, 0);
+    if (cleanPab) {
+        const vText = cleanPab.toUpperCase();
+        const pSz = isStory ? 18 : 16;
+        const vFontPx = isStory ? 20 : 17.5;
+        ctx.font = `700 ${vFontPx}px "Plus Jakarta Sans", sans-serif`;
+        const maxVW = W - marginX * 2 - 40 - pSz - 9;
+        let fitTxt = vText;
+        let curPx = vFontPx;
+        while (ctx.measureText(fitTxt).width > maxVW && curPx > 14) {
+            curPx -= 0.5;
+            ctx.font = `700 ${curPx}px "Plus Jakarta Sans", sans-serif`;
+        }
+        const vw = Math.min(ctx.measureText(fitTxt).width, maxVW);
+        const vx = midX - (pSz + 9 + vw) / 2;
+        drawVectorPin(ctx, vx + pSz / 2, venueY - 6, pSz, '#f3ce5e');
+        ctx.fillStyle = 'rgba(235, 224, 245, 0.88)';
+        ctx.textAlign = 'left';
+        drawTextFitted(ctx, fitTxt, vx + pSz + 9, venueY, maxVW, curPx, '700 "Plus Jakarta Sans", sans-serif', 13);
+    }
 
-    // 4. SECCIÓN DE PRONÓSTICO DEL USUARIO (Split Swiss o Display Abierto)
-    const predHeaderY = isStory ? 776 : 478;
-    const predHeaderTxt = (hasPred || yaJugado || isCerrado) ? 'MI PRONÓSTICO EN VCV PLAY' : 'PRONÓSTICO ABIERTO EN VCV PLAY';
-    ctx.font = `900 ${isStory ? 19 : 16}px "Space Grotesk", sans-serif`;
+    // 4. BLOQUE CENTRAL DE PRONÓSTICO: TARJETA GLASS UNIFICADA Y LEGIBLE
+    const cardX = marginX;
+    const cardW = W - marginX * 2;
+    const cardTop = isStory ? 732 : 488;
+    const cardH = isStory ? 570 : 284;
+
+    ctx.save();
+    const cardGrad = ctx.createLinearGradient(cardX, cardTop, cardX, cardTop + cardH);
+    cardGrad.addColorStop(0, (yaJugado && hasPred) ? 'rgba(46, 204, 113, 0.08)' : 'rgba(255, 255, 255, 0.055)');
+    cardGrad.addColorStop(1, 'rgba(255, 255, 255, 0.02)');
+    ctx.fillStyle = cardGrad;
+    ctx.strokeStyle = (yaJugado && hasPred) ? 'rgba(46, 204, 113, 0.38)' : 'rgba(212, 175, 55, 0.34)';
+    ctx.lineWidth = 1.6;
+    drawRoundedBoxPath(ctx, cardX, cardTop, cardW, cardH, 24);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+    drawRoundedBoxPath(ctx, cardX + 1, cardTop + 1, cardW - 2, isStory ? 56 : 46, [23, 23, 0, 0]);
+    ctx.fill();
+    ctx.restore();
+
+    const predHeaderTxt = hasPred
+        ? 'MI PRONÓSTICO EN VCV PLAY'
+        : (yaJugado
+            ? 'PARTIDO DISPUTADO EN VCV PLAY'
+            : (isCerrado ? 'PRONÓSTICOS CERRADOS EN VCV PLAY' : 'PRONÓSTICO ABIERTO EN VCV PLAY'));
+    ctx.font = `900 ${isStory ? 20 : 17.5}px "Space Grotesk", sans-serif`;
     const phW = ctx.measureText(predHeaderTxt).width;
-    const targetR = isStory ? 9 : 8;
-    const phTotalW = targetR * 2 + 12 + phW;
-    const phStart = midX - phTotalW / 2;
-    drawVectorTarget(ctx, phStart + targetR, predHeaderY - 5, targetR, '#d4af37');
-    ctx.fillStyle = '#d4af37';
+    const targetR = isStory ? 10 : 8.5;
+    const phStart = midX - (targetR * 2 + 12 + phW) / 2;
+    const predHeaderY = cardTop + (isStory ? 36 : 30);
+    drawVectorTarget(ctx, phStart + targetR, predHeaderY - 6, targetR, '#f3ce5e');
+    ctx.fillStyle = '#f3ce5e';
     ctx.textAlign = 'left';
     ctx.fillText(predHeaderTxt, phStart + targetR * 2 + 12, predHeaderY);
 
-    if (isStory) {
-        ctx.strokeStyle = 'rgba(212, 175, 55, 0.35)';
-        ctx.lineWidth = 1.4;
-        if (phStart - 22 > marginX) {
-            ctx.beginPath();
-            ctx.moveTo(marginX, predHeaderY - 5); ctx.lineTo(phStart - 22, predHeaderY - 5);
-            ctx.moveTo(midX + phTotalW / 2 + 22, predHeaderY - 5); ctx.lineTo(W - marginX, predHeaderY - 5);
-            ctx.stroke();
-        }
-    }
-
     // Cálculo completo de puntuación si ya se ha jugado y hay pronóstico
     const numRule = (raw, fb) => (raw !== undefined && raw !== null && raw !== '' && Number.isFinite(Number(raw))) ? Number(raw) : fb;
-    let ptsGanador = numRule(data.reglas && data.reglas.ganador, 3);
-    let ptsSets = numRule(data.reglas && data.reglas.sets, 5);
-    let ptsDiffExacta = numRule(data.reglas && data.reglas.diff_exacta, 2);
-    let maxDistancia = numRule(data.reglas && data.reglas.max_dist, 10);
-    let pctMvp = numRule(data.reglas && data.reglas.pct_mvp, 10);
+    const ptsGanador = numRule(data.reglas && data.reglas.ganador, 3);
+    const ptsSets = numRule(data.reglas && data.reglas.sets, 5);
+    const ptsDiffExacta = numRule(data.reglas && data.reglas.diff_exacta, 2);
+    const maxDistancia = numRule(data.reglas && data.reglas.max_dist, 10);
+    const pctMvp = numRule(data.reglas && data.reglas.pct_mvp, 10);
 
     let ptsConseguidos = 0;
     let earnedGanador = 0;
@@ -294,7 +376,16 @@ async function dibujarTarjetaPartidoCanvas(ctx, W, H, uName, nReal, data) {
     let isMvpHit = false;
     let bonusMvpVal = 0;
 
-    if (pUser && pUser.sets && yaJugado) {
+    const matchMvpPlayer = (a, b) => {
+        if (typeof window.isSameMvpPlayer === 'function') return window.isSameMvpPlayer(a, b);
+        const dorOf = (String(a).match(/#(\d+)/) || [])[1];
+        const dorVo = (String(b).match(/#(\d+)/) || [])[1];
+        return (dorOf && dorVo)
+            ? (parseInt(dorOf, 10) === parseInt(dorVo, 10))
+            : (String(a).trim().toLowerCase() === String(b).trim().toLowerCase());
+    };
+
+    if (hasPred && yaJugado) {
         const oSets = String(match.oficial_sets || '').split('-');
         const uSets = String(pUser.sets || '').split('-');
         if (oSets.length === 2 && uSets.length === 2) {
@@ -327,226 +418,221 @@ async function dibujarTarjetaPartidoCanvas(ctx, W, H, uName, nReal, data) {
                 ptsConseguidos += earnedDiff;
             }
         }
-        if (match.mvp_oficial && ptsConseguidos > 0 && pctMvp > 0 && uVote) {
-            if (typeof window.isSameMvpPlayer === 'function') {
-                isMvpHit = window.isSameMvpPlayer(match.mvp_oficial, uVote);
-            } else {
-                let dorOf = (String(match.mvp_oficial).match(/#(\d+)/) || [])[1];
-                let dorVo = (String(uVote).match(/#(\d+)/) || [])[1];
-                isMvpHit = (dorOf && dorVo) ? (parseInt(dorOf, 10) === parseInt(dorVo, 10)) : (String(match.mvp_oficial).trim().toLowerCase() === String(uVote).trim().toLowerCase());
-            }
-            if (isMvpHit) {
-                bonusMvpVal = Math.ceil(ptsConseguidos * (pctMvp / 100));
-                ptsConseguidos += bonusMvpVal;
-            }
+        if (match.mvp_oficial && ptsConseguidos > 0 && pctMvp > 0 && uVote && matchMvpPlayer(match.mvp_oficial, uVote)) {
+            isMvpHit = true;
+            bonusMvpVal = Math.ceil(ptsConseguidos * (pctMvp / 100));
+            ptsConseguidos += bonusMvpVal;
         }
-    } else if (match.mvp_oficial && uVote) {
-        if (typeof window.isSameMvpPlayer === 'function') {
-            isMvpHit = window.isSameMvpPlayer(match.mvp_oficial, uVote);
-        } else {
-            let dorOf = (String(match.mvp_oficial).match(/#(\d+)/) || [])[1];
-            let dorVo = (String(uVote).match(/#(\d+)/) || [])[1];
-            isMvpHit = (dorOf && dorVo) ? (parseInt(dorOf, 10) === parseInt(dorVo, 10)) : (String(match.mvp_oficial).trim().toLowerCase() === String(uVote).trim().toLowerCase());
-        }
+    } else if (match.mvp_oficial && uVote && matchMvpPlayer(match.mvp_oficial, uVote)) {
+        isMvpHit = true;
     }
 
     const ptsFinal = isDerbyMatch ? (ptsConseguidos * 2) : ptsConseguidos;
     const hasDerbyBonus = Boolean(isDerbyMatch && ptsConseguidos > 0);
-    const predEndSepY = isStory ? 1316 : 746;
-
     const maxPtsInPlay = (ptsGanador + ptsSets + ptsDiffExacta) * (isDerbyMatch ? 2 : 1);
-    const rawStepDiff = maxDistancia > 0 ? (ptsDiffExacta / maxDistancia) : 0;
-    const stepDiffStr = Number.isInteger(rawStepDiff)
-        ? String(rawStepDiff)
-        : (rawStepDiff >= 1 ? rawStepDiff.toFixed(1).replace(/\.0$/, '') : rawStepDiff.toFixed(2).replace(/\.?0+$/, ''));
+
+    const drawBreakdownChips = (chipsY, chipsH, twoLines) => {
+        const chips = [
+            { lbl: 'GANADOR', val: earnedGanador > 0 ? `+${earnedGanador}` : '0', ok: earnedGanador > 0 },
+            { lbl: twoLines ? 'SETS' : 'SETS', val: earnedSets > 0 ? `+${earnedSets}` : '0', ok: earnedSets > 0 },
+            { lbl: twoLines ? 'DIF.' : 'DIF. PUNTOS', val: earnedDiff > 0 ? `+${earnedDiff}` : '0', ok: earnedDiff > 0 }
+        ];
+        if (bonusMvpVal > 0) chips.push({ lbl: 'MVP', val: `+${bonusMvpVal}`, ok: true, gold: true });
+
+        const gap = 14;
+        const pad = isStory ? 28 : 24;
+        const cW = (cardW - pad * 2 - gap * (chips.length - 1)) / chips.length;
+        chips.forEach((ch, idx) => {
+            const cx = cardX + pad + idx * (cW + gap);
+            ctx.save();
+            ctx.fillStyle = ch.ok ? (ch.gold ? 'rgba(243, 206, 94, 0.14)' : 'rgba(46, 204, 113, 0.13)') : 'rgba(255, 255, 255, 0.04)';
+            ctx.strokeStyle = ch.ok ? (ch.gold ? 'rgba(243, 206, 94, 0.45)' : 'rgba(46, 204, 113, 0.42)') : 'rgba(255, 255, 255, 0.12)';
+            ctx.lineWidth = 1.25;
+            drawRoundedBoxPath(ctx, cx, chipsY, cW, chipsH, isStory ? 16 : 14);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.textAlign = 'center';
+            const numVal = Math.abs(parseInt(ch.val, 10) || 0);
+            const unit = numVal === 1 ? 'pto' : 'pts';
+            if (twoLines) {
+                ctx.fillStyle = 'rgba(229, 214, 240, 0.75)';
+                drawTextFitted(ctx, ch.lbl, cx + cW / 2, chipsY + 26, cW - 16, 15, '800 "Space Grotesk", sans-serif', 12);
+                ctx.fillStyle = ch.ok ? (ch.gold ? '#f3ce5e' : '#4ade80') : 'rgba(255, 255, 255, 0.50)';
+                drawTextFitted(ctx, `${ch.val} ${unit}`, cx + cW / 2, chipsY + 56, cW - 16, 24, '900 "Space Grotesk", sans-serif', 16);
+            } else {
+                const txt = `${ch.lbl}  ${ch.val} ${unit}`;
+                ctx.fillStyle = ch.ok ? (ch.gold ? '#f3ce5e' : '#4ade80') : 'rgba(229, 214, 240, 0.62)';
+                drawTextFitted(ctx, txt, cx + cW / 2, chipsY + 33, cW - 18, 17.5, '800 "Space Grotesk", sans-serif', 13);
+            }
+            ctx.restore();
+        });
+    };
 
     if (hasPred) {
         const cleanPredSets = String(pUser.sets).replace(/\s*-\s*/, ' – ');
         const signoTxt = pUser.signo || '';
-        const diffTxt = pUser.puntos !== undefined
-            ? `Diferencia estimada: ${pUser.puntos} pts${signoTxt ? ' · ' + signoTxt : ''}`
+        const pPtsNum = Number(pUser.puntos);
+        const diffUnit = Math.abs(pPtsNum) === 1 ? 'pto' : 'pts';
+        const diffShort = pUser.puntos !== undefined
+            ? `Dif. ${pUser.puntos} ${diffUnit}${signoTxt ? ' · ' + signoTxt : ''}`
             : signoTxt;
 
         if (!isStory) {
-            // SQUARE (1080x1080): Split Swiss izquierdo (Pronóstico) | derecho (Veredicto)
-            const leftMid = Math.round((marginX + midX) / 2);
-            const rightMid = Math.round((midX + (W - marginX)) / 2);
-
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-            ctx.lineWidth = 1.5;
-            ctx.beginPath(); ctx.moveTo(midX, 514); ctx.lineTo(midX, 718); ctx.stroke();
-
-            ctx.fillStyle = 'rgba(229, 214, 240, 0.72)';
-            ctx.font = '800 14px "Space Grotesk", sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('RESULTADO PRONOSTICADO', leftMid, 536);
-
-            ctx.save();
-            ctx.shadowColor = 'rgba(212, 175, 55, 0.25)';
-            ctx.shadowBlur = 22;
-            ctx.fillStyle = '#ffffff';
-            drawTextFitted(ctx, cleanPredSets, leftMid, 636, 400, 96, '900 "Space Grotesk", sans-serif', 54);
-            ctx.restore();
-
-            ctx.fillStyle = '#f3ce5e';
-            drawTextFitted(ctx, diffTxt, leftMid, 686, 430, 18, '700 "Space Grotesk", sans-serif', 12);
-
             if (yaJugado) {
-                ctx.fillStyle = 'rgba(229, 214, 240, 0.72)';
-                ctx.font = '800 14px "Space Grotesk", sans-serif';
-                ctx.fillText('PUNTOS EN ESTE PARTIDO', rightMid, 536);
+                const leftMid = cardX + cardW * 0.27;
+                const rightMid = cardX + cardW * 0.73;
 
-                const ptsCol = ptsFinal > 0 ? '#2ecc71' : '#b7a4be';
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+                ctx.lineWidth = 1.4;
+                ctx.beginPath(); ctx.moveTo(midX, cardTop + 62); ctx.lineTo(midX, cardTop + 196); ctx.stroke();
+
+                ctx.textAlign = 'center';
+                ctx.fillStyle = 'rgba(229, 214, 240, 0.78)';
+                ctx.font = '800 15.5px "Space Grotesk", sans-serif';
+                ctx.fillText('RESULTADO PRONOSTICADO', leftMid, cardTop + 82);
+
                 ctx.save();
-                ctx.shadowColor = ptsFinal > 0 ? 'rgba(46, 204, 113, 0.25)' : 'rgba(0,0,0,0.4)';
-                ctx.shadowBlur = 22;
-                ctx.fillStyle = ptsCol;
-                drawTextFitted(ctx, (ptsFinal > 0 ? '+' : '') + ptsFinal + ' PTS', rightMid, 634, 420, 84, '900 "Space Grotesk", sans-serif', 44);
+                ctx.shadowColor = 'rgba(212, 175, 55, 0.22)';
+                ctx.shadowBlur = 20;
+                ctx.fillStyle = '#ffffff';
+                drawTextFitted(ctx, cleanPredSets, leftMid, cardTop + 158, 360, 88, '900 "Space Grotesk", sans-serif', 54);
                 ctx.restore();
 
-                const brkParts = [
-                    `Ganador ${earnedGanador > 0 ? '+' + earnedGanador : '0'}`,
-                    `Sets ${earnedSets > 0 ? '+' + earnedSets : '0'}`,
-                    `Dif ${earnedDiff > 0 ? '+' + earnedDiff : '0'}`
-                ];
-                if (bonusMvpVal > 0) brkParts.push(`MVP +${bonusMvpVal}`);
-                if (hasDerbyBonus) brkParts.push(`Derby ×2 (${ptsConseguidos}×2)`);
-                const brkTxt = brkParts.join('  ·  ');
-                ctx.fillStyle = 'rgba(229, 214, 240, 0.86)';
-                drawTextFitted(ctx, brkTxt, rightMid, 686, 444, 15, '700 "Space Grotesk", sans-serif', 10);
-            } else {
-                drawVectorCheck(ctx, rightMid, 578, 20, '#2ecc71');
-                ctx.fillStyle = '#2ecc71';
-                drawTextFitted(ctx, 'PRONÓSTICO REGISTRADO', rightMid, 634, 420, 28, '900 "Space Grotesk", sans-serif', 18);
+                ctx.fillStyle = '#f3ce5e';
+                drawTextFitted(ctx, diffShort, leftMid, cardTop + 190, 400, 18.5, '700 "Plus Jakarta Sans", sans-serif', 14);
+
                 ctx.fillStyle = 'rgba(229, 214, 240, 0.78)';
-                const regSqSub = isCerrado
-                    ? '¡Suerte en el partido! Puntos al finalizar'
-                    : (isDerbyMatch ? `¡Derby ×2! Hasta +${maxPtsInPlay} pts en juego` : `¡Listo para sumar hasta +${maxPtsInPlay} pts!`);
-                drawTextFitted(ctx, regSqSub, rightMid, 672, 420, 16, '600 "Plus Jakarta Sans", sans-serif', 12);
+                ctx.font = '800 15.5px "Space Grotesk", sans-serif';
+                ctx.fillText('PUNTOS CONSEGUIDOS', rightMid, cardTop + 82);
+
+                ctx.save();
+                ctx.shadowColor = ptsFinal > 0 ? 'rgba(74, 222, 128, 0.22)' : 'rgba(0,0,0,0.3)';
+                ctx.shadowBlur = 20;
+                ctx.fillStyle = ptsFinal > 0 ? '#4ade80' : '#b7a4be';
+                drawTextFitted(ctx, (ptsFinal > 0 ? '+' : '') + ptsFinal + ' PTS', rightMid, cardTop + 158, 400, 84, '900 "Space Grotesk", sans-serif', 48);
+                ctx.restore();
+
+                ctx.fillStyle = hasDerbyBonus ? '#f3ce5e' : 'rgba(229, 214, 240, 0.85)';
+                const subRight = hasDerbyBonus ? `Base +${ptsConseguidos} pts × 2 (Derby)` : 'Desglose del partido';
+                drawTextFitted(ctx, subRight, rightMid, cardTop + 190, 400, 17, '700 "Plus Jakarta Sans", sans-serif', 13);
+
+                drawBreakdownChips(cardTop + 212, 52, false);
+            } else {
+                ctx.textAlign = 'center';
+                ctx.fillStyle = 'rgba(229, 214, 240, 0.82)';
+                ctx.font = '800 16px "Space Grotesk", sans-serif';
+                ctx.fillText('RESULTADO PRONOSTICADO', midX, cardTop + 78);
+
+                ctx.save();
+                ctx.shadowColor = 'rgba(212, 175, 55, 0.28)';
+                ctx.shadowBlur = 24;
+                ctx.fillStyle = '#ffffff';
+                drawTextFitted(ctx, cleanPredSets, midX, cardTop + 168, 520, 108, '900 "Space Grotesk", sans-serif', 64);
+                ctx.restore();
+
+                ctx.fillStyle = '#f3ce5e';
+                drawTextFitted(ctx, diffShort, midX, cardTop + 206, cardW - 80, 21, '700 "Plus Jakarta Sans", sans-serif', 15);
+
+                const stripY = cardTop + 224;
+                const stripH = 44;
+                ctx.save();
+                ctx.fillStyle = 'rgba(46, 204, 113, 0.13)';
+                ctx.strokeStyle = 'rgba(46, 204, 113, 0.36)';
+                ctx.lineWidth = 1.2;
+                drawRoundedBoxPath(ctx, cardX + 24, stripY, cardW - 48, stripH, 12);
+                ctx.fill();
+                ctx.stroke();
+                const statusStrip = isCerrado
+                    ? `✓  PRONÓSTICO BLOQUEADO  ·  HASTA +${maxPtsInPlay} PTS EN JUEGO`
+                    : `✓  PRONÓSTICO REGISTRADO  ·  HASTA +${maxPtsInPlay} PTS EN JUEGO`;
+                ctx.fillStyle = '#4ade80';
+                ctx.textAlign = 'center';
+                drawTextFitted(ctx, statusStrip, midX, stripY + 29, cardW - 84, 17.5, '800 "Space Grotesk", sans-serif', 13);
+                ctx.restore();
             }
         } else {
-            // STORY (1080x1920): Display vertical monumental + Veredicto Swiss 3/4-col
-            ctx.fillStyle = 'rgba(229, 214, 240, 0.72)';
-            ctx.font = '800 17px "Space Grotesk", sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('RESULTADO PRONOSTICADO', midX, 838);
+            ctx.fillStyle = 'rgba(229, 214, 240, 0.80)';
+            ctx.font = '800 19px "Space Grotesk", sans-serif';
+            ctx.fillText('RESULTADO PRONOSTICADO', midX, cardTop + 108);
 
             ctx.save();
-            ctx.shadowColor = 'rgba(212, 175, 55, 0.26)';
+            ctx.shadowColor = 'rgba(212, 175, 55, 0.28)';
             ctx.shadowBlur = 28;
             ctx.fillStyle = '#ffffff';
-            drawTextFitted(ctx, cleanPredSets, midX, 958, 520, 128, '900 "Space Grotesk", sans-serif', 72);
+            drawTextFitted(ctx, cleanPredSets, midX, cardTop + 224, 580, 134, '900 "Space Grotesk", sans-serif', 78);
             ctx.restore();
 
             ctx.fillStyle = '#f3ce5e';
-            drawTextFitted(ctx, diffTxt, midX, 1012, W - 180, 22, '700 "Space Grotesk", sans-serif', 14);
+            drawTextFitted(ctx, diffShort, midX, cardTop + 272, cardW - 80, 24, '700 "Plus Jakarta Sans", sans-serif', 16);
 
-            drawEditorialRule(ctx, 120, W - 120, 1054, 0.25, 1.2, 0.05);
+            drawEditorialRule(ctx, cardX + 44, cardX + cardW - 44, cardTop + 308, 0.28, 1.4, 0.05);
 
             if (yaJugado) {
-                ctx.fillStyle = 'rgba(229, 214, 240, 0.72)';
-                ctx.font = '800 16px "Space Grotesk", sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText('PUNTUACIÓN CONSEGUIDA', midX, 1094);
+                ctx.fillStyle = 'rgba(229, 214, 240, 0.78)';
+                ctx.font = '800 18px "Space Grotesk", sans-serif';
+                ctx.fillText('PUNTUACIÓN CONSEGUIDA', midX, cardTop + 346);
 
                 ctx.save();
-                ctx.shadowColor = ptsFinal > 0 ? 'rgba(46, 204, 113, 0.28)' : 'rgba(0,0,0,0.4)';
+                ctx.shadowColor = ptsFinal > 0 ? 'rgba(74, 222, 128, 0.24)' : 'rgba(0,0,0,0.3)';
                 ctx.shadowBlur = 24;
-                ctx.fillStyle = ptsFinal > 0 ? '#2ecc71' : '#b7a4be';
-                drawTextFitted(ctx, (ptsFinal > 0 ? '+' : '') + ptsFinal + ' PTS', midX, hasDerbyBonus ? 1164 : 1178, 600, 84, '900 "Space Grotesk", sans-serif', 46);
+                ctx.fillStyle = ptsFinal > 0 ? '#4ade80' : '#b7a4be';
+                drawTextFitted(ctx, (ptsFinal > 0 ? '+' : '') + ptsFinal + ' PTS', midX, hasDerbyBonus ? (cardTop + 414) : (cardTop + 428), 560, 90, '900 "Space Grotesk", sans-serif', 50);
                 ctx.restore();
 
                 if (hasDerbyBonus) {
                     ctx.fillStyle = '#f3ce5e';
-                    drawTextFitted(ctx, `BASE +${ptsConseguidos} PTS  ·  BONUS DERBY ×2`, midX, 1198, W - 180, 15, '800 "Space Grotesk", sans-serif', 11);
+                    drawTextFitted(ctx, `BASE +${ptsConseguidos} PTS  ·  BONUS DERBY ×2`, midX, cardTop + 444, cardW - 100, 17, '800 "Space Grotesk", sans-serif', 13);
                 }
 
-                // 3 o 4-column Swiss breakdown
-                const brkCols = [
-                    { lbl: 'GANADOR', val: earnedGanador > 0 ? `+${earnedGanador} pts` : '0 pts', col: earnedGanador > 0 ? '#2ecc71' : 'rgba(255,255,255,0.42)' },
-                    { lbl: 'SETS EXACTOS', val: earnedSets > 0 ? `+${earnedSets} pts` : '0 pts', col: earnedSets > 0 ? '#2ecc71' : 'rgba(255,255,255,0.42)' },
-                    { lbl: 'DIF. PUNTOS', val: earnedDiff > 0 ? `+${earnedDiff} pts` : '0 pts', col: earnedDiff > 0 ? '#2ecc71' : 'rgba(255,255,255,0.42)' }
-                ];
-                if (bonusMvpVal > 0) {
-                    brkCols.push({ lbl: 'BONUS MVP', val: `+${bonusMvpVal} pts`, col: '#f3ce5e' });
-                }
-                const slotW = (W - marginX * 2) / brkCols.length;
-                brkCols.forEach((bc, idx) => {
-                    const bx = marginX + slotW * idx + slotW / 2;
-                    ctx.fillStyle = 'rgba(205, 190, 216, 0.72)';
-                    ctx.textAlign = 'center';
-                    drawTextFitted(ctx, bc.lbl, bx, 1238, slotW - 20, 14, '800 "Space Grotesk", sans-serif', 11);
-                    ctx.fillStyle = bc.col;
-                    drawTextFitted(ctx, bc.val, bx, 1274, slotW - 20, 26, '900 "Space Grotesk", sans-serif', 16);
-                    if (idx < brkCols.length - 1) {
-                        const dx = marginX + slotW * (idx + 1);
-                        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-                        ctx.lineWidth = 1.2;
-                        ctx.beginPath(); ctx.moveTo(dx, 1222); ctx.lineTo(dx, 1286); ctx.stroke();
-                    }
-                });
+                drawBreakdownChips(cardTop + 464, 74, true);
             } else {
-                drawVectorCheck(ctx, midX, 1136, 22, '#2ecc71');
-                ctx.fillStyle = '#2ecc71';
-                ctx.textAlign = 'center';
-                drawTextFitted(ctx, 'PRONÓSTICO REGISTRADO', midX, 1202, W - 160, 30, '900 "Space Grotesk", sans-serif', 18);
-                ctx.fillStyle = 'rgba(229, 214, 240, 0.80)';
-                const regStSub = isCerrado
-                    ? 'Acumularás tus puntos automáticamente al terminar el partido'
-                    : (isDerbyMatch ? `Derby ×2 · Hasta +${maxPtsInPlay} pts en juego al terminar el partido` : `Acumularás tus puntos automáticamente al terminar (hasta +${maxPtsInPlay} pts)`);
-                drawTextFitted(ctx, regStSub, midX, 1246, W - 160, 19, '600 "Plus Jakarta Sans", sans-serif', 13);
+                drawVectorCheck(ctx, midX, cardTop + 372, 26, '#4ade80');
+                ctx.fillStyle = '#4ade80';
+                drawTextFitted(ctx, isCerrado ? 'PRONÓSTICO BLOQUEADO' : 'PRONÓSTICO REGISTRADO', midX, cardTop + 434, cardW - 80, 32, '900 "Space Grotesk", sans-serif', 20);
+                ctx.fillStyle = 'rgba(229, 214, 240, 0.88)';
+                drawTextFitted(ctx, `Hasta +${maxPtsInPlay} pts en juego al terminar el partido`, midX, cardTop + 478, cardW - 80, 21, '700 "Plus Jakarta Sans", sans-serif', 15);
+                ctx.fillStyle = '#f3ce5e';
+                drawTextFitted(ctx, `Ganador +${ptsGanador}  ·  Sets exactos +${ptsSets}  ·  Dif. exacta +${ptsDiffExacta}`, midX, cardTop + 522, cardW - 80, 19, '800 "Space Grotesk", sans-serif', 14);
             }
         }
     } else {
-        // Sin predicción registrada: Invitación Matchday (si está abierto) o estado cerrado/disputado
         const isOpenForPreds = !yaJugado && !isCerrado;
-        const emptyCy = isStory ? 1032 : 608;
+        const cy = cardTop + cardH * 0.56;
         ctx.save();
-        ctx.font = `900 ${isStory ? 186 : 128}px "Space Grotesk", sans-serif`;
+        ctx.font = `900 ${isStory ? 180 : 124}px "Space Grotesk", sans-serif`;
         ctx.textAlign = 'center';
         ctx.fillStyle = 'rgba(255, 255, 255, 0.032)';
         const wmTxt = isOpenForPreds ? `J.${jNum}` : (yaJugado ? 'FIN' : 'OFF');
-        ctx.fillText(wmTxt, midX, emptyCy + (isStory ? 58 : 42));
+        ctx.fillText(wmTxt, midX, cy + (isStory ? 54 : 36));
         ctx.restore();
 
         const msgTitle = yaJugado
             ? 'PARTIDO DISPUTADO SIN PRONÓSTICO'
             : (isCerrado ? 'PLAZO DE PRONÓSTICOS CERRADO' : (isDerbyMatch ? '¡DERBY ×2! ¿QUIÉN CREES QUE GANARÁ?' : '¿CUÁL ES TU PRONÓSTICO PARA EL PARTIDO?'));
         const msgSub = yaJugado
-            ? '¡Entra en VCV Play y consulta las clasificaciones actualizadas!'
+            ? 'Consulta puntos y clasificaciones en VCV Play'
             : (isCerrado
-                ? '¡Sigue el encuentro en directo y consulta el desenlace en VCV Play!'
-                : (cleanPab ? `Juega gratis en VCV Play antes del inicio en ${cleanPab}` : '¡Entra en VCV Play y haz tu pronóstico antes del inicio!'));
+                ? 'Sigue el encuentro en directo y consulta el desenlace en VCV Play'
+                : 'Juega gratis antes del inicio en VCV Play');
 
-        ctx.fillStyle = '#ffffff';
         ctx.textAlign = 'center';
-        drawTextFitted(ctx, msgTitle, midX, emptyCy - (isStory ? 38 : 22), W - marginX * 2 - 40, isStory ? 31 : 25, '900 "Space Grotesk", sans-serif', 16);
+        ctx.fillStyle = '#ffffff';
+        drawTextFitted(ctx, msgTitle, midX, cy - (isStory ? 44 : 26), cardW - 64, isStory ? 34 : 27, '900 "Space Grotesk", sans-serif', 18);
 
         ctx.fillStyle = '#f3ce5e';
-        drawTextFitted(ctx, msgSub, midX, emptyCy + (isStory ? 12 : 18), W - marginX * 2 - 40, isStory ? 21 : 18, '700 "Plus Jakarta Sans", sans-serif', 13);
+        drawTextFitted(ctx, msgSub, midX, cy + (isStory ? 12 : 14), cardW - 64, isStory ? 23 : 19.5, '700 "Plus Jakarta Sans", sans-serif', 15);
 
-        if (isOpenForPreds) {
-            ctx.fillStyle = '#2ecc71';
-            const inPlayTxt = isDerbyMatch ? `HASTA +${maxPtsInPlay} PTS EN JUEGO  (DERBY ×2)` : `HASTA +${maxPtsInPlay} PTS EN JUEGO`;
-            drawTextFitted(ctx, inPlayTxt, midX, emptyCy + (isStory ? 68 : 58), W - marginX * 2 - 40, isStory ? 21 : 17, '900 "Space Grotesk", sans-serif', 13);
-
-            ctx.fillStyle = 'rgba(205, 190, 216, 0.72)';
-            const rulesHint = canHaveMvp
-                ? 'Acierta ganador, resultado en sets, diferencia y vota al MVP VALCYL'
-                : 'Acierta ganador, resultado en sets y diferencia de puntos en la cartelera';
-            drawTextFitted(ctx, rulesHint, midX, emptyCy + (isStory ? 108 : 90), W - marginX * 2 - 40, isStory ? 16 : 14, '700 "Plus Jakarta Sans", sans-serif', 11);
-        } else {
-            ctx.fillStyle = 'rgba(205, 190, 216, 0.68)';
-            const rulesHint = `GANADOR +${ptsGanador} PTS   ·   SETS EXACTOS +${ptsSets} PTS   ·   DIF. EXACTA +${ptsDiffExacta} PTS`;
-            drawTextFitted(ctx, rulesHint, midX, emptyCy + (isStory ? 76 : 64), W - marginX * 2 - 40, isStory ? 16 : 14, '800 "Space Grotesk", sans-serif', 11);
-        }
+        ctx.fillStyle = '#4ade80';
+        const bottomCta = isOpenForPreds
+            ? (isDerbyMatch ? `HASTA +${maxPtsInPlay} PTS EN JUEGO (DERBY ×2)` : `HASTA +${maxPtsInPlay} PTS EN JUEGO`)
+            : `GANADOR +${ptsGanador}  ·  SETS +${ptsSets}  ·  DIF. EXACTA +${ptsDiffExacta}`;
+        drawTextFitted(ctx, bottomCta, midX, cy + (isStory ? 72 : 56), cardW - 64, isStory ? 24 : 20, '900 "Space Grotesk", sans-serif', 15);
     }
 
-    drawEditorialRule(ctx, marginX, W - marginX, predEndSepY, 0.44, 1.5, 0);
-
-    // 5. SECCIÓN INFERIOR: SPOTLIGHT MVP VALCYL Ó LIGA + RENDIMIENTO CON ESE EQUIPO + REGLAS DE PUNTUACIÓN
+    // 5. SECCIÓN INFERIOR AMPLIA Y LEGIBLE (MVP / Nominados / Tu Liga y Claves)
     const showDynamicContext = (!mvpFocusInfo && candListInfo.length === 0);
-    const showRulesStrip = (showDynamicContext && !yaJugado);
     const leagueCtx = (showDynamicContext && hasValidUser) ? resolveMatchLeagueContext(data, match, uName) : null;
     const teamPerf = showDynamicContext ? getUserTeamPerformanceStats(data, match, uName) : null;
     const hasTeamPerf = Boolean(teamPerf && teamPerf.matchesPlayed > 0);
@@ -555,38 +641,42 @@ async function dibujarTarjetaPartidoCanvas(ctx, W, H, uName, nReal, data) {
         : null;
     const hasLeagueMedia = Boolean(leagueStats && parseFloat(leagueStats.mediaPuntos) > 0);
 
-    let botLabel = 'CLAVES DEL PARTIDO';
-    if (hasMvpFeature) {
-        botLabel = 'SEGUIMIENTO MVP VALCYL';
-    } else if (!yaJugado && canHaveMvp) {
-        botLabel = leagueCtx ? 'TU LIGA, MVP Y PUNTUACIÓN' : 'MVP Y SISTEMA DE PUNTUACIÓN';
-    } else if (!yaJugado) {
-        botLabel = leagueCtx
-            ? (hasTeamPerf ? 'TU LIGA, EQUIPO Y PUNTUACIÓN' : 'TU LIGA Y PUNTUACIÓN')
-            : 'EQUIPO Y SISTEMA DE PUNTUACIÓN';
-    } else if (yaJugado) {
-        botLabel = leagueCtx ? 'TU LIGA Y DETALLES DEL PARTIDO' : 'DETALLES DEL PARTIDO';
-    }
+    const botTop = isStory ? 1356 : 798;
+    const botH = isStory ? 386 : 204;
+    let botLabel = 'TU LIGA Y CLAVES DEL PARTIDO';
+    if (hasMvpFeature) botLabel = 'SEGUIMIENTO MVP VALCYL';
+    else if (!leagueCtx) botLabel = yaJugado ? 'CLAVES DEL PARTIDO' : 'SISTEMA DE PUNTUACIÓN';
 
-    const botEyeY = showRulesStrip ? (isStory ? 1358 : 776) : (isStory ? 1368 : 782);
     ctx.fillStyle = '#d4af37';
-    ctx.font = `900 ${isStory ? 16 : 15}px "Space Grotesk", sans-serif`;
+    ctx.font = `900 ${isStory ? 19 : 16.5}px "Space Grotesk", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText(botLabel, marginX, botEyeY);
+    ctx.fillText(botLabel, marginX, botTop + 18);
     const botLblW = ctx.measureText(botLabel).width;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(marginX + botLblW + 16, botEyeY - 5); ctx.lineTo(W - marginX, botEyeY - 5); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(marginX + botLblW + 18, botTop + 12); ctx.lineTo(W - marginX, botTop + 12); ctx.stroke();
+
+    const panelY = botTop + 34;
+    const panelH = botH - 34;
 
     if (mvpFocusInfo) {
-        const avCy = isStory ? 1512 : 886;
-        const avR = isStory ? 76 : 56;
-        const avCx = marginX + avR + (isStory ? 18 : 10);
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+        ctx.strokeStyle = match.mvp_oficial ? 'rgba(255, 215, 0, 0.34)' : 'rgba(192, 132, 252, 0.34)';
+        ctx.lineWidth = 1.4;
+        drawRoundedBoxPath(ctx, marginX, panelY, cardW, panelH, 20);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        const avR = isStory ? 84 : 62;
+        const avCy = panelY + panelH / 2;
+        const avCx = marginX + (isStory ? 34 : 26) + avR;
 
         ctx.save();
         const avGrad = ctx.createRadialGradient(avCx, avCy, 4, avCx, avCy, avR);
-        avGrad.addColorStop(0, match.mvp_oficial ? 'rgba(212, 175, 55, 0.36)' : 'rgba(168, 85, 247, 0.38)');
-        avGrad.addColorStop(1, 'rgba(15, 5, 22, 0.94)');
+        avGrad.addColorStop(0, match.mvp_oficial ? 'rgba(212, 175, 55, 0.38)' : 'rgba(168, 85, 247, 0.38)');
+        avGrad.addColorStop(1, 'rgba(15, 5, 22, 0.95)');
         ctx.fillStyle = avGrad;
         ctx.beginPath(); ctx.arc(avCx, avCy, avR, 0, Math.PI * 2); ctx.fill();
 
@@ -617,24 +707,25 @@ async function dibujarTarjetaPartidoCanvas(ctx, W, H, uName, nReal, data) {
         const bx = avCx + avR * 0.72;
         const by = avCy - avR * 0.72;
         ctx.fillStyle = ringCol;
-        ctx.beginPath(); ctx.arc(bx, by, isStory ? 18 : 15, 0, Math.PI * 2); ctx.fill();
-        if (match.mvp_oficial) drawVectorCrown(ctx, bx, by + 1, isStory ? 18 : 15, isStory ? 12 : 10, '#16071f');
-        else drawVectorStar(ctx, bx, by, isStory ? 9 : 8, '#16071f');
+        ctx.beginPath(); ctx.arc(bx, by, isStory ? 20 : 16, 0, Math.PI * 2); ctx.fill();
+        if (match.mvp_oficial) drawVectorCrown(ctx, bx, by + 1, isStory ? 20 : 16, isStory ? 13 : 11, '#16071f');
+        else drawVectorStar(ctx, bx, by, isStory ? 10 : 8.5, '#16071f');
         ctx.restore();
 
-        const txX = avCx + avR + (isStory ? 34 : 26);
-        const txMaxW = (W - marginX) - txX;
-        let topEyebrow = match.mvp_oficial ? 'GANADOR MVP VALCYL' : 'MI CANDIDATO A MVP VALCYL';
-        let playerLine = `${mvpFocusInfo.dorsal ? '#' + mvpFocusInfo.dorsal + ' ' : ''}${String(mvpFocusInfo.apodo || '').toUpperCase()}`;
+        const txX = avCx + avR + (isStory ? 34 : 28);
+        const txMaxW = (W - marginX - 24) - txX;
+        const topEyebrow = match.mvp_oficial ? 'GANADOR MVP VALCYL' : 'MI CANDIDATO A MVP VALCYL';
+        const playerLine = `${mvpFocusInfo.dorsal ? '#' + mvpFocusInfo.dorsal + ' ' : ''}${String(mvpFocusInfo.apodo || '').toUpperCase()}`;
         let verdictLine = '';
         let verdictColor = '#f3ce5e';
 
         if (match.mvp_oficial) {
             if (isMvpHit) {
+                const bonusUnit = bonusMvpVal === 1 ? 'pto' : 'pts';
                 verdictLine = bonusMvpVal > 0
-                    ? `¡Acertaste tu voto! (+${bonusMvpVal} pts bonus aplicados)`
+                    ? `¡Acertaste tu voto! (+${bonusMvpVal} ${bonusUnit} bonus aplicado)`
                     : `¡Acertaste tu voto! (+${pctMvp}% bonus sobre tus puntos)`;
-                verdictColor = '#2ecc71';
+                verdictColor = '#4ade80';
             } else if (uVote) {
                 const vInf = window.parseCandInfo(uVote);
                 verdictLine = `Tu voto fue para ${vInf.dorsal ? '#' + vInf.dorsal + ' ' : ''}${vInf.apodo}`;
@@ -644,286 +735,217 @@ async function dibujarTarjetaPartidoCanvas(ctx, W, H, uName, nReal, data) {
             }
         } else {
             verdictLine = `Voto registrado · Si gana sumas un +${pctMvp}% extra`;
-            verdictColor = '#2ecc71';
+            verdictColor = '#4ade80';
         }
 
         ctx.textAlign = 'left';
         ctx.fillStyle = match.mvp_oficial ? '#ffd700' : '#d8b4fe';
-        drawTextFitted(ctx, topEyebrow, txX, avCy - (isStory ? 36 : 28), txMaxW, isStory ? 17 : 15, '900 "Space Grotesk", sans-serif', 12);
+        drawTextFitted(ctx, topEyebrow, txX, avCy - (isStory ? 44 : 30), txMaxW, isStory ? 20 : 17, '900 "Space Grotesk", sans-serif', 13);
 
         ctx.fillStyle = '#ffffff';
-        drawTextFitted(ctx, playerLine, txX, avCy + (isStory ? 12 : 10), txMaxW, isStory ? 46 : 38, '900 "Space Grotesk", sans-serif', 22);
+        drawTextFitted(ctx, playerLine, txX, avCy + (isStory ? 10 : 8), txMaxW, isStory ? 50 : 40, '900 "Space Grotesk", sans-serif', 24);
 
         ctx.fillStyle = verdictColor;
-        drawTextFitted(ctx, verdictLine, txX, avCy + (isStory ? 48 : 38), txMaxW, isStory ? 21 : 18, '700 "Plus Jakarta Sans", sans-serif', 13);
+        drawTextFitted(ctx, verdictLine, txX, avCy + (isStory ? 52 : 40), txMaxW, isStory ? 22 : 18.5, '700 "Plus Jakarta Sans", sans-serif', 14);
     } else if (candListInfo.length > 0) {
-        // Sin oficial ni voto del usuario: mostrar los medallones de los candidatos
+        // Nominados a MVP: tarjetas individuales amplias y legibles
         const nC = candListInfo.length;
-        const slotW = (W - marginX * 2) / nC;
-        const avCy = isStory ? 1512 : 886;
-        const avR = isStory ? 44 : 38;
+        const cGap = 16;
+        const cW = (cardW - cGap * (nC - 1)) / nC;
         for (let i = 0; i < candListInfo.length; i++) {
-            const cIt = candListInfo[i];
-            const cInf = cIt.info;
+            const cInf = candListInfo[i].info;
             const cIm = candImgs[i];
-            const nameTxt = (cInf.dorsal ? '#' + cInf.dorsal + ' ' : '') + cInf.apodo;
-            const posTxt = cInf.posicion || cInf.nombre || '';
-            const maxTxtW = slotW - (avR * 2 + 24);
-            ctx.font = `900 ${isStory ? 22 : 20}px "Space Grotesk", sans-serif`;
-            const mw = Math.min(maxTxtW, Math.max(ctx.measureText(nameTxt).width, 76));
-            const cx = Math.round(marginX + slotW * i + slotW / 2 - (avR * 2 + 12 + mw) / 2 + avR);
+            const cLeft = marginX + i * (cW + cGap);
+            const cCx = cLeft + cW / 2;
 
             ctx.save();
-            const gAv = ctx.createRadialGradient(cx, avCy, 3, cx, avCy, avR);
-            gAv.addColorStop(0, 'rgba(93, 23, 137, 0.35)');
-            gAv.addColorStop(1, 'rgba(15, 5, 22, 0.92)');
-            ctx.fillStyle = gAv;
-            ctx.beginPath(); ctx.arc(cx, avCy, avR, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+            ctx.strokeStyle = 'rgba(212, 175, 55, 0.28)';
+            ctx.lineWidth = 1.25;
+            drawRoundedBoxPath(ctx, cLeft, panelY, cW, panelH, 18);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+
+            const avR = isStory ? 62 : 36;
+            const avCy = panelY + (isStory ? 108 : 54);
             ctx.save();
-            ctx.beginPath(); ctx.arc(cx, avCy, avR - 2, 0, Math.PI * 2); ctx.clip();
+            const gAv = ctx.createRadialGradient(cCx, avCy, 3, cCx, avCy, avR);
+            gAv.addColorStop(0, 'rgba(93, 23, 137, 0.38)');
+            gAv.addColorStop(1, 'rgba(15, 5, 22, 0.94)');
+            ctx.fillStyle = gAv;
+            ctx.beginPath(); ctx.arc(cCx, avCy, avR, 0, Math.PI * 2); ctx.fill();
+
+            ctx.save();
+            ctx.beginPath(); ctx.arc(cCx, avCy, avR - 2, 0, Math.PI * 2); ctx.clip();
             if (valcylLogoImg) {
                 ctx.save(); ctx.globalAlpha = 0.20;
-                drawImageContain(ctx, valcylLogoImg, cx - avR * 0.85, avCy - avR * 0.85, avR * 1.7, avR * 1.7);
+                drawImageContain(ctx, valcylLogoImg, cCx - avR * 0.85, avCy - avR * 0.85, avR * 1.7, avR * 1.7);
                 ctx.restore();
             }
-            if (cIm) drawImageContainBottom(ctx, cIm, cx - (avR - 1), avCy - (avR - 1), (avR - 1) * 2, (avR - 1) * 2);
-            else {
-                ctx.fillStyle = '#fff';
+            if (cIm) {
+                drawImageContainBottom(ctx, cIm, cCx - (avR - 1), avCy - (avR - 1), (avR - 1) * 2, (avR - 1) * 2);
+            } else {
+                ctx.fillStyle = '#ffffff';
                 ctx.font = `900 ${Math.round(avR * 0.7)}px "Space Grotesk", sans-serif`;
                 ctx.textAlign = 'center';
-                ctx.fillText(cInf.initials, cx, avCy + 9);
+                ctx.fillText(cInf.initials, cCx, avCy + Math.round(avR * 0.24));
             }
-            ctx.restore();
-            ctx.strokeStyle = 'rgba(212, 175, 55, 0.45)';
-            ctx.lineWidth = 2;
-            ctx.beginPath(); ctx.arc(cx, avCy, avR, 0, Math.PI * 2); ctx.stroke();
             ctx.restore();
 
-            const tx = cx + avR + 12;
-            const tw = (marginX + slotW * (i + 1) - 8) - tx;
-            ctx.textAlign = 'left';
+            ctx.strokeStyle = 'rgba(212, 175, 55, 0.50)';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath(); ctx.arc(cCx, avCy, avR, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+
+            const nameTxt = (cInf.dorsal ? '#' + cInf.dorsal + ' ' : '') + String(cInf.apodo || '').toUpperCase();
+            const posTxt = cInf.posicion || 'Nominado MVP VALCYL';
+            ctx.textAlign = 'center';
             ctx.fillStyle = '#d4af37';
-            drawTextFitted(ctx, 'NOMINADO MVP', tx, avCy - 16, tw, 12, '900 "Space Grotesk", sans-serif', 10);
+            drawTextFitted(ctx, 'NOMINADO MVP', cCx, panelY + (isStory ? 204 : 114), cW - 22, isStory ? 15 : 12.5, '800 "Space Grotesk", sans-serif', 11);
             ctx.fillStyle = '#ffffff';
-            drawTextFitted(ctx, nameTxt, tx, avCy + 8, tw, isStory ? 22 : 20, '900 "Space Grotesk", sans-serif', 13);
-            if (posTxt) {
-                ctx.fillStyle = 'rgba(205, 190, 216, 0.72)';
-                drawTextFitted(ctx, posTxt, tx, avCy + 28, tw, 13, '600 "Plus Jakarta Sans", sans-serif', 10);
-            }
+            drawTextFitted(ctx, nameTxt, cCx, panelY + (isStory ? 242 : 140), cW - 20, isStory ? 25 : 20, '900 "Space Grotesk", sans-serif', 14);
+            ctx.fillStyle = 'rgba(229, 214, 240, 0.78)';
+            drawTextFitted(ctx, posTxt, cCx, panelY + (isStory ? 276 : 160), cW - 22, isStory ? 17 : 13.5, '600 "Plus Jakarta Sans", sans-serif', 11);
         }
     } else {
-        // Sin MVP proclamado ni candidatos todavía: Split Swiss 2 columnas (Tu Liga | Equipo / MVP) + tira inferior de reglas en próximos partidos
-        const rowCy = showRulesStrip ? (isStory ? 1460 : 852) : (isStory ? 1524 : 896);
-        const divY1 = showRulesStrip ? (isStory ? 1392 : 798) : (isStory ? 1442 : 828);
-        const divY2 = showRulesStrip ? (isStory ? 1528 : 906) : (isStory ? 1608 : 962);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.moveTo(midX, divY1); ctx.lineTo(midX, divY2); ctx.stroke();
+        // Dos paneles amplios lado a lado (Tu Liga + Rendimiento/Claves) sin micro-texto
+        const gap = 18;
+        const colW = (cardW - gap) / 2;
 
-        // COLUMNA IZQUIERDA: Posición del usuario en la liga de este partido (o máximo en juego / reparto si invitado)
-        const leftMaxX = midX - 24;
+        // PANEL IZQUIERDO
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+        ctx.lineWidth = 1.25;
+        drawRoundedBoxPath(ctx, marginX, panelY, colW, panelH, 20);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
         if (leagueCtx) {
-            const avR = showRulesStrip ? (isStory ? 42 : 34) : (isStory ? 44 : 36);
-            const avCx = marginX + avR + 4;
-            const avCy = rowCy;
+            const avR = isStory ? 54 : 38;
+            const avCx = marginX + 24 + avR;
+            const avCy = panelY + (isStory ? panelH * 0.40 : panelH / 2);
             const isLdr = leagueCtx.rank === 1;
             drawShareUserMedallion(ctx, avCx, avCy, avR, myAvatar, isLdr ? '#ffd700' : '#d4af37', 3, isLdr);
 
-            const lx = avCx + avR + (isStory ? 22 : 18);
-            const lw = leftMaxX - lx;
+            const lx = avCx + avR + 18;
+            const lw = (marginX + colW - 18) - lx;
             ctx.textAlign = 'left';
             ctx.fillStyle = '#d4af37';
-            drawTextFitted(ctx, `LIGA ${leagueCtx.liga.toUpperCase()}`, lx, avCy - (showRulesStrip ? (isStory ? 31 : 25) : (isStory ? 34 : 26)), lw, isStory ? 14.5 : 13, '900 "Space Grotesk", sans-serif', 10.5);
-
-            const rankStr = `#${leagueCtx.rank}`;
-            const ptsStr = `  ·  ${leagueCtx.pts} PTS`;
-            let hFont = isStory ? 34 : 29;
-            ctx.font = `900 ${hFont}px "Space Grotesk", sans-serif`;
-            while (ctx.measureText(rankStr + ptsStr).width > lw && hFont > 17) {
-                hFont -= 1;
-                ctx.font = `900 ${hFont}px "Space Grotesk", sans-serif`;
-            }
-            const rwUsed = ctx.measureText(rankStr).width;
+            drawTextFitted(ctx, `LIGA ${leagueCtx.liga.toUpperCase()}`, lx, avCy - (isStory ? 34 : 24), lw, isStory ? 18 : 15, '900 "Space Grotesk", sans-serif', 12);
             ctx.fillStyle = '#f3ce5e';
-            ctx.fillText(rankStr, lx, avCy + (isStory ? 11 : 10));
-            ctx.fillStyle = '#ffffff';
-            ctx.fillText(ptsStr, lx + rwUsed, avCy + (isStory ? 11 : 10));
+            drawTextFitted(ctx, `#${leagueCtx.rank} · ${leagueCtx.pts} PTS`, lx, avCy + (isStory ? 12 : 10), lw, isStory ? 36 : 29, '900 "Space Grotesk", sans-serif', 18);
+            ctx.fillStyle = 'rgba(229, 214, 240, 0.82)';
+            drawTextFitted(ctx, `@${uName} · de ${leagueCtx.total}`, lx, avCy + (isStory ? 46 : 36), lw, isStory ? 18.5 : 15.5, '700 "Plus Jakarta Sans", sans-serif', 12);
 
-            ctx.fillStyle = 'rgba(229, 214, 240, 0.78)';
-            const subLigaTxt = `@${uName}  ·  DE ${leagueCtx.total} JUGADORES`;
-            drawTextFitted(ctx, subLigaTxt, lx, avCy + (showRulesStrip ? (isStory ? 40 : 35) : (isStory ? 42 : 36)), lw, isStory ? 15.5 : 13.5, '700 "Plus Jakarta Sans", sans-serif', 10.5);
+            if (isStory) {
+                drawEditorialRule(ctx, marginX + 24, marginX + colW - 24, panelY + panelH * 0.72, 0.25, 1.2, 0.05);
+                ctx.textAlign = 'center';
+                ctx.fillStyle = 'rgba(229, 214, 240, 0.75)';
+                drawTextFitted(ctx, 'SISTEMA DE PUNTOS', marginX + colW / 2, panelY + panelH * 0.81, colW - 36, 16, '800 "Space Grotesk", sans-serif', 13);
+                ctx.fillStyle = '#4ade80';
+                drawTextFitted(ctx, `Ganador +${ptsGanador} · Sets +${ptsSets} · Dif. +${ptsDiffExacta}`, marginX + colW / 2, panelY + panelH * 0.90, colW - 36, 18.5, '900 "Space Grotesk", sans-serif', 13.5);
+            }
         } else {
-            const leftMid = Math.round((marginX + leftMaxX) / 2);
-            const lColW = (leftMaxX - marginX) - 10;
+            const lCx = marginX + colW / 2;
+            const lCy = panelY + (isStory ? panelH * 0.44 : panelH / 2);
             ctx.textAlign = 'center';
             ctx.fillStyle = '#d4af37';
-            drawTextFitted(ctx, yaJugado ? 'REPARTO DE PUNTOS' : 'PUNTOS MÁXIMOS', leftMid, rowCy - (showRulesStrip ? (isStory ? 31 : 25) : (isStory ? 34 : 26)), lColW, isStory ? 14.5 : 13, '900 "Space Grotesk", sans-serif', 10.5);
-
-            ctx.fillStyle = '#2ecc71';
-            const heroLeftTxt = yaJugado ? `+${ptsGanador} / +${ptsSets} / +${ptsDiffExacta}` : `HASTA +${maxPtsInPlay} PTS`;
-            drawTextFitted(ctx, heroLeftTxt, leftMid, rowCy + (isStory ? 12 : 10), lColW, isStory ? 38 : 32, '900 "Space Grotesk", sans-serif', 18);
-
-            ctx.fillStyle = 'rgba(229, 214, 240, 0.78)';
-            const subLeftTxt = yaJugado
+            drawTextFitted(ctx, yaJugado ? 'REPARTO DE PUNTOS' : 'PUNTOS MÁXIMOS', lCx, lCy - (isStory ? 34 : 26), colW - 36, isStory ? 18 : 15, '900 "Space Grotesk", sans-serif', 12);
+            ctx.fillStyle = '#4ade80';
+            const lHero = yaJugado ? `+${ptsGanador} / +${ptsSets} / +${ptsDiffExacta}` : `HASTA +${maxPtsInPlay} PTS`;
+            drawTextFitted(ctx, lHero, lCx, lCy + (isStory ? 12 : 10), colW - 36, isStory ? 38 : 31, '900 "Space Grotesk", sans-serif', 18);
+            ctx.fillStyle = 'rgba(229, 214, 240, 0.82)';
+            const lSub = yaJugado
                 ? `Ganador +${ptsGanador} · Sets +${ptsSets} · Dif. +${ptsDiffExacta}`
                 : (isDerbyMatch ? 'Partido Derby ×2 en VCV Play' : 'Juega gratis en VCV Play');
-            drawTextFitted(ctx, subLeftTxt, leftMid, rowCy + (showRulesStrip ? (isStory ? 40 : 35) : (isStory ? 44 : 36)), lColW, isStory ? 15.5 : 13.5, '700 "Plus Jakarta Sans", sans-serif', 10.5);
+            drawTextFitted(ctx, lSub, lCx, lCy + (isStory ? 46 : 38), colW - 32, isStory ? 18 : 15.5, '700 "Plus Jakarta Sans", sans-serif', 12);
         }
 
-        // COLUMNA DERECHA: Seguimiento MVP post-partido ó rendimiento específico con este equipo en concreto
-        const rx = midX + 26;
-        const rw = (W - marginX) - rx;
-        const eyeRightY = rowCy - (showRulesStrip ? (isStory ? 31 : 25) : (isStory ? 34 : 26));
-        const heroRightY = rowCy + (isStory ? 11 : 10);
-        const subRightY = rowCy + (showRulesStrip ? (isStory ? 40 : 35) : (isStory ? 42 : 36));
+        // PANEL DERECHO
+        const rxPanel = marginX + colW + gap;
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+        ctx.strokeStyle = 'rgba(212, 175, 55, 0.24)';
+        ctx.lineWidth = 1.25;
+        drawRoundedBoxPath(ctx, rxPanel, panelY, colW, panelH, 20);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
 
-        let rightEyeTxt = 'DETALLES DEL ENCUENTRO';
-        let rightIcon = null;
-        let rightHeroTxt = `${cat}  ·  JORNADA ${jNum}`;
-        let rightHeroCol = '#ffffff';
-        let rightHeroMaxPx = isStory ? 30 : 25;
-        let rightSubTxt = cleanPab ? `Sede: ${cleanPab}` : 'Competición oficial en VCV Play';
+        let rEye = 'SISTEMA DE PUNTOS';
+        let rHero = `HASTA +${maxPtsInPlay} PTS`;
+        let rCol = '#4ade80';
+        let rSub = `Ganador +${ptsGanador} · Sets +${ptsSets} · Dif. +${ptsDiffExacta}`;
 
         if (!yaJugado && canHaveMvp) {
-            rightEyeTxt = 'MVP VALCYL';
-            rightIcon = 'star';
-            rightHeroTxt = 'VOTACIÓN AL FINALIZAR';
-            rightHeroCol = '#f3ce5e';
-            rightHeroMaxPx = isStory ? 27 : 23;
-            rightSubTxt = hasTeamPerf
-                ? `Con ${teamPerf.shortTeam}: ${teamPerf.avgPts} pts/p  ·  +${pctMvp}% extra MVP`
-                : `Vota al terminar y suma un +${pctMvp}% extra`;
-        } else if (yaJugado) {
-            if (cleanPab) {
-                rightEyeTxt = 'SEDE Y JORNADA';
-                rightIcon = 'pin';
-                rightHeroTxt = cleanPab.toUpperCase();
-                rightHeroCol = '#ffffff';
-                rightHeroMaxPx = isStory ? 28 : 24;
-                rightSubTxt = hasTeamPerf
-                    ? `Con ${teamPerf.shortTeam}: ${teamPerf.avgPts} pts/p  ·  Récord: ${teamPerf.recordPts} pts`
-                    : (hasLeagueMedia
-                        ? `Media en liga: ${leagueStats.mediaPuntos} pts/j  ·  Récord: ${leagueStats.recordJornada} pts`
-                        : `${cat}  ·  Jornada ${jNum} disputada`);
-            } else if (hasTeamPerf) {
-                rightEyeTxt = `CON ${teamPerf.team.toUpperCase()}`;
-                rightHeroTxt = `${teamPerf.avgPts} PTS / PARTIDO`;
-                rightHeroCol = '#f3ce5e';
-                rightHeroMaxPx = isStory ? 29 : 24;
-                rightSubTxt = `Récord: ${teamPerf.recordPts} pts  ·  ${teamPerf.winnerHits}/${teamPerf.matchesPlayed} gan.  ·  ${teamPerf.exactSetsHits} sets ex.`;
-            } else if (hasLeagueMedia) {
-                rightEyeTxt = 'TU MEDIA EN ESTA LIGA';
-                rightHeroTxt = `${leagueStats.mediaPuntos} PTS / JORNADA`;
-                rightHeroCol = '#f3ce5e';
-                rightHeroMaxPx = isStory ? 30 : 25;
-                rightSubTxt = `Récord: ${leagueStats.recordJornada} pts  ·  Pos. media: ${leagueStats.mediaPos}`;
-            } else {
-                rightEyeTxt = 'DETALLES DEL PARTIDO';
-                rightHeroTxt = `${cat}  ·  JORNADA ${jNum}`;
-                rightHeroCol = '#ffffff';
-                rightSubTxt = `Ganador +${ptsGanador}  ·  Sets +${ptsSets}  ·  Dif. exacta +${ptsDiffExacta}`;
-            }
+            rEye = 'MVP VALCYL';
+            rHero = 'VOTACIÓN AL FINALIZAR';
+            rCol = '#f3ce5e';
+            rSub = hasTeamPerf
+                ? `Con ${teamPerf.shortTeam}: ${teamPerf.avgPts} pts/p · +${pctMvp}% MVP`
+                : `Vota al terminar y suma +${pctMvp}% extra`;
         } else if (hasTeamPerf) {
-            rightEyeTxt = `CON ${teamPerf.team.toUpperCase()}`;
-            rightHeroTxt = `${teamPerf.avgPts} PTS / PARTIDO`;
-            rightHeroCol = '#f3ce5e';
-            rightHeroMaxPx = isStory ? 29 : 24;
-            rightSubTxt = `Récord: ${teamPerf.recordPts} pts  ·  ${teamPerf.winnerHits}/${teamPerf.matchesPlayed} gan.  ·  ${teamPerf.exactSetsHits} sets ex.`;
+            rEye = `CON ${teamPerf.team.toUpperCase()}`;
+            rHero = `${teamPerf.avgPts} PTS / PARTIDO`;
+            rCol = '#f3ce5e';
+            rSub = `Récord: ${teamPerf.recordPts} pts · ${teamPerf.winnerHits}/${teamPerf.matchesPlayed} gan.`;
         } else if (hasLeagueMedia) {
-            rightEyeTxt = 'TU RENDIMIENTO EN LIGA';
-            rightHeroTxt = `${leagueStats.mediaPuntos} PTS / JORNADA`;
-            rightHeroCol = '#f3ce5e';
-            rightHeroMaxPx = isStory ? 29 : 24;
-            rightSubTxt = `Récord personal: ${leagueStats.recordJornada} pts  ·  Pos. media: ${leagueStats.mediaPos}`;
-        } else if (cleanPab) {
-            rightEyeTxt = 'SEDE DEL ENCUENTRO';
-            rightIcon = 'pin';
-            rightHeroTxt = cleanPab.toUpperCase();
-            rightHeroCol = '#ffffff';
-            rightHeroMaxPx = isStory ? 27 : 23;
-            rightSubTxt = `${cat}  ·  Jornada ${jNum}`;
+            rEye = 'TU MEDIA EN ESTA LIGA';
+            rHero = `${leagueStats.mediaPuntos} PTS / JORNADA`;
+            rCol = '#f3ce5e';
+            rSub = `Récord: ${leagueStats.recordJornada} pts · Pos. media: ${leagueStats.mediaPos}`;
+        } else if (yaJugado) {
+            rEye = 'COMPETICIÓN';
+            rHero = `${cat} · J.${jNum}`;
+            rCol = '#ffffff';
+            rSub = 'Resultados y tabla en VCV Play';
         }
 
-        ctx.textAlign = 'left';
+        const rCx = rxPanel + colW / 2;
+        const rCy = panelY + (isStory ? panelH * 0.40 : panelH / 2);
+        ctx.textAlign = 'center';
         ctx.fillStyle = '#d4af37';
-        drawTextFitted(ctx, rightEyeTxt, rx, eyeRightY, rw, isStory ? 14.5 : 13, '900 "Space Grotesk", sans-serif', 10.5);
+        drawTextFitted(ctx, rEye, rCx, rCy - (isStory ? 34 : 26), colW - 36, isStory ? 18 : 15, '900 "Space Grotesk", sans-serif', 12);
+        ctx.fillStyle = rCol;
+        drawTextFitted(ctx, rHero, rCx, rCy + (isStory ? 12 : 10), colW - 36, isStory ? 36 : 30, '900 "Space Grotesk", sans-serif', 18);
+        ctx.fillStyle = 'rgba(229, 214, 240, 0.85)';
+        drawTextFitted(ctx, rSub, rCx, rCy + (isStory ? 46 : 38), colW - 32, isStory ? 18 : 15.5, '700 "Plus Jakarta Sans", sans-serif', 12);
 
-        if (rightIcon) {
-            const icSz = isStory ? 21 : 18;
-            const icGap = 10;
-            if (rightIcon === 'star') {
-                drawVectorStar(ctx, rx + icSz / 2, heroRightY - Math.round(rightHeroMaxPx * 0.36), Math.round(icSz * 0.62), rightHeroCol);
-            } else if (rightIcon === 'pin') {
-                drawVectorPin(ctx, rx + icSz / 2, heroRightY - Math.round(rightHeroMaxPx * 0.35), icSz, '#f3ce5e');
-            }
-            ctx.fillStyle = rightHeroCol;
-            drawTextFitted(ctx, rightHeroTxt, rx + icSz + icGap, heroRightY, rw - (icSz + icGap), rightHeroMaxPx, '900 "Space Grotesk", sans-serif', 15);
-        } else {
-            ctx.fillStyle = rightHeroCol;
-            drawTextFitted(ctx, rightHeroTxt, rx, heroRightY, rw, rightHeroMaxPx, '900 "Space Grotesk", sans-serif', 15);
-        }
-
-        ctx.fillStyle = 'rgba(229, 214, 240, 0.80)';
-        drawTextFitted(ctx, rightSubTxt, rx, subRightY, rw, isStory ? 15 : 13, '700 "Plus Jakarta Sans", sans-serif', 10);
-
-        // TIRA INFERIOR EN PRÓXIMOS PARTIDOS: Desglose de puntos (Ganador, Sets exactos, Dif. exacta y Penalización por alejarse)
-        if (showRulesStrip) {
-            const ruleSplitY = isStory ? 1554 : 916;
-            drawEditorialRule(ctx, marginX, W - marginX, ruleSplitY, 0.22, 1.1, 0);
-
-            const ruleLblY = isStory ? 1598 : 944;
-            const ruleValY = isStory ? 1642 : 978;
-            const col4ValY = isStory ? 1628 : 969;
-            const col4SubY = isStory ? 1658 : 993;
-
-            const totalStripW = W - marginX * 2;
-            const colFracs = [0.185, 0.215, 0.215, 0.385];
-            const penHeroTxt = maxDistancia > 1 ? `-${stepDiffStr} PTS / POSICIÓN` : 'SOLO EXACTA';
-            const maxMarginPts = Math.max(0, maxDistancia - 1);
-            const penSubTxt = maxDistancia > 1
-                ? `Hasta ±${maxMarginPts} ${maxMarginPts === 1 ? 'pto' : 'pts'} (a ±${maxDistancia}: 0 pts)`
-                : (maxDistancia === 1 ? 'A ±1 o más: 0 pts' : 'Sin margen por aproximación');
-
-            const stripCols = [
-                { lbl: 'GANADOR', val: `+${ptsGanador} PTS`, col: '#2ecc71', sub: null },
-                { lbl: 'SETS EXACTOS', val: `+${ptsSets} PTS`, col: '#2ecc71', sub: null },
-                { lbl: 'DIF. EXACTA', val: `+${ptsDiffExacta} PTS`, col: '#f3ce5e', sub: null },
-                { lbl: 'SI TE ALEJAS EN DIF.', val: penHeroTxt, col: '#e5d6f0', sub: penSubTxt }
-            ];
-
-            let curX = marginX;
-            stripCols.forEach((sc, idx) => {
-                const colW = totalStripW * colFracs[idx];
-                const colCx = curX + colW / 2;
-                ctx.textAlign = 'center';
-
-                ctx.fillStyle = 'rgba(205, 190, 216, 0.74)';
-                drawTextFitted(ctx, sc.lbl, colCx, ruleLblY, colW - 18, isStory ? 13 : 11.5, '800 "Space Grotesk", sans-serif', 9.5);
-
-                if (sc.sub) {
-                    ctx.fillStyle = sc.col;
-                    drawTextFitted(ctx, sc.val, colCx, col4ValY, colW - 18, isStory ? 23 : 20, '900 "Space Grotesk", sans-serif', 13);
-                    ctx.fillStyle = 'rgba(229, 214, 240, 0.72)';
-                    drawTextFitted(ctx, sc.sub, colCx, col4SubY, colW - 16, isStory ? 14.5 : 12.5, '700 "Plus Jakarta Sans", sans-serif', 10);
-                } else {
-                    ctx.fillStyle = sc.col;
-                    drawTextFitted(ctx, sc.val, colCx, ruleValY, colW - 18, isStory ? 28 : 24, '900 "Space Grotesk", sans-serif', 15);
-                }
-
-                curX += colW;
-                if (idx < stripCols.length - 1) {
-                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-                    ctx.lineWidth = 1.2;
-                    ctx.beginPath();
-                    ctx.moveTo(curX, ruleLblY - (isStory ? 14 : 12));
-                    ctx.lineTo(curX, isStory ? 1666 : 998);
-                    ctx.stroke();
-                }
-            });
+        if (isStory) {
+            drawEditorialRule(ctx, rxPanel + 24, rxPanel + colW - 24, panelY + panelH * 0.72, 0.25, 1.2, 0.05);
+            ctx.fillStyle = '#f3ce5e';
+            drawTextFitted(ctx, canHaveMvp ? 'BONUS MVP VALCYL' : 'APROXIMACIÓN EN DIF.', rCx, panelY + panelH * 0.81, colW - 36, 16, '800 "Space Grotesk", sans-serif', 13);
+            ctx.fillStyle = 'rgba(229, 214, 240, 0.85)';
+            const botRightSub = canHaveMvp
+                ? `+${pctMvp}% extra si aciertas el MVP`
+                : `Margen de ±${Math.max(0, maxDistancia - 1)} pts en diferencia`;
+            drawTextFitted(ctx, botRightSub, rCx, panelY + panelH * 0.90, colW - 36, 18.5, '700 "Plus Jakarta Sans", sans-serif', 13.5);
         }
     }
 
-    drawEditorialFooterCanvas(ctx, W, H, vcvCrest);
+    // 6. FOOTER BIEN ANCLADO
+    const footY = isStory ? 1812 : 1044;
+    const footerTxt = 'VALLADOLID CLUB VOLEIBOL   ·   VCVPLAY.COM';
+    ctx.font = `800 ${isStory ? 21 : 18.5}px "Space Grotesk", sans-serif`;
+    const footW = ctx.measureText(footerTxt).width;
+    if (vcvCrest) {
+        const iconSize = isStory ? 26 : 23;
+        const footStart = midX - (iconSize + 12 + footW) / 2;
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        drawImageContain(ctx, vcvCrest, footStart, footY - iconSize * 0.76, iconSize, iconSize);
+        ctx.restore();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+        ctx.textAlign = 'left';
+        ctx.fillText(footerTxt, footStart + iconSize + 12, footY);
+    } else {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+        ctx.textAlign = 'center';
+        ctx.fillText(footerTxt, midX, footY);
+    }
 }
 
 // =========================================================================
