@@ -1407,6 +1407,9 @@ html {
       color: var(--secondary-color);
       border: 1px solid var(--primary-hover);
     }
+    .team-avatar-v2 img[src*="voley_playa_madrid"] {
+      transform: scale(1.2);
+    }
     .team-name-v2 {
       font-weight: 700;
       font-size: 0.95rem;
