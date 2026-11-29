@@ -9,6 +9,31 @@ self.addEventListener('activate', function(event) {
     event.waitUntil(clients.claim());
 });
 
+function formatLocalHora(ts) {
+    const n = Number(ts);
+    if (!n || isNaN(n)) return null;
+    const d = new Date(n);
+    if (isNaN(d.getTime())) return null;
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+}
+
+function applyLocalTimes(text, localTimes) {
+    if (!text || !Array.isArray(localTimes)) return text;
+    let out = String(text);
+    for (let i = 0; i < localTimes.length; i++) {
+        const item = localTimes[i];
+        if (!item || !item.ts || !item.fallback) continue;
+        const hhmm = formatLocalHora(item.ts);
+        if (!hhmm) continue;
+        const fb = String(item.fallback);
+        const prefix = fb.toLowerCase().startsWith('las ') ? 'las ' : '';
+        out = out.split(fb).join(prefix + hhmm);
+    }
+    return out;
+}
+
 self.addEventListener('push', function(event) {
     let title = '🏐 Fantasy VCV';
     let body = '¡Tienes una nueva actualización de partido en VCV Play!';
@@ -26,6 +51,11 @@ self.addEventListener('push', function(event) {
                 if (text) body = text;
             } catch(e2) {}
         }
+    }
+
+    if (payloadData && Array.isArray(payloadData.local_times) && payloadData.local_times.length > 0) {
+        title = applyLocalTimes(title, payloadData.local_times);
+        body = applyLocalTimes(body, payloadData.local_times);
     }
 
     const options = {

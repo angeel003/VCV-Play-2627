@@ -1,7 +1,7 @@
 // ============================================================================
 // MATCHES MODULE: FORMAT MATCH, OFICIAL SCRAPER & RESULTADOS
 // ============================================================================
-import { jsonResponse, flushBatch, getMadridTimestamp, formatTsToMadridStr, isSchemaMissingErr, fetchJson, fetchText, runInChunks } from './shared.js';
+import { jsonResponse, flushBatch, getMadridTimestamp, formatTsToMadridStr, formatMadridClock, isSchemaMissingErr, fetchJson, fetchText, runInChunks } from './shared.js';
 import { buildMvpVotesRecuento, ensureResultadosMvpSchema } from './mvp.js';
 
 export     function formatMatch(r, resOficialMap = {}, mvpVotesMap = null, includeMvpVotes = false) {
@@ -341,23 +341,20 @@ export async function handleMatches(action, ctx) {
                             await db.prepare("INSERT OR REPLACE INTO Cache_App (clave, valor, timestamp) VALUES (?, ?, ?)").bind(notifKey, String(Date.now()), Date.now()).run();
                         });
 
-                        let horaCierreStr = "las 12:00";
                         const cierreTs = parseInt(mvp_cierre_votacion_ts) || (exist ? parseInt(exist.mvp_cierre_votacion_ts) : 0);
-                        if (cierreTs > 0) {
-                            try {
-                                const dCierre = new Date(cierreTs);
-                                const hh = dCierre.toLocaleTimeString('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' });
-                                horaCierreStr = `las ${hh}`;
-                            } catch(e) {}
-                        }
+                        const horaCierreStr = formatMadridClock(cierreTs, 'las ') || "las 12:00";
+                        const horaCierreHtml = cierreTs > 0
+                            ? `<span data-local-ts="${cierreTs}">${horaCierreStr}</span>`
+                            : horaCierreStr;
 
                         const rivalStr = (mMatch && mMatch.Rival) ? ` contra ${mMatch.Rival}` : '';
                         const titMVP = '👑 ¡Votación MVP VALCYL abierta!';
-                        const msgMVP = `¡Ya puedes votar al MVP VALCYL de Superliga 2 Masculino${rivalStr}! Entra a la Cartelera para apoyar a tu jugador favorito. Recuerda que tienes hasta ${horaCierreStr} para emitir tu voto.`;
+                        const msgMVPPush = `¡Ya puedes votar al MVP VALCYL de Superliga 2 Masculino${rivalStr}! Entra a la Cartelera para apoyar a tu jugador favorito. Recuerda que tienes hasta ${horaCierreStr} para emitir tu voto.`;
+                        const msgMVPInApp = `¡Ya puedes votar al MVP VALCYL de Superliga 2 Masculino${rivalStr}! Entra a la Cartelera para apoyar a tu jugador favorito. Recuerda que tienes hasta ${horaCierreHtml} para emitir tu voto.`;
 
                         await crearNotificacion(db, {
                             titulo: titMVP,
-                            mensaje: msgMVP,
+                            mensaje: msgMVPInApp,
                             tipo: 'Aviso',
                             importancia: 'ALTA',
                             visibilidad: 'MOSTRAR',
@@ -366,9 +363,10 @@ export async function handleMatches(action, ctx) {
 
                         const pushPromise = broadcastPushToAll(db, env, {
                             title: titMVP,
-                            body: msgMVP,
+                            body: msgMVPPush,
                             url: `/?partido=${id_partido}`,
-                            tipo: 'MVP_OPEN'
+                            tipo: 'MVP_OPEN',
+                            data: cierreTs > 0 ? { local_times: [{ ts: cierreTs, fallback: horaCierreStr }] } : {}
                         });
                         if (context && typeof context.waitUntil === 'function') {
                             context.waitUntil(pushPromise);

@@ -43,6 +43,21 @@ export function formatTsToMadridStr(ts) {
     return `${get('day')}/${get('month')}/${get('year')} ${hh}:${get('minute')}`;
 }
 
+export function formatMadridClock(ts, prefix = '') {
+    if (!ts || isNaN(Number(ts)) || Number(ts) <= 0) return '';
+    try {
+        const hhmm = new Date(Number(ts)).toLocaleTimeString('es-ES', {
+            timeZone: 'Europe/Madrid',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false
+        });
+        return prefix ? `${prefix}${hhmm}` : hhmm;
+    } catch (e) {
+        return '';
+    }
+}
+
 export async function hashPassword(password) {
     if (!password) return "";
     const salt = crypto.getRandomValues(new Uint8Array(16));

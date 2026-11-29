@@ -375,6 +375,20 @@ window.renderNotificaciones = function(notifList) {
         }
     }
 
+    function localizeNotifMsgHtml(rawMsg) {
+        if (!rawMsg) return '';
+        return String(rawMsg).replace(
+            /<span\s+data-local-ts="(\d+)">([^<]*)<\/span>/gi,
+            function(_, tsStr, fallbackTxt) {
+                const d = new Date(Number(tsStr));
+                if (isNaN(d.getTime())) return fallbackTxt;
+                const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                const prefix = String(fallbackTxt || '').toLowerCase().startsWith('las ') ? 'las ' : '';
+                return `<span data-local-ts="${tsStr}">${prefix}${hhmm}</span>`;
+            }
+        );
+    }
+
     let html = '';
 
     // 1. ACTIVAS (arriba, color normal nítido, sin etiquetas rojas ni texto de aviso activo)
@@ -383,6 +397,7 @@ window.renderNotificaciones = function(notifList) {
             const iconColor = n.Tipo === 'Aviso' ? '#f59e0b' : 'var(--primary-color, #a855f7)';
             const iconType = n.Tipo === 'Aviso' ? 'alert-triangle' : 'info';
             const fechaStr = formatFechaRelativa(n.timestamp);
+            const msgHtml = localizeNotifMsgHtml(n.Mensaje || '');
 
             html += `
             <div class="notif-card notif-active" style="display: flex; align-items: flex-start; gap: 12px; padding: 12px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px;">
@@ -392,7 +407,7 @@ window.renderNotificaciones = function(notifList) {
                         <strong style="color: var(--text-main); font-size: 0.95rem; line-height: 1.3;">${n.Titulo || ''}</strong>
                         ${fechaStr ? `<span style="font-size: 0.7rem; color: var(--text-muted); flex-shrink: 0;">${fechaStr}</span>` : ''}
                     </div>
-                    <p style="color: var(--text-muted); font-size: 0.85rem; margin: 0; line-height: 1.45; word-break: break-word;">${n.Mensaje || ''}</p>
+                    <p style="color: var(--text-muted); font-size: 0.85rem; margin: 0; line-height: 1.45; word-break: break-word;">${msgHtml}</p>
                 </div>
             </div>`;
         });
@@ -408,6 +423,7 @@ window.renderNotificaciones = function(notifList) {
         inactivas.forEach((n) => {
             const iconType = n.Tipo === 'Aviso' ? 'alert-triangle' : 'info';
             const fechaStr = formatFechaRelativa(n.timestamp);
+            const msgHtml = localizeNotifMsgHtml(n.Mensaje || '');
 
             html += `
             <div class="notif-card notif-inactive" style="display: flex; align-items: flex-start; gap: 12px; padding: 12px; background: rgba(0, 0, 0, 0.2); border: 1px solid rgba(255, 255, 255, 0.03); border-radius: 10px; opacity: 0.55;">
@@ -417,7 +433,7 @@ window.renderNotificaciones = function(notifList) {
                         <strong style="color: #a1a1aa; font-size: 0.9rem; line-height: 1.3;">${n.Titulo || ''}</strong>
                         ${fechaStr ? `<span style="font-size: 0.7rem; color: #71717a; flex-shrink: 0;">${fechaStr}</span>` : ''}
                     </div>
-                    <p style="color: #71717a; font-size: 0.82rem; margin: 0; line-height: 1.4; word-break: break-word;">${n.Mensaje || ''}</p>
+                    <p style="color: #71717a; font-size: 0.82rem; margin: 0; line-height: 1.4; word-break: break-word;">${msgHtml}</p>
                 </div>
             </div>`;
         });

@@ -1350,6 +1350,10 @@ window.renderRankingV2 = function() {
 
         if (isLigaFrozen) {
             let unfreezeDate = new Date(data.unfreeze_time);
+            const hasValidUnfreeze = !isNaN(unfreezeDate.getTime());
+            const unfreezeDiaHora = hasValidUnfreeze
+                ? `${unfreezeDate.toLocaleDateString('es-ES', { weekday: 'long' })} a las ${String(unfreezeDate.getHours()).padStart(2, '0')}:${String(unfreezeDate.getMinutes()).padStart(2, '0')}`
+                : 'el lunes a las 10:00';
             
             // Format time remaining
             let now = new Date();
@@ -1366,7 +1370,7 @@ window.renderRankingV2 = function() {
             html += `<div style="background: rgba(52, 152, 219, 0.1); border: 1px solid rgba(52, 152, 219, 0.3); border-radius: 8px; padding: 10px; margin-bottom: 15px; display: flex; align-items: flex-start; gap: 8px;">
                 <div style="flex: 1;">
                     <strong style="color: #3498db; font-size: 0.85rem; display: block; margin-bottom: 2px;">Ranking Congelado ❄️</strong>
-                    <p style="color: var(--text-muted); font-size: 0.75rem; margin: 0 0 8px 0; line-height: 1.3;">Los resultados de este fin de semana están ocultos temporalmente en el ranking. ¡Se sumarán todos de golpe el lunes a las 10:00!</p>
+                    <p style="color: var(--text-muted); font-size: 0.75rem; margin: 0 0 8px 0; line-height: 1.3;">Los resultados de este fin de semana están ocultos temporalmente en el ranking. ¡Se sumarán todos de golpe el ${unfreezeDiaHora}!</p>
                     <div style="display: inline-block; background: #3498db; color: #fff; font-size: 0.75rem; font-weight: 900; padding: 4px 10px; border-radius: 6px; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,0.2);">${msg}</div>
                 </div>
             </div>`;

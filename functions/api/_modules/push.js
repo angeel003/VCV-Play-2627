@@ -1,7 +1,7 @@
 // ============================================================================
 // PUSH MODULE: WEB PUSH (RFC 8291 / 8292), CRONS Y NOTIFICACIONES
 // ============================================================================
-import { jsonResponse, flushBatch, runInBg, runInChunks, isSchemaMissingErr } from './shared.js';
+import { jsonResponse, flushBatch, runInBg, runInChunks, isSchemaMissingErr, formatMadridClock } from './shared.js';
 import { formatMatch, handleMatches } from './matches.js';
 
 export const DEFAULT_VAPID_PUBLIC = "BC2qOrSTAHeNqSis_RChG_ycGZ0SY1bTIgJbRr7etA9D6z0XgIZqNdR-1jwLn99sKtaJvuganWgIwUnFRUYd_1U";
@@ -249,7 +249,7 @@ export async function writePushLogsAndCleanup(db, logStmts, expiredEndpoints) {
     }
 }
 
-export async function broadcastPushToAll(db, env, { title, body, url, tipo }) {
+export async function broadcastPushToAll(db, env, { title, body, url, tipo, data = {} }) {
     try {
         let sql = 'SELECT Endpoint, Usuario, Suscripcion_JSON, Opciones_Descongelacion, Opciones_Mvp FROM "Suscripciones_Push_Dispositivos" WHERE LENGTH("Suscripcion_JSON") > 20';
         if (tipo === 'UNFREEZE_AUTO' || tipo === 'UNFREEZE_MANUAL') {
@@ -276,7 +276,7 @@ export async function broadcastPushToAll(db, env, { title, body, url, tipo }) {
         const payload = {
             title: title,
             body: body,
-            data: { url: url || '/' }
+            data: { url: url || '/', ...(data && typeof data === 'object' ? data : {}) }
         };
 
         const tasks = [];
@@ -679,11 +679,7 @@ export async function procesarRecordatorioMvp1Hora(db, env, body = {}, subs = []
         for (const { idPart, cierreTs, mMatch, votedUsers } of votedSets) {
             const rivalName = (mMatch && (mMatch.rival || mMatch.Rival)) ? (mMatch.rival || mMatch.Rival) : 'rival';
 
-            let horaCierreStr = "las 12:00";
-            try {
-                const dC = new Date(cierreTs);
-                horaCierreStr = "las " + dC.toLocaleTimeString('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' });
-            } catch(e) {}
+            const horaCierreStr = formatMadridClock(cierreTs, 'las ') || "las 12:00";
 
             const tipoLog = `MVP1H_${idPart}`;
 
@@ -719,7 +715,11 @@ export async function procesarRecordatorioMvp1Hora(db, env, body = {}, subs = []
                     payload: {
                         title,
                         body: bodyNotif,
-                        data: { url: `/?partido=${idPart}`, id_partido: idPart }
+                        data: {
+                            url: `/?partido=${idPart}`,
+                            id_partido: idPart,
+                            local_times: cierreTs > 0 ? [{ ts: cierreTs, fallback: horaCierreStr }] : []
+                        }
                     }
                 });
             }
@@ -1324,14 +1324,16 @@ export async function handlePush(action, ctx) {
                 let subObj;
                 try { subObj = JSON.parse(subRow.Suscripcion_JSON); } catch(e) { continue; }
 
+                const horaMatchStr = formatMadridClock(p.timestamp, 'las ');
+                const horaSuffix = horaMatchStr ? ` (a ${horaMatchStr})` : '';
                 const title = isDerby ? `🏐 ¡Derbi VCV en 2 horas!` : `🏐 ¡Tu partido empieza en 2 horas!`;
                 const bodyNotif = isDerby
                     ? (hasPredicted
-                        ? `Tu predicción (${userPred.Sets}): Derbi ${loc} vs ${riv}. ¡A punto de comenzar!`
-                        : `⚠️ ¡Derbi entre tus equipos ${loc} vs ${riv}! Entra a hacer tu predicción antes de que empiece.`)
+                        ? `Tu predicción (${userPred.Sets}): Derbi ${loc} vs ${riv}${horaSuffix}. ¡A punto de comenzar!`
+                        : `⚠️ ¡Derbi entre tus equipos ${loc} vs ${riv}${horaSuffix}! Entra a hacer tu predicción antes de que empiece.`)
                     : (hasPredicted
-                        ? `Tu predicción (${userPred.Sets}): ${loc} vs ${riv}. ¡A punto de comenzar!`
-                        : `⚠️ ¡Aún no tienes predicción para el ${loc} vs ${riv}! Entra antes de que empiece.`);
+                        ? `Tu predicción (${userPred.Sets}): ${loc} vs ${riv}${horaSuffix}. ¡A punto de comenzar!`
+                        : `⚠️ ¡Aún no tienes predicción para el ${loc} vs ${riv}${horaSuffix}! Entra antes de que empiece.`);
 
                 pushTasks2h.push({
                     u,
@@ -1344,7 +1346,11 @@ export async function handlePush(action, ctx) {
                     payload: {
                         title,
                         body: bodyNotif,
-                        data: { url: `/?partido=${p.id_partido}`, id_partido: p.id_partido }
+                        data: {
+                            url: `/?partido=${p.id_partido}`,
+                            id_partido: p.id_partido,
+                            local_times: (p.timestamp && horaMatchStr) ? [{ ts: p.timestamp, fallback: horaMatchStr }] : []
+                        }
                     }
                 });
             }
