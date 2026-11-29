@@ -334,13 +334,17 @@
             ? `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="Pantalla completa" aria-label="Pantalla completa" onclick="window.fullscreenStreamPlayer('${mediaId}')">${ICON_SVG.fs}</button>`
             : '';
 
+        const metaHtml = isFloating
+            ? `<div class="stream-player-meta">
+                    <span class="stream-live-dot"></span>
+                    <span class="stream-player-title" title="${escapeHtml(titleStr)}">${escapeHtml(titleStr)}</span>
+                </div>`
+            : '';
+
         return `
         <div class="stream-player-shell ${isFloating ? 'is-floating' : 'is-inline'} ${isFloating && state.minimized ? 'is-compact' : ''}">
             <div class="stream-player-bar" ${isFloating ? 'data-stream-drag-handle="1"' : ''}>
-                <div class="stream-player-meta">
-                    <span class="stream-live-dot"></span>
-                    <span class="stream-player-title" title="${escapeHtml(titleStr)}">${escapeHtml(titleStr)}</span>
-                </div>
+                ${metaHtml}
                 <div class="stream-player-controls">
                     ${pipOrCompactBtn}
                     ${fsBtn}
