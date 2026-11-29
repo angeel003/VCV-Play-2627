@@ -30,7 +30,7 @@ window.renderCarteleraHTML = function(data) {
     };
 
     // Reordenar partidos manteniendo la jornada actual siempre arriba:
-    // 1º Semana / jornada actual arriba (primero abiertos/en juego y justo debajo los acabados de esta jornada)
+    // 1º Semana / jornada actual arriba (primero abiertos/en juego por orden próximo, y debajo los acabados más recientes primero)
     // 2º Debajo, partidos de próximas semanas en orden cronológico
     data.equipos.sort((a, b) => {
         const weekA = getJornadaWeekKey(a);
@@ -43,8 +43,13 @@ window.renderCarteleraHTML = function(data) {
         if (termA !== termB) {
             return termA ? 1 : -1;
         }
-        const tsA = a.timestamp || Infinity;
-        const tsB = b.timestamp || Infinity;
+        if (termA && termB) {
+            const tsA = Number(a.timestamp) || 0;
+            const tsB = Number(b.timestamp) || 0;
+            return tsB - tsA;
+        }
+        const tsA = Number(a.timestamp) || Infinity;
+        const tsB = Number(b.timestamp) || Infinity;
         return tsA - tsB;
     });
     
