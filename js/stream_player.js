@@ -311,6 +311,7 @@
     const ICON_SVG = {
         pip: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"/><rect width="10" height="7" x="12" y="13" rx="2"/></svg>',
         fs: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></svg>',
+        unfs: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/></svg>',
         ext: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" x2="21" y1="14" y2="3"/></svg>',
         min: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
         exp: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>',
@@ -377,6 +378,9 @@
         clearInlineSlot();
         removeFloatingShell();
         closeDocPipIfOpen();
+        if (document.body && document.body.classList) {
+            document.body.classList.remove('stream-fs-lock');
+        }
         state.activeMatchId = null;
         state.mode = null;
         state.minimized = false;
@@ -507,14 +511,55 @@
         if (btn) btn.innerHTML = state.minimized ? ICON_SVG.exp : ICON_SVG.min;
     };
 
+    function togglePseudoFullscreen(shell) {
+        if (!shell) return;
+        const nextFs = !shell.classList.contains('is-pseudo-fullscreen');
+        shell.classList.toggle('is-pseudo-fullscreen', nextFs);
+        shell.classList.remove('is-compact');
+        state.minimized = false;
+        const floatWrap = shell.closest('.vcv-floating-stream-wrap');
+        if (floatWrap) {
+            floatWrap.classList.toggle('has-pseudo-fs', nextFs);
+        }
+        if (document.body && document.body.classList) {
+            document.body.classList.toggle('stream-fs-lock', nextFs);
+        }
+        const fsBtn = shell.querySelector('button[onclick*="fullscreenStreamPlayer"]');
+        if (fsBtn) fsBtn.innerHTML = nextFs ? ICON_SVG.unfs : ICON_SVG.fs;
+    }
+
     window.fullscreenStreamPlayer = function(mediaBoxId) {
         const stage = document.getElementById(mediaBoxId);
         if (!stage) return;
-        const target = stage.querySelector('video') || stage;
-        const req = target.requestFullscreen || target.webkitRequestFullscreen || target.msRequestFullscreen;
-        if (req) {
-            try { req.call(target); } catch (e) {}
+        const shell = stage.closest('.stream-player-shell');
+        if (shell && shell.classList.contains('is-pseudo-fullscreen')) {
+            togglePseudoFullscreen(shell);
+            return;
         }
+
+        const videoEl = stage.querySelector('video');
+        if (videoEl && typeof videoEl.webkitEnterFullscreen === 'function') {
+            try {
+                videoEl.webkitEnterFullscreen();
+                return;
+            } catch (e) {}
+        }
+
+        const target = videoEl || stage;
+        const fsEnabled = (document.fullscreenEnabled !== false) && (document.webkitFullscreenEnabled !== false);
+        const req = fsEnabled ? (target.requestFullscreen || target.webkitRequestFullscreen || target.msRequestFullscreen) : null;
+        if (req) {
+            try {
+                const res = req.call(target);
+                if (res && typeof res.catch === 'function') {
+                    res.catch(() => togglePseudoFullscreen(shell));
+                }
+                return;
+            } catch (e) {}
+        }
+
+        // Fallback para iPhone / iOS Safari (donde Apple bloquea requestFullscreen en div/iframe)
+        togglePseudoFullscreen(shell);
     };
 
     window.openExternalStreamPopup = function(url) {
