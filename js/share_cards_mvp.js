@@ -176,10 +176,10 @@ async function dibujarTarjetaMvpCanvas(ctx, W, H, uName, nReal, data) {
     const colW = W - 56 - colX; // 484px
     const noStatsCompact = (statsCount === 0);
 
-    // Eyebrow vectorial + título (mantenemos el nombre más abajo y equilibrado según cuántas estadísticas haya)
+    // Eyebrow vectorial + título (mantenemos el nombre en su posición natural sin subirlo arriba aunque haya estadísticas)
     const eyebrowY = noStatsCompact
         ? (isClubCard ? 398 : 374)
-        : (statsCount <= 2 ? (isClubCard ? 356 : 334) : (isClubCard ? 320 : 302));
+        : (statsCount <= 2 ? (isClubCard ? 378 : 356) : (isClubCard ? 364 : 344));
     const eyebrowText = focusVoteMode
         ? 'MI VOTO MVP VALCYL'
         : (isProclaimed
@@ -196,8 +196,8 @@ async function dibujarTarjetaMvpCanvas(ctx, W, H, uName, nReal, data) {
 
     // Nombre hero gigante (APODO)
     const displayApodo = String(primaryInfo ? primaryInfo.apodo : 'JUGADOR').toUpperCase();
-    const apodoY = eyebrowY + (noStatsCompact ? 90 : (statsCount <= 2 ? 86 : 84));
-    const apodoMaxSize = noStatsCompact ? (isClubCard ? 86 : 84) : (statsCount <= 2 ? 82 : 76);
+    const apodoY = eyebrowY + (noStatsCompact ? 90 : 84);
+    const apodoMaxSize = noStatsCompact ? (isClubCard ? 86 : 84) : (statsCount <= 2 ? 82 : 78);
     ctx.save();
     ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
     ctx.shadowBlur = 18;
@@ -672,8 +672,8 @@ async function dibujarTarjetaMvpStoryCanvas(ctx, W, H, data, uName, nReal) {
     // CAPA 3: JUGADOR HEROICO FUERA DE RECUADRO Y EN GRANDE
     const heroBoxTop = 376;
     const heroBoxH = isClubCard
-        ? (statsCount === 0 ? 872 : (statsCount <= 2 ? 854 : 838))
-        : (statsCount === 0 ? 824 : (statsCount <= 2 ? 808 : 794));
+        ? (statsCount === 0 ? 872 : 856)
+        : (statsCount === 0 ? 824 : 810);
     const heroFadeBottom = heroBoxTop + heroBoxH;
 
     const heroGlow = ctx.createRadialGradient(midX, heroBoxTop + heroBoxH * 0.40, 30, midX, heroBoxTop + heroBoxH * 0.44, 460);
@@ -702,8 +702,8 @@ async function dibujarTarjetaMvpStoryCanvas(ctx, W, H, data, uName, nReal) {
 
     // CAPA 4: TIPOGRAFÍA EDITORIAL PROTAGONISTA Y STATS ABIERTAS
     const typoStartY = isClubCard
-        ? (statsCount === 0 ? 1166 : (statsCount <= 2 ? 1154 : 1138))
-        : (statsCount === 0 ? 1120 : (statsCount <= 2 ? 1110 : 1096));
+        ? (statsCount === 0 ? 1166 : 1154)
+        : (statsCount === 0 ? 1120 : 1110);
 
     ctx.font = '900 20px "Space Grotesk", sans-serif';
     const eyebrowLabel = focusVoteMode
