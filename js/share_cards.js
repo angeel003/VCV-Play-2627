@@ -221,7 +221,7 @@ window.cambiarLigaCompartir = function(nuevaLiga) {
     window.dibujarTarjetaCompartir();
 };
 
-const SHARE_ASSET_VER = '20261129_v4';
+const SHARE_ASSET_VER = '20261130_v5';
 let canvasFontsReadyPromise = null;
 
 function waitForCanvasFonts() {
