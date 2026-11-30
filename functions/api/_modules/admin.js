@@ -748,12 +748,14 @@ export async function handleAdmin(action, ctx) {
             "id" INTEGER PRIMARY KEY AUTOINCREMENT,
             "Usuario" TEXT NOT NULL,
             "Correo" TEXT NOT NULL,
+            "Tipo" TEXT NOT NULL DEFAULT 'PASSWORD',
             "Estado" TEXT NOT NULL DEFAULT 'PENDIENTE',
             "Fecha_Solicitud" INTEGER NOT NULL,
             "IP" TEXT,
             "Fecha_Resolucion" INTEGER,
             "Revisado_Por" TEXT
         )`).run();
+        try { await db.prepare('ALTER TABLE "Solicitudes_Reset_Password" ADD COLUMN "Tipo" TEXT NOT NULL DEFAULT \'PASSWORD\'').run(); } catch(_) {}
 
         const clientIp = (context.request.headers.get('cf-connecting-ip') || context.request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
         const nowTs = Date.now();
@@ -797,6 +799,72 @@ export async function handleAdmin(action, ctx) {
         });
     }
 
+    // PUBLIC: SOLICITUD DE RECORDATORIO DE NOMBRE DE USUARIO POR CORREO
+    if (action === 'request_username_recovery') {
+        const { correo_input, honeypot, client_elapsed } = body;
+        if (honeypot && String(honeypot).trim() !== '') {
+            return jsonResponse({ status: 'error', message: 'Solicitud bloqueada por el filtro anti-spam.' }, 400);
+        }
+        if (typeof client_elapsed === 'number' && client_elapsed < 1200) {
+            return jsonResponse({ status: 'error', message: 'Envío demasiado rápido. Por favor, inténtalo de nuevo.' }, 400);
+        }
+
+        const cIn = String(correo_input || '').trim().toLowerCase();
+        if (!cIn || !cIn.includes('@') || !cIn.includes('.')) {
+            return jsonResponse({ status: 'error', message: 'Introduce un correo electrónico válido.' });
+        }
+
+        await db.prepare(`CREATE TABLE IF NOT EXISTS "Solicitudes_Reset_Password" (
+            "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+            "Usuario" TEXT NOT NULL,
+            "Correo" TEXT NOT NULL,
+            "Tipo" TEXT NOT NULL DEFAULT 'PASSWORD',
+            "Estado" TEXT NOT NULL DEFAULT 'PENDIENTE',
+            "Fecha_Solicitud" INTEGER NOT NULL,
+            "IP" TEXT,
+            "Fecha_Resolucion" INTEGER,
+            "Revisado_Por" TEXT
+        )`).run();
+        try { await db.prepare('ALTER TABLE "Solicitudes_Reset_Password" ADD COLUMN "Tipo" TEXT NOT NULL DEFAULT \'PASSWORD\'').run(); } catch(_) {}
+
+        const clientIp = (context.request.headers.get('cf-connecting-ip') || context.request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
+        const nowTs = Date.now();
+        const oneHourAgo = nowTs - (60 * 60 * 1000);
+
+        if (clientIp !== 'unknown') {
+            const ipCount = await db.prepare('SELECT COUNT(*) as c FROM "Solicitudes_Reset_Password" WHERE "IP" = ? AND "Fecha_Solicitud" > ?')
+                .bind(clientIp, oneHourAgo).first().catch(() => null);
+            if (ipCount && ipCount.c >= 3) {
+                return jsonResponse({ status: 'error', message: 'Has realizado demasiadas solicitudes recientemente. Espera un poco antes de volver a intentarlo.' }, 429);
+            }
+        }
+
+        const targetRow = await db.prepare('SELECT "Usuario", "Correo" FROM "Usuarios" WHERE lower("Correo") = lower(?) LIMIT 1')
+            .bind(cIn).first().catch(() => null);
+
+        if (targetRow && targetRow.Usuario && targetRow.Correo) {
+            const existingPending = await db.prepare('SELECT "id" FROM "Solicitudes_Reset_Password" WHERE lower("Usuario") = lower(?) AND COALESCE("Tipo", \'PASSWORD\') = \'USUARIO\' AND "Estado" = \'PENDIENTE\' LIMIT 1')
+                .bind(targetRow.Usuario).first().catch(() => null);
+
+            if (!existingPending) {
+                await db.prepare('INSERT INTO "Solicitudes_Reset_Password" ("Usuario", "Correo", "Tipo", "Estado", "Fecha_Solicitud", "IP") VALUES (?, ?, \'USUARIO\', \'PENDIENTE\', ?, ?)')
+                    .bind(targetRow.Usuario, targetRow.Correo, nowTs, clientIp).run();
+
+                runInBg(context, notifyAdminsPush(db, env, {
+                    title: '👤 Recordatorio de Usuario',
+                    body: `@${targetRow.Usuario} ha pedido recordar su usuario (${targetRow.Correo}). Toca para enviarle el correo.`,
+                    url: '/?admin_tab=usuarios',
+                    action: 'abrirSolicitudesResetAdmin'
+                }));
+            }
+        }
+
+        return jsonResponse({
+            status: 'success',
+            message: 'Si existe una cuenta asociada a ese correo, recibirás un correo con tu nombre de usuario tras la revisión del administrador. (Recuerda que también puedes entrar escribiendo tu correo directamente en lugar del usuario).'
+        });
+    }
+
     // ADMIN: OBTENER SOLICITUDES DE RECUPERACIÓN DE CONTRASEÑA
     if (action === 'get_solicitudes_reset_password') {
         const user = await getAuthUser();
@@ -808,15 +876,17 @@ export async function handleAdmin(action, ctx) {
             "id" INTEGER PRIMARY KEY AUTOINCREMENT,
             "Usuario" TEXT NOT NULL,
             "Correo" TEXT NOT NULL,
+            "Tipo" TEXT NOT NULL DEFAULT 'PASSWORD',
             "Estado" TEXT NOT NULL DEFAULT 'PENDIENTE',
             "Fecha_Solicitud" INTEGER NOT NULL,
             "IP" TEXT,
             "Fecha_Resolucion" INTEGER,
             "Revisado_Por" TEXT
         )`).run();
+        try { await db.prepare('ALTER TABLE "Solicitudes_Reset_Password" ADD COLUMN "Tipo" TEXT NOT NULL DEFAULT \'PASSWORD\'').run(); } catch(_) {}
 
         const { results: solicitudes } = await db.prepare(`
-            SELECT id, Usuario, Correo, Estado, Fecha_Solicitud, IP, Fecha_Resolucion, Revisado_Por
+            SELECT id, Usuario, Correo, COALESCE(Tipo, 'PASSWORD') AS Tipo, Estado, Fecha_Solicitud, IP, Fecha_Resolucion, Revisado_Por
             FROM "Solicitudes_Reset_Password"
             ORDER BY CASE WHEN Estado = 'PENDIENTE' THEN 0 ELSE 1 END, Fecha_Solicitud DESC
             LIMIT 40
@@ -848,6 +918,18 @@ export async function handleAdmin(action, ctx) {
         }
 
         if (resolucion === 'APROBAR') {
+            const tipoSol = String(sol.Tipo || 'PASSWORD').toUpperCase();
+            if (tipoSol === 'USUARIO') {
+                await db.prepare('UPDATE "Solicitudes_Reset_Password" SET "Estado" = \'RESUELTA\', "Fecha_Resolucion" = ?, "Revisado_Por" = ? WHERE id = ?')
+                    .bind(nowTs, usuario, solId).run();
+                return jsonResponse({
+                    status: 'success',
+                    tipo: 'USUARIO',
+                    usuario: sol.Usuario,
+                    correo: sol.Correo,
+                    message: `Recordatorio de usuario @${sol.Usuario} listo para enviar.`
+                });
+            }
             const newPwd = String(body.new_password || '').trim();
             if (!newPwd || newPwd.length < 4) {
                 return jsonResponse({ status: 'error', message: 'La contraseña temporal debe tener al menos 4 caracteres.' });

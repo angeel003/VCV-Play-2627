@@ -148,9 +148,12 @@
           <button id="btnLogin" class="btn-gold-v2" style="margin-top: 14px;">
             <span>Entrar</span>
           </button>
-          <div style="text-align: center; margin-top: 10px;">
-            <button type="button" id="btnOlvidePassword" onclick="window.abrirModalRecuperarPassword()" style="background: transparent; border: none; color: var(--secondary-color); font-size: 0.78rem; font-weight: 700; cursor: pointer; opacity: 0.88; padding: 4px 8px; text-decoration: underline;">
+          <div style="display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px;">
+            <button type="button" id="btnOlvidePassword" onclick="window.abrirModalRecuperarPassword()" style="background: transparent; border: none; color: var(--secondary-color); font-size: 0.78rem; font-weight: 700; cursor: pointer; opacity: 0.88; padding: 4px 6px; text-decoration: underline;">
               🔑 ¿Olvidaste tu contraseña?
+            </button>
+            <button type="button" id="btnOlvideUsuario" onclick="window.abrirModalRecuperarUsuario()" style="background: transparent; border: none; color: var(--text-muted); font-size: 0.78rem; font-weight: 700; cursor: pointer; opacity: 0.9; padding: 4px 6px; text-decoration: underline;">
+              👤 ¿Olvidaste tu usuario?
             </button>
           </div>
         </div>
@@ -439,7 +442,7 @@
           <details id="secAdminResetPassword" class="admin-collapsible" ontoggle="if(this.open && window.cargarSolicitudesResetPasswordAdmin) window.cargarSolicitudesResetPasswordAdmin();" style="background: linear-gradient(to right, rgba(231, 76, 60, 0.14), var(--bg-card)); border: 1.5px solid rgba(231, 76, 60, 0.42); border-radius: 12px; margin-bottom: 10px; overflow: hidden;">
             <summary style="padding: 12px 16px; cursor: pointer; font-size: 0.88rem; font-weight: 800; color: #ff7675; display: flex; justify-content: space-between; align-items: center; user-select: none;">
               <span style="display:flex; align-items:center; gap:6px;">
-                <span>🔑</span> Solicitudes de Recuperación de Contraseña
+                <span>🔑</span> Recuperación de Contraseña / Usuario
               </span>
               <div style="display:flex; align-items:center; gap:8px;">
                 <span id="badgeAdminResetPassword" style="font-size: 0.72rem; background: rgba(255,255,255,0.1); color: var(--text-muted); font-weight: 800; padding: 2px 8px; border-radius: 6px;">0</span>
@@ -2314,6 +2317,39 @@
     </div>
 </div>
 
+<!-- MODAL RECUPERAR NOMBRE DE USUARIO -->
+<div id="modalRecuperarUsuario" onclick="if(event.target === this) window.cerrarModalRecuperarUsuario()" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:10002; align-items:center; justify-content:center; padding:16px; box-sizing:border-box; backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); overscroll-behavior:contain;">
+    <div style="background:var(--bg-card); width:100%; max-width:410px; max-height:92vh; overflow-y:auto; border-radius:18px; padding:22px; box-shadow:0 12px 48px rgba(0,0,0,0.75); position:relative; border:1px solid rgba(212,175,55,0.4); box-sizing:border-box;">
+        <button type="button" onclick="window.cerrarModalRecuperarUsuario()" style="position:absolute; top:12px; right:12px; background:rgba(0,0,0,0.4); border:none; color:var(--text-main); font-size:1.6rem; cursor:pointer; width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; line-height:1; z-index:5;">&times;</button>
+        <h3 style="margin:0 0 6px; font-size:1.15rem; font-weight:800; color:var(--secondary-color); display:flex; align-items:center; gap:8px;">
+            <span>👤</span> Recordar Nombre de Usuario
+        </h3>
+        <p style="margin:0 0 14px; font-size:0.78rem; color:var(--text-muted); line-height:1.45;">
+            Introduce el <b>correo electrónico</b> con el que te registraste y el administrador te lo recordará por correo.<br>
+            <span style="color:var(--secondary-color);">💡 Recuerda que también puedes iniciar sesión escribiendo directamente tu correo electrónico en lugar del usuario.</span>
+        </p>
+
+        <form onsubmit="window.enviarSolicitudRecuperarUsuario(event)" autocomplete="off">
+            <div style="position:absolute; left:-9999px; opacity:0; height:0; overflow:hidden;" aria-hidden="true">
+                <input type="text" id="recuperarUsuarioSecurityCheck" tabindex="-1" autocomplete="off">
+            </div>
+            <div style="margin-bottom:14px;">
+                <label style="display:block; font-size:0.75rem; font-weight:700; color:var(--text-main); margin-bottom:4px;">Correo electrónico registrado *</label>
+                <input type="email" id="recuperarUsuarioCorreo" required placeholder="tu@correo.com" style="width:100%; padding:10px 12px; border-radius:10px; background:var(--bg-input); border:1px solid var(--border-color); color:var(--text-main); font-size:0.88rem; box-sizing:border-box;">
+            </div>
+
+            <div id="recuperarUsuarioMensaje" style="display:none; padding:10px 12px; border-radius:8px; font-size:0.78rem; margin-bottom:12px; font-weight:700; line-height:1.4;"></div>
+
+            <button type="submit" id="btnEnviarRecuperacionUsuario" class="btn-gold-v2" style="width:100%; padding:12px; font-weight:800; font-size:0.9rem; border-radius:10px; cursor:pointer;">
+                📩 Solicitar recordatorio de usuario
+            </button>
+            <button type="button" onclick="window.cerrarModalRecuperarUsuario()" style="width:100%; margin-top:8px; padding:9px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.15); color:var(--text-muted); font-size:0.8rem; border-radius:8px; cursor:pointer; font-weight:700;">
+                Cancelar
+            </button>
+        </form>
+    </div>
+</div>
+
 <!-- MODAL COMPARTIR TARJETA CANVAS -->
 <div id="shareCardModal" onclick="if(event.target === this) closeShareCardModal()" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:10001; align-items:center; justify-content:center; padding:16px; box-sizing:border-box; backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);">
     <div style="background:var(--bg-card); width:100%; max-width:420px; max-height:92vh; overflow-y:auto; border-radius:18px; padding:20px; box-shadow:0 12px 48px rgba(0,0,0,0.7); position:relative; border:1px solid var(--border-color); text-align:center; box-sizing:border-box;">
@@ -2385,7 +2421,7 @@
 <!-- Modulos JavaScript cargados en orden de dependencia (cache-busted y diferidos para acelerar carga) -->
 <script defer src="js/config.js?v=20261130_v7"></script>
 <script defer src="js/admin.js?v=20261130_v5"></script>
-<script defer src="js/admin_users.js?v=20261130_v4"></script>
+<script defer src="js/admin_users.js?v=20261130_v5"></script>
 <script defer src="js/admin_federaciones.js?v=20261130_v4"></script>
 <script defer src="js/stream_player.js?v=20261130_v11"></script>
 <script defer src="js/cartelera.js?v=20261129_v10"></script>
@@ -2397,7 +2433,7 @@
 <script defer src="js/share_cards_mvp.js?v=20261130_v5"></script>
 <script defer src="js/share_cards_match.js?v=20261129_v4"></script>
 <script defer src="js/ui_gestures.js?v=20261110_v13"></script>
-<script defer src="js/auth.js?v=20261130_v8"></script>
+<script defer src="js/auth.js?v=20261130_v9"></script>
 <script defer src="js/push_notifications.js?v=20261129_v15"></script>
 
 

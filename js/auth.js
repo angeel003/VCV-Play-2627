@@ -1908,6 +1908,81 @@ window.enviarSolicitudRecuperarPassword = async function(e) {
 };
 
 // -------------------------------------------------------------
+// 👤 MODAL Y SOLICITUD DE RECORDATORIO DE NOMBRE DE USUARIO
+// -------------------------------------------------------------
+window.abrirModalRecuperarUsuario = function() {
+    const modal = document.getElementById('modalRecuperarUsuario');
+    if (!modal) return;
+    window._recuperarUsuarioOpenedAt = Date.now();
+    const c = document.getElementById('recuperarUsuarioCorreo');
+    const hp = document.getElementById('recuperarUsuarioSecurityCheck');
+    const msg = document.getElementById('recuperarUsuarioMensaje');
+    const btn = document.getElementById('btnEnviarRecuperacionUsuario');
+    if (c) {
+        const curLogin = (document.getElementById('loginUsuario')?.value || '').trim();
+        c.value = (curLogin && curLogin.includes('@')) ? curLogin : '';
+    }
+    if (hp) hp.value = '';
+    if (msg) { msg.style.display = 'none'; msg.innerHTML = ''; }
+    if (btn) { btn.disabled = false; btn.innerHTML = '📩 Solicitar recordatorio de usuario'; }
+    modal.style.display = 'flex';
+};
+
+window.cerrarModalRecuperarUsuario = function() {
+    const modal = document.getElementById('modalRecuperarUsuario');
+    if (modal) modal.style.display = 'none';
+};
+
+window.enviarSolicitudRecuperarUsuario = async function(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const c = (document.getElementById('recuperarUsuarioCorreo')?.value || '').trim().toLowerCase();
+    const hp = (document.getElementById('recuperarUsuarioSecurityCheck')?.value || '').trim();
+    const msg = document.getElementById('recuperarUsuarioMensaje');
+    const btn = document.getElementById('btnEnviarRecuperacionUsuario');
+
+    const showMsg = (txt, isOk) => {
+        if (!msg) return;
+        msg.style.display = 'block';
+        msg.style.background = isOk ? 'rgba(46, 204, 113, 0.15)' : 'rgba(231, 76, 60, 0.15)';
+        msg.style.border = isOk ? '1px solid #2ecc71' : '1px solid #e74c3c';
+        msg.style.color = isOk ? '#2ecc71' : '#ff6b81';
+        msg.innerHTML = `${isOk ? '✅' : '⚠️'} ${txt}`;
+    };
+
+    if (!c || !c.includes('@') || !c.includes('.')) {
+        showMsg('Introduce un correo electrónico válido.', false);
+        return;
+    }
+
+    if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Enviando solicitud...'; }
+    if (msg) msg.style.display = 'none';
+
+    try {
+        const res = await fetchSeguro(scriptURL, {
+            method: 'POST',
+            body: JSON.stringify({
+                action: 'request_username_recovery',
+                correo_input: c,
+                honeypot: hp,
+                client_elapsed: Date.now() - (window._recuperarUsuarioOpenedAt || 0)
+            }),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+        });
+        const data = await res.json();
+        if (data && data.status === 'success') {
+            showMsg(data.message || 'Solicitud enviada.', true);
+            if (btn) btn.innerHTML = '✅ Solicitud enviada';
+        } else {
+            showMsg((data && data.message) || 'No se pudo procesar la solicitud.', false);
+            if (btn) { btn.disabled = false; btn.innerHTML = '📩 Solicitar recordatorio de usuario'; }
+        }
+    } catch (_) {
+        showMsg('Error de conexión con el servidor. Inténtalo de nuevo.', false);
+        if (btn) { btn.disabled = false; btn.innerHTML = '📩 Solicitar recordatorio de usuario'; }
+    }
+};
+
+// -------------------------------------------------------------
 // MODAL DE AVISO DE MODERACIÓN / CAMBIO DE NOMBRE POR ADMIN
 // -------------------------------------------------------------
 window.mostrarAvisoModeracion = function(msg, user) {

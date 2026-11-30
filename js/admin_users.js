@@ -1490,22 +1490,29 @@ window.cargarSolicitudesResetPasswordAdmin = async function(silent = false) {
         box.innerHTML = solicitudes.map(s => {
             const fecha = s.Fecha_Solicitud ? new Date(s.Fecha_Solicitud).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
             const isPend = s.Estado === 'PENDIENTE';
+            const tipo = String(s.Tipo || 'PASSWORD').toUpperCase();
+            const isUserRec = tipo === 'USUARIO';
             const tempSuggest = 'VCV' + String(Math.floor(1000 + Math.random() * 9000));
             return `
-            <div id="resetSolCard_${s.id}" style="background:var(--bg-general); border:1px solid ${isPend ? 'rgba(231,76,60,0.45)' : 'var(--border-color)'}; border-radius:10px; padding:12px;">
+            <div id="resetSolCard_${s.id}" style="background:var(--bg-general); border:1px solid ${isPend ? (isUserRec ? 'rgba(52,152,219,0.5)' : 'rgba(231,76,60,0.45)') : 'var(--border-color)'}; border-radius:10px; padding:12px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
                     <div>
+                        <span style="font-size:0.65rem; font-weight:800; padding:2px 6px; border-radius:4px; margin-right:6px; background:${isUserRec ? 'rgba(52,152,219,0.2)' : 'rgba(231,76,60,0.2)'}; color:${isUserRec ? '#5dade2' : '#ff7675'};">${isUserRec ? '👤 USUARIO' : '🔑 CONTRASEÑA'}</span>
                         <b style="color:var(--secondary-color); font-size:0.88rem;">@${esc(s.Usuario)}</b>
                         <span style="font-size:0.75rem; color:var(--text-muted); margin-left:6px;">${esc(s.Correo)}</span>
                     </div>
                     <span style="font-size:0.68rem; font-weight:800; padding:2px 8px; border-radius:99px; background:${isPend ? 'rgba(231,76,60,0.18)' : 'rgba(46,204,113,0.15)'}; color:${isPend ? '#ff7675' : '#2ecc71'};">${esc(s.Estado)} · ${fecha}</span>
                 </div>
-                ${isPend ? `
+                ${isPend ? (isUserRec ? `
+                <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+                    <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'APROBAR', 'USUARIO')" style="flex:1; padding:7px 11px; border-radius:6px; border:none; background:#3498db; color:#fff; font-weight:800; font-size:0.76rem; cursor:pointer;">✉️ Enviar usuario por correo</button>
+                    <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'DESCARTAR', 'USUARIO')" style="padding:7px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:transparent; color:var(--text-muted); font-weight:700; font-size:0.75rem; cursor:pointer;">🗑️ Descartar</button>
+                </div>` : `
                 <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px;">
                     <input type="text" id="resetTmpPwd_${s.id}" value="${tempSuggest}" placeholder="Clave temporal" style="flex:1; min-width:120px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-color); background:var(--bg-input); color:var(--text-main); font-size:0.8rem; font-weight:700;">
-                    <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'APROBAR')" style="padding:6px 11px; border-radius:6px; border:none; background:#2ecc71; color:#000; font-weight:800; font-size:0.75rem; cursor:pointer;">🔑 Asignar clave</button>
-                    <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'DESCARTAR')" style="padding:6px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:transparent; color:var(--text-muted); font-weight:700; font-size:0.75rem; cursor:pointer;">🗑️ Descartar</button>
-                </div>` : `
+                    <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'APROBAR', 'PASSWORD')" style="padding:6px 11px; border-radius:6px; border:none; background:#2ecc71; color:#000; font-weight:800; font-size:0.75rem; cursor:pointer;">🔑 Asignar clave</button>
+                    <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'DESCARTAR', 'PASSWORD')" style="padding:6px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:transparent; color:var(--text-muted); font-weight:700; font-size:0.75rem; cursor:pointer;">🗑️ Descartar</button>
+                </div>`) : `
                 <div style="font-size:0.72rem; color:var(--text-muted);">Revisado por: ${esc(s.Revisado_Por || 'Admin')}</div>`}
             </div>`;
         }).join('');
@@ -1516,14 +1523,15 @@ window.cargarSolicitudesResetPasswordAdmin = async function(silent = false) {
     }
 };
 
-window.resolverSolicitudResetPassword = async function(id, resolucion) {
+window.resolverSolicitudResetPassword = async function(id, resolucion, tipo = 'PASSWORD') {
+    const isUserRec = String(tipo).toUpperCase() === 'USUARIO';
     const pwdInput = document.getElementById(`resetTmpPwd_${id}`);
     const newPwd = pwdInput ? pwdInput.value.trim() : '';
-    if (resolucion === 'APROBAR' && (!newPwd || newPwd.length < 4)) {
+    if (!isUserRec && resolucion === 'APROBAR' && (!newPwd || newPwd.length < 4)) {
         alert('La contraseña temporal debe tener al menos 4 caracteres.');
         return;
     }
-    if (resolucion === 'DESCARTAR' && !confirm('¿Descartar esta solicitud de recuperación?')) return;
+    if (resolucion === 'DESCARTAR' && !confirm('¿Descartar esta solicitud?')) return;
 
     try {
         const res = await fetchSeguro(scriptURL, {
@@ -1541,15 +1549,25 @@ window.resolverSolicitudResetPassword = async function(id, resolucion) {
         const data = await res.json();
         if (data && data.status === 'success') {
             if (resolucion === 'APROBAR') {
-                const bodyMail = `Hola @${data.usuario},\n\nHemos revisado tu solicitud de recuperación de contraseña en VCV Play.\nTu nueva contraseña temporal es: ${data.new_password}\n\nPuedes iniciar sesión con tu correo (${data.correo}) o con tu usuario (${data.usuario}) y esta contraseña.`;
-                const mailtoUrl = `mailto:${encodeURIComponent(data.correo)}?subject=${encodeURIComponent('VCV Play - Contraseña temporal')}&body=${encodeURIComponent(bodyMail)}`;
+                const isUserResp = String(data.tipo || tipo).toUpperCase() === 'USUARIO';
+                const bodyMail = isUserResp
+                    ? `Hola,\n\nTu nombre de usuario en VCV Play es: ${data.usuario}\n\nRecuerda que puedes iniciar sesión con tu usuario (${data.usuario}) o con tu correo (${data.correo}) y tu contraseña.`
+                    : `Hola @${data.usuario},\n\nHemos revisado tu solicitud de recuperación de contraseña en VCV Play.\nTu nueva contraseña temporal es: ${data.new_password}\n\nPuedes iniciar sesión con tu correo (${data.correo}) o con tu usuario (${data.usuario}) y esta contraseña.`;
+                const subjectMail = isUserResp ? 'VCV Play - Recordatorio de usuario' : 'VCV Play - Contraseña temporal';
+                const mailtoUrl = `mailto:${encodeURIComponent(data.correo)}?subject=${encodeURIComponent(subjectMail)}&body=${encodeURIComponent(bodyMail)}`;
                 try { await navigator.clipboard.writeText(bodyMail); } catch (_) {}
                 const card = document.getElementById(`resetSolCard_${id}`);
                 if (card) {
-                    card.innerHTML = `
+                    card.innerHTML = isUserResp ? `
+                    <div style="color:#5dade2; font-weight:800; font-size:0.82rem; margin-bottom:6px;">✅ Recordatorio listo para @${data.usuario}</div>
+                    <div style="font-size:0.74rem; color:var(--text-muted); margin-bottom:8px;">Texto copiado al portapapeles. Destinatario: <b>${data.correo}</b></div>
+                    <a href="${mailtoUrl}" style="display:inline-block; padding:6px 12px; border-radius:6px; background:#3498db; color:#fff; font-weight:800; font-size:0.75rem; text-decoration:none;">✉️ Abrir correo para enviar</a>` : `
                     <div style="color:#2ecc71; font-weight:800; font-size:0.82rem; margin-bottom:6px;">✅ Clave temporal asignada a @${data.usuario}: <code>${data.new_password}</code></div>
                     <div style="font-size:0.74rem; color:var(--text-muted); margin-bottom:8px;">Texto copiado al portapapeles. Envíalo únicamente a su correo registrado: <b>${data.correo}</b></div>
                     <a href="${mailtoUrl}" style="display:inline-block; padding:6px 12px; border-radius:6px; background:var(--secondary-color); color:#000; font-weight:800; font-size:0.75rem; text-decoration:none;">✉️ Abrir correo para enviar</a>`;
+                }
+                if (isUserResp) {
+                    try { window.location.href = mailtoUrl; } catch (_) {}
                 }
                 if (typeof window.cargarSolicitudesResetPasswordAdmin === 'function') {
                     window.cargarSolicitudesResetPasswordAdmin(true);
