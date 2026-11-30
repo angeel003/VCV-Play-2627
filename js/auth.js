@@ -1237,6 +1237,9 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
                         if (isAdmin && typeof window.cargarSolicitudesRegistroAdmin === 'function') {
                             window.cargarSolicitudesRegistroAdmin(true);
                         }
+                        if (isAdmin && typeof window.cargarSolicitudesResetPasswordAdmin === 'function') {
+                            window.cargarSolicitudesResetPasswordAdmin(true);
+                        }
                     }
                     if (typeof window.renderLucideIcons === 'function') {
                         window.renderLucideIcons('enlacesRfevbSection');
@@ -1819,6 +1822,88 @@ window.enviarSolicitudRegistro = async function(e) {
             btn.disabled = false;
             btn.innerHTML = '<span>🚀</span> <span>Crear Cuenta</span>';
         }
+    }
+};
+
+// -------------------------------------------------------------
+// 🔑 MODAL Y SOLICITUD DE RECUPERACIÓN DE CONTRASEÑA
+// -------------------------------------------------------------
+window.abrirModalRecuperarPassword = function() {
+    const modal = document.getElementById('modalRecuperarPassword');
+    if (!modal) return;
+    window._recuperarModalOpenedAt = Date.now();
+    const u = document.getElementById('recuperarUsuario');
+    const c = document.getElementById('recuperarCorreo');
+    const hp = document.getElementById('recuperarSecurityCheck');
+    const msg = document.getElementById('recuperarMensaje');
+    const btn = document.getElementById('btnEnviarRecuperacion');
+    if (u) {
+        const curLogin = (document.getElementById('loginUsuario')?.value || '').trim();
+        u.value = (curLogin && !curLogin.includes('@')) ? curLogin : '';
+    }
+    if (c) {
+        const curLogin = (document.getElementById('loginUsuario')?.value || '').trim();
+        c.value = (curLogin && curLogin.includes('@')) ? curLogin : '';
+    }
+    if (hp) hp.value = '';
+    if (msg) { msg.style.display = 'none'; msg.innerHTML = ''; }
+    if (btn) { btn.disabled = false; btn.innerHTML = '📩 Solicitar contraseña temporal'; }
+    modal.style.display = 'flex';
+};
+
+window.cerrarModalRecuperarPassword = function() {
+    const modal = document.getElementById('modalRecuperarPassword');
+    if (modal) modal.style.display = 'none';
+};
+
+window.enviarSolicitudRecuperarPassword = async function(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const u = (document.getElementById('recuperarUsuario')?.value || '').trim();
+    const c = (document.getElementById('recuperarCorreo')?.value || '').trim().toLowerCase();
+    const hp = (document.getElementById('recuperarSecurityCheck')?.value || '').trim();
+    const msg = document.getElementById('recuperarMensaje');
+    const btn = document.getElementById('btnEnviarRecuperacion');
+
+    const showMsg = (txt, isOk) => {
+        if (!msg) return;
+        msg.style.display = 'block';
+        msg.style.background = isOk ? 'rgba(46, 204, 113, 0.15)' : 'rgba(231, 76, 60, 0.15)';
+        msg.style.border = isOk ? '1px solid #2ecc71' : '1px solid #e74c3c';
+        msg.style.color = isOk ? '#2ecc71' : '#ff6b81';
+        msg.innerHTML = `${isOk ? '✅' : '⚠️'} ${txt}`;
+    };
+
+    if (u.length < 2 || !c || !c.includes('@') || !c.includes('.')) {
+        showMsg('Introduce tu nombre de usuario y tu correo electrónico registrado.', false);
+        return;
+    }
+
+    if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Enviando solicitud...'; }
+    if (msg) msg.style.display = 'none';
+
+    try {
+        const res = await fetchSeguro(scriptURL, {
+            method: 'POST',
+            body: JSON.stringify({
+                action: 'request_password_reset',
+                usuario_input: u,
+                correo_input: c,
+                honeypot: hp,
+                client_elapsed: Date.now() - (window._recuperarModalOpenedAt || 0)
+            }),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+        });
+        const data = await res.json();
+        if (data && data.status === 'success') {
+            showMsg(data.message || 'Solicitud enviada. Recibirás un correo con tu contraseña temporal tras la revisión del administrador.', true);
+            if (btn) btn.innerHTML = '✅ Solicitud enviada';
+        } else {
+            showMsg((data && data.message) || 'No se pudo procesar la solicitud.', false);
+            if (btn) { btn.disabled = false; btn.innerHTML = '📩 Solicitar contraseña temporal'; }
+        }
+    } catch (_) {
+        showMsg('Error de conexión con el servidor. Inténtalo de nuevo.', false);
+        if (btn) { btn.disabled = false; btn.innerHTML = '📩 Solicitar contraseña temporal'; }
     }
 };
 

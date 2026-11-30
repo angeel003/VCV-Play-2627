@@ -1448,3 +1448,121 @@ window.adminEliminarUsuarioDefinitivo = async function() {
     }
 };
 
+// ------------------------------------------------------------------
+// 🔑 GESTIÓN DE SOLICITUDES DE RECUPERACIÓN DE CONTRASEÑA (ADMIN)
+// ------------------------------------------------------------------
+window.cargarSolicitudesResetPasswordAdmin = async function(silent = false) {
+    const box = document.getElementById('adminResetPasswordBox');
+    const badge = document.getElementById('badgeAdminResetPassword');
+    if (!box && !silent) return;
+    if (!silent && box) {
+        box.innerHTML = '<div style="text-align:center; color:var(--text-muted); padding:14px;">⏳ Cargando solicitudes...</div>';
+    }
+    try {
+        const res = await fetchSeguro(scriptURL, {
+            method: 'POST',
+            body: JSON.stringify({
+                action: 'get_solicitudes_reset_password',
+                usuario: currentUser,
+                password: currentPassword
+            }),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+        });
+        const data = await res.json();
+        if (!data || data.status !== 'success') return;
+
+        const solicitudes = data.solicitudes || [];
+        const pendientes = data.pendientes !== undefined ? data.pendientes : solicitudes.filter(s => s.Estado === 'PENDIENTE').length;
+
+        if (badge) {
+            badge.innerText = pendientes;
+            badge.style.background = pendientes > 0 ? '#e74c3c' : 'rgba(255,255,255,0.1)';
+            badge.style.color = pendientes > 0 ? '#fff' : 'var(--text-muted)';
+        }
+        if (silent || !box) return;
+
+        if (solicitudes.length === 0) {
+            box.innerHTML = '<div style="text-align:center; color:var(--text-muted); padding:14px;">No hay solicitudes de recuperación de contraseña.</div>';
+            return;
+        }
+
+        const esc = (s) => String(s || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+        box.innerHTML = solicitudes.map(s => {
+            const fecha = s.Fecha_Solicitud ? new Date(s.Fecha_Solicitud).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+            const isPend = s.Estado === 'PENDIENTE';
+            const tempSuggest = 'VCV' + String(Math.floor(1000 + Math.random() * 9000));
+            return `
+            <div id="resetSolCard_${s.id}" style="background:var(--bg-general); border:1px solid ${isPend ? 'rgba(231,76,60,0.45)' : 'var(--border-color)'}; border-radius:10px; padding:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+                    <div>
+                        <b style="color:var(--secondary-color); font-size:0.88rem;">@${esc(s.Usuario)}</b>
+                        <span style="font-size:0.75rem; color:var(--text-muted); margin-left:6px;">${esc(s.Correo)}</span>
+                    </div>
+                    <span style="font-size:0.68rem; font-weight:800; padding:2px 8px; border-radius:99px; background:${isPend ? 'rgba(231,76,60,0.18)' : 'rgba(46,204,113,0.15)'}; color:${isPend ? '#ff7675' : '#2ecc71'};">${esc(s.Estado)} · ${fecha}</span>
+                </div>
+                ${isPend ? `
+                <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+                    <input type="text" id="resetTmpPwd_${s.id}" value="${tempSuggest}" placeholder="Clave temporal" style="flex:1; min-width:120px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-color); background:var(--bg-input); color:var(--text-main); font-size:0.8rem; font-weight:700;">
+                    <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'APROBAR')" style="padding:6px 11px; border-radius:6px; border:none; background:#2ecc71; color:#000; font-weight:800; font-size:0.75rem; cursor:pointer;">🔑 Asignar clave</button>
+                    <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'DESCARTAR')" style="padding:6px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:transparent; color:var(--text-muted); font-weight:700; font-size:0.75rem; cursor:pointer;">🗑️ Descartar</button>
+                </div>` : `
+                <div style="font-size:0.72rem; color:var(--text-muted);">Revisado por: ${esc(s.Revisado_Por || 'Admin')}</div>`}
+            </div>`;
+        }).join('');
+    } catch (_) {
+        if (!silent && box) {
+            box.innerHTML = '<div style="text-align:center; color:#ff6b81; padding:12px;">Error al cargar solicitudes.</div>';
+        }
+    }
+};
+
+window.resolverSolicitudResetPassword = async function(id, resolucion) {
+    const pwdInput = document.getElementById(`resetTmpPwd_${id}`);
+    const newPwd = pwdInput ? pwdInput.value.trim() : '';
+    if (resolucion === 'APROBAR' && (!newPwd || newPwd.length < 4)) {
+        alert('La contraseña temporal debe tener al menos 4 caracteres.');
+        return;
+    }
+    if (resolucion === 'DESCARTAR' && !confirm('¿Descartar esta solicitud de recuperación?')) return;
+
+    try {
+        const res = await fetchSeguro(scriptURL, {
+            method: 'POST',
+            body: JSON.stringify({
+                action: 'resolve_solicitud_reset_password',
+                usuario: currentUser,
+                password: currentPassword,
+                id,
+                resolucion,
+                new_password: newPwd
+            }),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+        });
+        const data = await res.json();
+        if (data && data.status === 'success') {
+            if (resolucion === 'APROBAR') {
+                const bodyMail = `Hola @${data.usuario},\n\nHemos revisado tu solicitud de recuperación de contraseña en VCV Play.\nTu nueva contraseña temporal es: ${data.new_password}\n\nPuedes iniciar sesión con tu correo (${data.correo}) o con tu usuario (${data.usuario}) y esta contraseña.`;
+                const mailtoUrl = `mailto:${encodeURIComponent(data.correo)}?subject=${encodeURIComponent('VCV Play - Contraseña temporal')}&body=${encodeURIComponent(bodyMail)}`;
+                try { await navigator.clipboard.writeText(bodyMail); } catch (_) {}
+                const card = document.getElementById(`resetSolCard_${id}`);
+                if (card) {
+                    card.innerHTML = `
+                    <div style="color:#2ecc71; font-weight:800; font-size:0.82rem; margin-bottom:6px;">✅ Clave temporal asignada a @${data.usuario}: <code>${data.new_password}</code></div>
+                    <div style="font-size:0.74rem; color:var(--text-muted); margin-bottom:8px;">Texto copiado al portapapeles. Envíalo únicamente a su correo registrado: <b>${data.correo}</b></div>
+                    <a href="${mailtoUrl}" style="display:inline-block; padding:6px 12px; border-radius:6px; background:var(--secondary-color); color:#000; font-weight:800; font-size:0.75rem; text-decoration:none;">✉️ Abrir correo para enviar</a>`;
+                }
+                if (typeof window.cargarSolicitudesResetPasswordAdmin === 'function') {
+                    window.cargarSolicitudesResetPasswordAdmin(true);
+                }
+            } else {
+                if (typeof mostrarToast === 'function') mostrarToast(data.message || 'Solicitud descartada');
+                window.cargarSolicitudesResetPasswordAdmin();
+            }
+        } else {
+            alert((data && data.message) || 'Error al resolver solicitud.');
+        }
+    } catch (_) {
+        alert('Error de conexión.');
+    }
+};
+

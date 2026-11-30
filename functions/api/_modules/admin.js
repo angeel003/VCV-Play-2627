@@ -728,6 +728,147 @@ export async function handleAdmin(action, ctx) {
         return jsonResponse({ status: 'success', ligas });
     }
 
+    // PUBLIC: SOLICITUD DE RECUPERACIÓN DE CONTRASEÑA (CON DOBLE VERIFICACIÓN USUARIO + CORREO)
+    if (action === 'request_password_reset') {
+        const { usuario_input, correo_input, honeypot, client_elapsed } = body;
+        if (honeypot && String(honeypot).trim() !== '') {
+            return jsonResponse({ status: 'error', message: 'Solicitud bloqueada por el filtro anti-spam.' }, 400);
+        }
+        if (typeof client_elapsed === 'number' && client_elapsed < 1200) {
+            return jsonResponse({ status: 'error', message: 'Envío demasiado rápido. Por favor, inténtalo de nuevo.' }, 400);
+        }
+
+        const uIn = String(usuario_input || '').trim();
+        const cIn = String(correo_input || '').trim().toLowerCase();
+        if (uIn.length < 2 || !cIn || !cIn.includes('@') || !cIn.includes('.')) {
+            return jsonResponse({ status: 'error', message: 'Introduce tu nombre de usuario y tu correo electrónico válido.' });
+        }
+
+        await db.prepare(`CREATE TABLE IF NOT EXISTS "Solicitudes_Reset_Password" (
+            "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+            "Usuario" TEXT NOT NULL,
+            "Correo" TEXT NOT NULL,
+            "Estado" TEXT NOT NULL DEFAULT 'PENDIENTE',
+            "Fecha_Solicitud" INTEGER NOT NULL,
+            "IP" TEXT,
+            "Fecha_Resolucion" INTEGER,
+            "Revisado_Por" TEXT
+        )`).run();
+
+        const clientIp = (context.request.headers.get('cf-connecting-ip') || context.request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
+        const nowTs = Date.now();
+        const oneHourAgo = nowTs - (60 * 60 * 1000);
+
+        // Rate limit por IP: máximo 3 solicitudes de recuperación por hora
+        if (clientIp !== 'unknown') {
+            const ipCount = await db.prepare('SELECT COUNT(*) as c FROM "Solicitudes_Reset_Password" WHERE "IP" = ? AND "Fecha_Solicitud" > ?')
+                .bind(clientIp, oneHourAgo).first().catch(() => null);
+            if (ipCount && ipCount.c >= 3) {
+                return jsonResponse({ status: 'error', message: 'Has realizado demasiadas solicitudes recientemente. Espera un poco antes de volver a intentarlo.' }, 429);
+            }
+        }
+
+        // Doble verificación: Usuario Y Correo deben coincidir exactamente con la cuenta real (evita boicot solo sabiendo el @usuario)
+        const targetRow = await db.prepare('SELECT "Usuario", "Correo", "Nombre Real" AS nombre_real FROM "Usuarios" WHERE lower("Usuario") = lower(?) AND lower("Correo") = lower(?) LIMIT 1')
+            .bind(uIn, cIn).first().catch(() => null);
+
+        if (targetRow && targetRow.Usuario && targetRow.Correo) {
+            // Evitar duplicados si ya hay una solicitud PENDIENTE reciente para ese usuario
+            const existingPending = await db.prepare('SELECT "id" FROM "Solicitudes_Reset_Password" WHERE lower("Usuario") = lower(?) AND "Estado" = \'PENDIENTE\' LIMIT 1')
+                .bind(targetRow.Usuario).first().catch(() => null);
+
+            if (!existingPending) {
+                await db.prepare('INSERT INTO "Solicitudes_Reset_Password" ("Usuario", "Correo", "Estado", "Fecha_Solicitud", "IP") VALUES (?, ?, \'PENDIENTE\', ?, ?)')
+                    .bind(targetRow.Usuario, targetRow.Correo, nowTs, clientIp).run();
+
+                runInBg(context, notifyAdminsPush(db, env, {
+                    title: '🔑 Solicitud de Contraseña',
+                    body: `@${targetRow.Usuario} ha pedido una contraseña temporal. Toca para revisar y asignársela.`,
+                    url: '/?admin_tab=usuarios',
+                    action: 'abrirSolicitudesResetAdmin'
+                }));
+            }
+        }
+
+        // Respuesta neutra para no revelar si un usuario/correo existe o no
+        return jsonResponse({
+            status: 'success',
+            message: 'Si los datos coinciden con una cuenta registrada, tu solicitud ha sido enviada. Recibirás un correo electrónico con tu contraseña temporal tras la revisión del administrador.'
+        });
+    }
+
+    // ADMIN: OBTENER SOLICITUDES DE RECUPERACIÓN DE CONTRASEÑA
+    if (action === 'get_solicitudes_reset_password') {
+        const user = await getAuthUser();
+        if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
+        const adminCheck = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE "Usuario" = ?').bind(usuario).first();
+        if (!adminCheck || adminCheck["Admin Web"] !== "X") return jsonResponse({ status: 'error', message: 'No tienes permisos de administrador.' }, 403);
+
+        await db.prepare(`CREATE TABLE IF NOT EXISTS "Solicitudes_Reset_Password" (
+            "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+            "Usuario" TEXT NOT NULL,
+            "Correo" TEXT NOT NULL,
+            "Estado" TEXT NOT NULL DEFAULT 'PENDIENTE',
+            "Fecha_Solicitud" INTEGER NOT NULL,
+            "IP" TEXT,
+            "Fecha_Resolucion" INTEGER,
+            "Revisado_Por" TEXT
+        )`).run();
+
+        const { results: solicitudes } = await db.prepare(`
+            SELECT id, Usuario, Correo, Estado, Fecha_Solicitud, IP, Fecha_Resolucion, Revisado_Por
+            FROM "Solicitudes_Reset_Password"
+            ORDER BY CASE WHEN Estado = 'PENDIENTE' THEN 0 ELSE 1 END, Fecha_Solicitud DESC
+            LIMIT 40
+        `).all();
+        const pendientes = (solicitudes || []).filter(s => s.Estado === 'PENDIENTE').length;
+
+        return jsonResponse({ status: 'success', solicitudes: solicitudes || [], pendientes });
+    }
+
+    // ADMIN: RESOLVER SOLICITUD DE RECUPERACIÓN DE CONTRASEÑA
+    if (action === 'resolve_solicitud_reset_password') {
+        const user = await getAuthUser();
+        if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
+        const adminCheck = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE "Usuario" = ?').bind(usuario).first();
+        if (!adminCheck || adminCheck["Admin Web"] !== "X") return jsonResponse({ status: 'error', message: 'No tienes permisos de administrador.' }, 403);
+
+        const solId = parseInt(body.id, 10);
+        const resolucion = String(body.resolucion || '').toUpperCase();
+        if (isNaN(solId)) return jsonResponse({ status: 'error', message: 'ID de solicitud inválido.' });
+
+        const sol = await db.prepare('SELECT * FROM "Solicitudes_Reset_Password" WHERE id = ?').bind(solId).first();
+        if (!sol) return jsonResponse({ status: 'error', message: 'Solicitud no encontrada.' });
+
+        const nowTs = Date.now();
+        if (resolucion === 'DESCARTAR') {
+            await db.prepare('UPDATE "Solicitudes_Reset_Password" SET "Estado" = \'DESCARTADA\', "Fecha_Resolucion" = ?, "Revisado_Por" = ? WHERE id = ?')
+                .bind(nowTs, usuario, solId).run();
+            return jsonResponse({ status: 'success', message: `Solicitud de @${sol.Usuario} descartada.` });
+        }
+
+        if (resolucion === 'APROBAR') {
+            const newPwd = String(body.new_password || '').trim();
+            if (!newPwd || newPwd.length < 4) {
+                return jsonResponse({ status: 'error', message: 'La contraseña temporal debe tener al menos 4 caracteres.' });
+            }
+            const hashedNew = await hashPassword(newPwd);
+            await flushBatch(db, [
+                db.prepare('UPDATE "Usuarios" SET "Password" = ? WHERE lower("Usuario") = lower(?)').bind(hashedNew, sol.Usuario),
+                db.prepare('UPDATE "Solicitudes_Reset_Password" SET "Estado" = \'RESUELTA\', "Fecha_Resolucion" = ?, "Revisado_Por" = ? WHERE id = ?').bind(nowTs, usuario, solId)
+            ]);
+            return jsonResponse({
+                status: 'success',
+                usuario: sol.Usuario,
+                correo: sol.Correo,
+                new_password: newPwd,
+                message: `Contraseña temporal asignada a @${sol.Usuario}.`
+            });
+        }
+
+        return jsonResponse({ status: 'error', message: 'Resolución no válida.' });
+    }
+
     // ADMIN: OBTENER SOLICITUDES DE REGISTRO
     if (action === 'get_solicitudes_registro') {
         await ensureSolicitudesRegistroSchema(db);
