@@ -266,7 +266,7 @@ window.renderAdminPlantillaMvp = function() {
         return;
     }
     let h = '';
-    plantilla.forEach((j) => {
+    plantilla.forEach((j, idx) => {
         let dorVal = j.dorsal || '';
         let nomVal = j.nombre || '';
         let uVal = j.usuario || '';
@@ -290,9 +290,111 @@ window.renderAdminPlantillaMvp = function() {
                     </div>
                 </div>
             </div>
+            <button type="button" onclick="window.abrirEditorJugadorPlantilla(${idx})" style="flex-shrink:0; background:rgba(212,175,55,0.14); color:var(--secondary-color); border:1px solid rgba(212,175,55,0.4); border-radius:6px; padding:5px 9px; font-size:0.72rem; font-weight:700; cursor:pointer;">✏️ Editar</button>
         </div>`;
     });
     cont.innerHTML = h;
+};
+
+window.abrirEditorJugadorPlantilla = function(idx) {
+    const plantilla = (typeof window.getPlantillaSuperligaActual === 'function') ? window.getPlantillaSuperligaActual() : ((window.appData && window.appData.plantilla_superliga) || []);
+    const j = plantilla[idx];
+    const box = document.getElementById('adminEditJugadorBox');
+    if (!j || !box) return;
+
+    document.getElementById('editJugadorId').value = j.id != null ? String(j.id) : '';
+    document.getElementById('editJugadorOldDorsal').value = j.dorsal != null ? String(j.dorsal) : '';
+    document.getElementById('editJugadorDorsal').value = j.dorsal != null ? String(j.dorsal) : '';
+    document.getElementById('editJugadorNombre').value = j.nombre || '';
+    document.getElementById('editJugadorApodo').value = j.apodo || '';
+    document.getElementById('editJugadorPosicion').value = j.posicion || '';
+    document.getElementById('editJugadorUsuario').value = j.usuario || '';
+
+    const titulo = document.getElementById('adminEditJugadorTitulo');
+    if (titulo) titulo.textContent = `✏️ Editando #${j.dorsal} ${j.apodo || j.nombre || ''}`;
+
+    const syncChk = document.getElementById('editJugadorSyncMvp');
+    const scopeWrap = document.getElementById('editJugadorSyncScopeWrap');
+    if (syncChk) syncChk.checked = true;
+    if (scopeWrap) scopeWrap.style.display = 'block';
+
+    box.style.display = 'block';
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+};
+
+window.cerrarEditorJugadorPlantilla = function() {
+    const box = document.getElementById('adminEditJugadorBox');
+    if (box) box.style.display = 'none';
+};
+
+window.guardarEdicionJugadorPlantilla = function() {
+    const idVal = document.getElementById('editJugadorId').value;
+    const oldDorsalVal = document.getElementById('editJugadorOldDorsal').value;
+    const dVal = parseInt(document.getElementById('editJugadorDorsal').value, 10);
+    const nVal = (document.getElementById('editJugadorNombre').value || '').trim();
+    const aVal = (document.getElementById('editJugadorApodo').value || '').trim();
+    const pVal = (document.getElementById('editJugadorPosicion').value || '').trim();
+    const uVal = (document.getElementById('editJugadorUsuario').value || '').trim();
+    const syncMvp = document.getElementById('editJugadorSyncMvp') ? document.getElementById('editJugadorSyncMvp').checked : true;
+    const syncScope = document.getElementById('editJugadorSyncScope') ? document.getElementById('editJugadorSyncScope').value : 'all';
+
+    if (isNaN(dVal) || dVal < 0 || !nVal) {
+        alert("Por favor introduce un dorsal numérico válido y un nombre.");
+        return;
+    }
+
+    const btn = document.getElementById('btnGuardarEdicionJugador');
+    if (btn) { btn.disabled = true; btn.innerText = "⏳ Guardando cambios..."; }
+
+    fetchSeguro(scriptURL, {
+        method: 'POST',
+        body: JSON.stringify({
+            action: 'update_plantilla_jugador',
+            usuario: currentUser,
+            password: currentPassword,
+            id: idVal ? parseInt(idVal, 10) : null,
+            old_dorsal: oldDorsalVal ? parseInt(oldDorsalVal, 10) : null,
+            dorsal: dVal,
+            nombre: nVal,
+            apodo: aVal,
+            posicion: pVal,
+            usuario_jugador: uVal,
+            usuario_fantasy: uVal,
+            sync_mvp: syncMvp,
+            sync_scope: syncScope
+        }),
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (btn) { btn.disabled = false; btn.innerText = "💾 Guardar Cambios y Sincronizar"; }
+        if (d && d.status === 'success') {
+            if (!window.appData) window.appData = {};
+            if (Array.isArray(d.plantilla) && d.plantilla.length > 0) {
+                window.appData.plantilla_superliga = d.plantilla;
+                try {
+                    localStorage.setItem('vcv_plantilla_superliga_cache', JSON.stringify(d.plantilla));
+                } catch(e) {}
+            }
+            window.cerrarEditorJugadorPlantilla();
+            window.renderAdminPlantillaMvp();
+            if (typeof window.populateDirectMvpBoxes === 'function') window.populateDirectMvpBoxes();
+            const syncMsg = syncMvp
+                ? ` (${d.updated_matches || 0} partidos y ${d.updated_votes || 0} votos sincronizados)`
+                : '';
+            mostrarToast(`✅ Jugador #${dVal} actualizado${syncMsg}`);
+            if (typeof window.cargarDatos === 'function') {
+                window.cargarDatos(true);
+            }
+        } else {
+            alert("Error: " + ((d && d.message) || "No se pudo actualizar el jugador."));
+            mostrarToast("❌ " + ((d && d.message) || "Error al actualizar jugador"));
+        }
+    })
+    .catch(() => {
+        if (btn) { btn.disabled = false; btn.innerText = "💾 Guardar Cambios y Sincronizar"; }
+        mostrarToast("❌ Error de conexión al actualizar el jugador.");
+    });
 };
 
 window.agregarJugadorPlantilla = function() {

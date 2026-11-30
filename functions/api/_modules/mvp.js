@@ -379,5 +379,174 @@ export async function handleMvp(action, ctx) {
         return jsonResponse({ status: 'success', message: 'Plantilla de Superliga 2 Masculino actualizada con éxito.' });
     }
 
+    if (action === 'update_plantilla_jugador') {
+        const perm = await requireMvpPermission(ctx, 'No tienes permisos para modificar la plantilla o MVP.');
+        if (perm.error) return perm.error;
+
+        const pId = parseInt(body.id, 10);
+        const oldDorsal = parseInt(body.old_dorsal, 10);
+        const newDorsal = parseInt(body.dorsal, 10);
+        const nom = String(body.nombre || '').trim();
+        const apod = String(body.apodo || '').trim();
+        const pos = String(body.posicion || '').trim();
+        const usr = String(body.usuario_jugador ?? body.usuario_fantasy ?? '').trim() || null;
+        const syncMvp = body.sync_mvp !== false;
+        const syncScope = body.sync_scope === 'open' ? 'open' : 'all';
+
+        if (isNaN(newDorsal) || newDorsal < 0 || !nom) {
+            return jsonResponse({ status: 'error', message: 'Introduce un dorsal numérico válido y el nombre del jugador.' });
+        }
+
+        // Evitar duplicar dorsal en otro jugador distinto
+        try {
+            const dupRes = await db.prepare('SELECT id, dorsal FROM Plantilla_Superliga_2_Masc WHERE dorsal = ?').bind(newDorsal).all();
+            const dupRows = dupRes.results || [];
+            const hasConflict = dupRows.some(r => {
+                if (!isNaN(pId) && pId > 0 && r.id != null) return Number(r.id) !== pId;
+                if (!isNaN(oldDorsal)) return Number(r.dorsal) !== oldDorsal;
+                return true;
+            });
+            if (hasConflict) {
+                return jsonResponse({ status: 'error', message: `Ya existe otro jugador con el dorsal #${newDorsal} en la plantilla.` });
+            }
+        } catch (err) {
+            if (!isSchemaMissingErr(err)) throw err;
+        }
+
+        let updatedRows = 0;
+        if (!isNaN(pId) && pId > 0) {
+            try {
+                const res = await db.prepare('UPDATE Plantilla_Superliga_2_Masc SET dorsal = ?, nombre = ?, apodo = ?, posicion = ?, usuario = ? WHERE id = ?')
+                    .bind(newDorsal, nom, apod, pos, usr, pId).run();
+                updatedRows = res.meta?.changes || 0;
+            } catch (err) {
+                if (!isSchemaMissingErr(err)) throw err;
+            }
+        }
+        if (updatedRows === 0 && !isNaN(oldDorsal)) {
+            const res = await db.prepare('UPDATE Plantilla_Superliga_2_Masc SET dorsal = ?, nombre = ?, apodo = ?, posicion = ?, usuario = ? WHERE dorsal = ?')
+                .bind(newDorsal, nom, apod, pos, usr, oldDorsal).run();
+            updatedRows = res.meta?.changes || 0;
+        }
+        if (updatedRows === 0) {
+            return jsonResponse({ status: 'error', message: 'No se encontró el jugador en la plantilla.' });
+        }
+
+        let updatedMatches = 0;
+        let updatedVotes = 0;
+        if (syncMvp && !isNaN(oldDorsal)) {
+            const posPart = pos ? ` [${pos}]` : '';
+            const apodoPart = apod ? ` (${apod})` : '';
+            const newValStr = `#${newDorsal} ${nom}${apodoPart}${posPart}`;
+            const matchesOld = (val) => extractMvpDorsal(val) === oldDorsal;
+            const stmts = [];
+            const closedMatchIds = new Set();
+
+            try {
+                const resMatches = await db.prepare(
+                    'SELECT "ID Partido" AS id_partido, mvp_candidatos, mvp_oficial, mvp_votos_recuento FROM "Resultados_Oficiales" WHERE mvp_candidatos IS NOT NULL OR mvp_oficial IS NOT NULL OR mvp_votos_recuento IS NOT NULL'
+                ).all();
+                for (const row of (resMatches.results || [])) {
+                    const hasOfficial = String(row.mvp_oficial || '').trim() !== '';
+                    if (hasOfficial) closedMatchIds.add(String(row.id_partido));
+                    if (syncScope === 'open' && hasOfficial) continue;
+
+                    let changed = false;
+                    let nextCands = row.mvp_candidatos;
+                    if (row.mvp_candidatos) {
+                        try {
+                            const parsed = JSON.parse(row.mvp_candidatos);
+                            if (Array.isArray(parsed)) {
+                                let candsChanged = false;
+                                const mapped = parsed.map(c => {
+                                    if (matchesOld(c) && c !== newValStr) {
+                                        candsChanged = true;
+                                        return newValStr;
+                                    }
+                                    return c;
+                                });
+                                if (candsChanged) {
+                                    nextCands = JSON.stringify(mapped);
+                                    changed = true;
+                                }
+                            }
+                        } catch (_) {}
+                    }
+
+                    let nextOficial = row.mvp_oficial;
+                    if (row.mvp_oficial && matchesOld(row.mvp_oficial) && row.mvp_oficial !== newValStr) {
+                        nextOficial = newValStr;
+                        changed = true;
+                    }
+
+                    let nextRecuento = row.mvp_votos_recuento;
+                    if (row.mvp_votos_recuento) {
+                        try {
+                            const parsedRec = JSON.parse(row.mvp_votos_recuento);
+                            if (Array.isArray(parsedRec)) {
+                                let recChanged = false;
+                                const mappedRec = parsedRec.map(item => {
+                                    if (item && matchesOld(item.jugador) && item.jugador !== newValStr) {
+                                        recChanged = true;
+                                        return { ...item, jugador: newValStr };
+                                    }
+                                    return item;
+                                });
+                                if (recChanged) {
+                                    nextRecuento = JSON.stringify(mappedRec);
+                                    changed = true;
+                                }
+                            }
+                        } catch (_) {}
+                    }
+
+                    if (changed) {
+                        updatedMatches++;
+                        stmts.push(
+                            db.prepare('UPDATE "Resultados_Oficiales" SET mvp_candidatos = ?, mvp_oficial = ?, mvp_votos_recuento = ? WHERE "ID Partido" = ?')
+                                .bind(nextCands, nextOficial, nextRecuento, row.id_partido)
+                        );
+                    }
+                }
+            } catch (err) {
+                if (!isSchemaMissingErr(err)) throw err;
+            }
+
+            try {
+                const resVotes = await db.prepare('SELECT id_partido, usuario, jugador FROM "MVP_Votos"').all();
+                for (const v of (resVotes.results || [])) {
+                    if (syncScope === 'open' && closedMatchIds.has(String(v.id_partido))) continue;
+                    if (matchesOld(v.jugador) && v.jugador !== newValStr) {
+                        updatedVotes++;
+                        stmts.push(
+                            db.prepare('UPDATE "MVP_Votos" SET jugador = ? WHERE id_partido = ? AND usuario = ?')
+                                .bind(newValStr, v.id_partido, v.usuario)
+                        );
+                    }
+                }
+            } catch (err) {
+                if (!isSchemaMissingErr(err)) throw err;
+            }
+
+            if (stmts.length > 0) {
+                await flushBatch(db, stmts);
+            }
+        }
+
+        let plantillaActualizada = [];
+        try {
+            const pRes = await db.prepare('SELECT id, dorsal, nombre, apodo, posicion, usuario FROM Plantilla_Superliga_2_Masc ORDER BY dorsal ASC, id ASC').all();
+            plantillaActualizada = pRes.results || [];
+        } catch (_) {}
+
+        if (typeof invalidateIsolateCache === 'function') invalidateIsolateCache();
+        return jsonResponse({
+            status: 'success',
+            plantilla: plantillaActualizada,
+            updated_matches: updatedMatches,
+            updated_votes: updatedVotes
+        });
+    }
+
     return null;
 }

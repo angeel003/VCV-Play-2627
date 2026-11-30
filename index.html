@@ -811,6 +811,57 @@
                 <!-- Populated by JS -->
               </div>
 
+              <!-- FORMULARIO PARA EDITAR JUGADOR EXISTENTE -->
+              <div id="adminEditJugadorBox" style="display: none; background: rgba(212,175,55,0.08); border: 1px solid rgba(212,175,55,0.45); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                  <span id="adminEditJugadorTitulo" style="font-size: 0.82rem; font-weight: 800; color: var(--secondary-color);">✏️ Editar Jugador</span>
+                  <button type="button" onclick="window.cerrarEditorJugadorPlantilla()" style="background: transparent; border: 1px solid var(--border-color); color: var(--text-muted); border-radius: 6px; padding: 2px 8px; font-size: 0.72rem; cursor: pointer;">✕ Cancelar</button>
+                </div>
+                <input type="hidden" id="editJugadorId">
+                <input type="hidden" id="editJugadorOldDorsal">
+                <div style="display: flex; flex-direction: column; gap: 8px;">
+                  <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                    <div style="width: 70px;">
+                      <label style="font-size: 0.68rem; color: var(--text-muted); display: block; margin-bottom: 2px;">Dorsal *</label>
+                      <input type="number" id="editJugadorDorsal" style="width: 100%; padding: 6px 8px; font-size: 0.8rem; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--border-color); color: var(--secondary-color); font-weight: 800; text-align: center;">
+                    </div>
+                    <div style="flex: 2; min-width: 140px;">
+                      <label style="font-size: 0.68rem; color: var(--text-muted); display: block; margin-bottom: 2px;">Nombre y Apellidos *</label>
+                      <input type="text" id="editJugadorNombre" style="width: 100%; padding: 6px 8px; font-size: 0.8rem; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-main); font-weight: 700;">
+                    </div>
+                    <div style="flex: 1; min-width: 90px;">
+                      <label style="font-size: 0.68rem; color: var(--text-muted); display: block; margin-bottom: 2px;">Apodo</label>
+                      <input type="text" id="editJugadorApodo" style="width: 100%; padding: 6px 8px; font-size: 0.8rem; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--border-color); color: var(--secondary-color); font-weight: 700;">
+                    </div>
+                  </div>
+                  <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                    <div style="flex: 1; min-width: 120px;">
+                      <label style="font-size: 0.68rem; color: var(--text-muted); display: block; margin-bottom: 2px;">Posición</label>
+                      <input type="text" id="editJugadorPosicion" style="width: 100%; padding: 6px 8px; font-size: 0.78rem; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-main);">
+                    </div>
+                    <div style="flex: 1; min-width: 120px;">
+                      <label style="font-size: 0.68rem; color: var(--text-muted); display: block; margin-bottom: 2px;">Usuario Fantasy (opcional)</label>
+                      <input type="text" id="editJugadorUsuario" placeholder="@usuario" style="width: 100%; padding: 6px 8px; font-size: 0.78rem; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--border-color); color: var(--secondary-color); font-weight: 600;">
+                    </div>
+                  </div>
+                  <div style="display: flex; flex-direction: column; gap: 6px; background: rgba(0,0,0,0.18); padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-color);">
+                    <label style="display: flex; align-items: center; gap: 8px; font-size: 0.74rem; color: var(--text-main); cursor: pointer;">
+                      <input type="checkbox" id="editJugadorSyncMvp" checked onchange="document.getElementById('editJugadorSyncScopeWrap').style.display = this.checked ? 'block' : 'none';">
+                      <span>Actualizar también en votaciones y partidos MVP existentes</span>
+                    </label>
+                    <div id="editJugadorSyncScopeWrap">
+                      <select id="editJugadorSyncScope" style="width: 100%; padding: 5px 8px; font-size: 0.74rem; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-main);">
+                        <option value="all">Todos los partidos y votos (ideal para corregir apodo o nombre)</option>
+                        <option value="open">Solo votaciones abiertas (sin MVP proclamado aún)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <button type="button" id="btnGuardarEdicionJugador" onclick="window.guardarEdicionJugadorPlantilla()" style="margin-top: 2px; padding: 8px 12px; background: var(--secondary-color); color: #000; font-weight: 800; border: none; border-radius: 6px; cursor: pointer; font-size: 0.78rem;">
+                    💾 Guardar Cambios y Sincronizar
+                  </button>
+                </div>
+              </div>
+
               <!-- FORMULARIO PARA AÑADIR NUEVO JUGADOR A LA PLANTILLA -->
               <details style="background: rgba(255,255,255,0.03); border: 1px dashed rgba(212,175,55,0.4); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px;">
                 <summary style="font-size: 0.8rem; font-weight: 800; color: var(--secondary-color); cursor: pointer; user-select: none;">
@@ -2265,7 +2316,7 @@
 
 <!-- Modulos JavaScript cargados en orden de dependencia (cache-busted y diferidos para acelerar carga) -->
 <script defer src="js/config.js?v=20261130_v7"></script>
-<script defer src="js/admin.js?v=20261130_v4"></script>
+<script defer src="js/admin.js?v=20261130_v5"></script>
 <script defer src="js/admin_users.js?v=20261129_v3"></script>
 <script defer src="js/admin_federaciones.js?v=20261130_v4"></script>
 <script defer src="js/stream_player.js?v=20261130_v11"></script>
