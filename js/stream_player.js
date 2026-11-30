@@ -333,6 +333,20 @@
         close: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
     };
 
+    function canCrossAppPip(srcInfo) {
+        if (!srcInfo || !srcInfo.canEmbed) return false;
+        const isMobile = /Android|iPhone|iPad|iPod/i.test((navigator && navigator.userAgent) || '');
+        if (srcInfo.type === 'video') {
+            const proto = (typeof HTMLVideoElement !== 'undefined') ? HTMLVideoElement.prototype : null;
+            return Boolean(
+                document.pictureInPictureEnabled ||
+                (proto && (typeof proto.requestPictureInPicture === 'function' || typeof proto.webkitSetPresentationMode === 'function'))
+            );
+        }
+        const hasDocPip = Boolean('documentPictureInPicture' in window && window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function');
+        return hasDocPip || !isMobile;
+    }
+
     function buildPlayerCardHtml(match, srcInfo, contextMode) {
         const titleStr = getMatchTitle(match);
         const mediaId = contextMode === 'floating' ? 'vcv-stream-media-floating' : `vcv-stream-media-${escapeHtml(match.id_partido)}`;
@@ -341,8 +355,8 @@
 
         const pipOrCompactBtn = isFloating
             ? `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="${state.minimized ? 'Expandir mini-reproductor' : 'Minimizar barra'}" aria-label="Minimizar o expandir" onclick="window.toggleFloatingStreamCompact()">${state.minimized ? ICON_SVG.exp : ICON_SVG.min}</button>`
-            : (srcInfo.canEmbed
-                ? `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="Ventana flotante" aria-label="Ventana flotante" onclick="window.openSmartFloatingStream('${safeJsId}', '${mediaId}')">${ICON_SVG.pip}</button>`
+            : (canCrossAppPip(srcInfo)
+                ? `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="Ventana flotante (sobre otras apps)" aria-label="Ventana flotante" onclick="window.openSmartFloatingStream('${safeJsId}', '${mediaId}')">${ICON_SVG.pip}</button>`
                 : '');
 
         const fsBtn = srcInfo.canEmbed
@@ -659,11 +673,19 @@
         // 1. Vídeo nativo HTML5 -> Picture-in-Picture del sistema operativo (móvil y escritorio)
         const stage = document.getElementById(mediaBoxId);
         const videoEl = stage ? stage.querySelector('video') : null;
-        if (videoEl && typeof videoEl.requestPictureInPicture === 'function') {
-            try {
-                await videoEl.requestPictureInPicture();
-                return;
-            } catch (e) {}
+        if (videoEl) {
+            if (typeof videoEl.requestPictureInPicture === 'function') {
+                try {
+                    await videoEl.requestPictureInPicture();
+                    return;
+                } catch (e) {}
+            }
+            if (typeof videoEl.webkitSetPresentationMode === 'function') {
+                try {
+                    videoEl.webkitSetPresentationMode('picture-in-picture');
+                    return;
+                } catch (e) {}
+            }
         }
 
         // 2. Chrome/Edge escritorio -> Document Picture-in-Picture (ventana emergente flotante siempre visible al cambiar de pestaña o app)
@@ -706,16 +728,15 @@
             }
         }
 
-        // 3. Fallback: en escritorio sin Document PiP abre popup flotante; en móvil (donde iOS/Android no permiten PiP sobre otras apps desde iframe web) mantiene mini-reproductor en la app con aviso honesto
+        // 3. Fallback: en escritorio abre ventana emergente flotante; en móvil sin PiP nativo no se simula mini-reproductor
         const isMobile = /Android|iPhone|iPad|iPod/i.test((navigator && navigator.userAgent) || '');
-        if (!srcInfo.canEmbed) {
-            if (!isMobile) window.openExternalStreamPopup(srcInfo.rawUrl);
+        if (!srcInfo.canEmbed || !isMobile) {
+            window.openExternalStreamPopup(srcInfo.rawUrl);
             return;
         }
-        if (isMobile && typeof window.mostrarToast === 'function') {
-            window.mostrarToast('Mini-reproductor activo en VCV Play (el móvil no permite flotar webs sobre otras apps; usa ↗ para app nativa)');
+        if (typeof window.mostrarToast === 'function') {
+            window.mostrarToast('Tu dispositivo no permite Picture-in-Picture sobre otras apps para este reproductor; usa ↗ para abrirlo en su app.');
         }
-        window.dockStreamFloating(matchId);
     };
     window.openStreamCrossAppPiP = window.openSmartFloatingStream;
 })();
