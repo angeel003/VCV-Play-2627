@@ -998,7 +998,39 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
             document.getElementById('appSection').style.display = "block";
             const bannerProv = document.getElementById('bannerCuentaProvisional');
             if (bannerProv) {
-                bannerProv.style.display = (data.es_provisional || data.verificado === 'PENDIENTE') ? 'block' : 'none';
+                const isPend = Boolean(data.es_provisional || data.verificado === 'PENDIENTE');
+                bannerProv.style.display = isPend ? 'block' : 'none';
+                const credsBox = document.getElementById('bannerProvisionalCreds');
+                if (credsBox) {
+                    if (isPend) {
+                        const regInfo = window._justRegisteredInfo || {};
+                        const usrTxt = String(data.usuario || canonicalUser || regInfo.usuario || '').trim();
+                        const mailTxt = String(data.correo || regInfo.correo || '').trim();
+                        credsBox.innerHTML = '';
+                        const bTitle = document.createElement('b');
+                        bTitle.style.color = '#f39c12';
+                        bTitle.textContent = '🔑 Datos de acceso: ';
+                        credsBox.appendChild(bTitle);
+                        if (mailTxt) {
+                            credsBox.appendChild(document.createTextNode('Puedes iniciar sesión con tu correo '));
+                            const cSpan = document.createElement('code');
+                            cSpan.style.cssText = 'background:rgba(255,255,255,0.1); padding:1px 5px; border-radius:4px; color:#fff;';
+                            cSpan.textContent = mailTxt;
+                            credsBox.appendChild(cSpan);
+                            credsBox.appendChild(document.createTextNode(' o con tu usuario '));
+                        } else {
+                            credsBox.appendChild(document.createTextNode('Puedes iniciar sesión con tu usuario '));
+                        }
+                        const uSpan = document.createElement('code');
+                        uSpan.style.cssText = 'background:rgba(255,255,255,0.1); padding:1px 5px; border-radius:4px; color:#fff;';
+                        uSpan.textContent = usrTxt;
+                        credsBox.appendChild(uSpan);
+                        credsBox.appendChild(document.createTextNode(' y tu contraseña.'));
+                        credsBox.style.display = 'block';
+                    } else {
+                        credsBox.style.display = 'none';
+                    }
+                }
             }
             if (typeof window.ocultarOverlayAutoLogin === 'function') window.ocultarOverlayAutoLogin();
 
@@ -1750,23 +1782,30 @@ window.enviarSolicitudRegistro = async function(e) {
         const data = await res.json();
         
         if (data && data.status === 'success') {
-            showSuccess(data.message || '¡Cuenta creada con éxito! Ya puedes iniciar sesión con tu usuario y contraseña.');
+            showSuccess(data.message || '¡Cuenta creada con éxito! Entrando en tu cuenta...');
             if (btn) {
-                btn.innerHTML = '<span>✅</span> <span>¡Cuenta Creada!</span>';
+                btn.innerHTML = '<span>✅</span> <span>¡Cuenta Creada! Entrando...</span>';
                 btn.style.background = '#27ae60';
             }
-            // Autorrellenar campos de login
-            const inpU = document.getElementById('username');
-            const inpP = document.getElementById('password');
+            window._justRegisteredInfo = { usuario: u, correo: em };
+
+            // Autorrellenar campos reales de login y entrar automáticamente
+            const inpU = document.getElementById('loginUsuario');
+            const inpP = document.getElementById('loginPassword');
             if (inpU) inpU.value = u;
             if (inpP) inpP.value = p1;
 
             setTimeout(() => {
                 window.cerrarModalSolicitarCuenta();
-                if (typeof mostrarToast === 'function') {
+                if (window.isGuestMode) window.isGuestMode = false;
+                const loginBtn = document.getElementById('btnLogin');
+                if (loginBtn && inpU && inpP) {
+                    loginBtn.disabled = false;
+                    loginBtn.click();
+                } else if (typeof mostrarToast === 'function') {
                     mostrarToast('✨ Ya puedes pulsar en Iniciar Sesión para entrar con tu cuenta.');
                 }
-            }, 2500);
+            }, 900);
         } else {
             showError((data && data.message) || 'Error al procesar el registro.');
             if (btn) {
