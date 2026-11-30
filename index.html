@@ -138,33 +138,44 @@
             <input type="password" id="loginPassword" class="form-control" placeholder="••••••••" required style="background:var(--bg-input); color:var(--text-main); border:1px solid var(--border-color);">
           </div>
 
-          <div style="display: flex; align-items: center; justify-content: flex-start; margin-top: 10px; margin-bottom: 4px; font-size: 0.82rem; color: var(--text-muted);">
-            <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none;">
-              <input type="checkbox" id="chkRecordarSesion" checked style="accent-color: var(--secondary-color); cursor: pointer; width: 16px; height: 16px;">
-              <span>Mantener sesión iniciada</span>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 10px; margin-bottom: 4px; font-size: 0.8rem; color: var(--text-muted);">
+            <label style="display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none;">
+              <input type="checkbox" id="chkRecordarSesion" checked style="accent-color: var(--secondary-color); cursor: pointer; width: 15px; height: 15px;">
+              <span>Mantener sesión</span>
             </label>
+            <button type="button" onclick="const box = document.getElementById('loginHelpOptions'); if(box) box.style.display = box.style.display === 'none' ? 'flex' : 'none';" style="background: transparent; border: none; color: var(--secondary-color); font-size: 0.78rem; font-weight: 700; cursor: pointer; padding: 2px 4px; text-decoration: underline;">
+              ¿Olvidaste tus datos?
+            </button>
           </div>
 
-          <button id="btnLogin" class="btn-gold-v2" style="margin-top: 14px;">
+          <div id="loginHelpOptions" style="display: none; gap: 8px; margin-top: 8px; padding: 8px; border-radius: 10px; background: rgba(255,255,255,0.04); border: 1px solid var(--border-color);">
+            <button type="button" id="btnOlvidePassword" onclick="window.abrirModalRecuperarPassword()" style="flex: 1; background: rgba(212,175,55,0.12); border: 1px solid rgba(212,175,55,0.35); color: var(--secondary-color); font-size: 0.75rem; font-weight: 700; cursor: pointer; padding: 7px 8px; border-radius: 8px;">
+              🔑 Contraseña
+            </button>
+            <button type="button" id="btnOlvideUsuario" onclick="window.abrirModalRecuperarUsuario()" style="flex: 1; background: rgba(255,255,255,0.05); border: 1px solid var(--border-color); color: var(--text-main); font-size: 0.75rem; font-weight: 700; cursor: pointer; padding: 7px 8px; border-radius: 8px;">
+              👤 Usuario
+            </button>
+          </div>
+
+          <button id="btnLogin" class="btn-gold-v2" style="margin-top: 12px;">
             <span>Entrar</span>
           </button>
-          <div style="display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px;">
-            <button type="button" id="btnOlvidePassword" onclick="window.abrirModalRecuperarPassword()" style="background: transparent; border: none; color: var(--secondary-color); font-size: 0.78rem; font-weight: 700; cursor: pointer; opacity: 0.88; padding: 4px 6px; text-decoration: underline;">
-              🔑 ¿Olvidaste tu contraseña?
-            </button>
-            <button type="button" id="btnOlvideUsuario" onclick="window.abrirModalRecuperarUsuario()" style="background: transparent; border: none; color: var(--text-muted); font-size: 0.78rem; font-weight: 700; cursor: pointer; opacity: 0.9; padding: 4px 6px; text-decoration: underline;">
-              👤 ¿Olvidaste tu usuario?
-            </button>
-          </div>
         </div>
 
-        <button id="btnGuest" class="btn-outline-v2" style="width: 100%; margin-top: 10px;">
-          Entrar como invitado
-        </button>
+        <div style="display: flex; align-items: center; gap: 10px; margin: 14px 0 10px;">
+          <div style="flex: 1; height: 1px; background: var(--border-color); opacity: 0.6;"></div>
+          <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase;">o también</span>
+          <div style="flex: 1; height: 1px; background: var(--border-color); opacity: 0.6;"></div>
+        </div>
 
-        <button type="button" id="btnSolicitarCuenta" onclick="window.abrirModalSolicitarCuenta()" class="btn-outline-v2" style="width: 100%; margin-top: 8px; border-color: rgba(243, 156, 18, 0.45); color: #f39c12; background: rgba(243, 156, 18, 0.08); display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700;">
-          <span>¿No tienes cuenta? Solicitar registro</span>
-        </button>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+          <button type="button" id="btnSolicitarCuenta" onclick="window.abrirModalSolicitarCuenta()" class="btn-outline-v2" style="width: 100%; padding: 10px 8px; font-size: 0.8rem; border-color: rgba(243, 156, 18, 0.45); color: #f39c12; background: rgba(243, 156, 18, 0.08); display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 700;">
+            <span>📝 Crear cuenta</span>
+          </button>
+          <button id="btnGuest" class="btn-outline-v2" style="width: 100%; padding: 10px 8px; font-size: 0.8rem; display: flex; align-items: center; justify-content: center; gap: 6px;">
+            <span>👀 Invitado</span>
+          </button>
+        </div>
 
         <!-- Botón discreto Preguntas frecuentes con flecha -->
         <div style="text-align: center; margin-top: 8px;">
