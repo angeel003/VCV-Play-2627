@@ -172,7 +172,7 @@ html {
     html { scroll-behavior: smooth; }
     html, body { -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
     a, button, input, select, textarea { touch-action: manipulation; }
-    body { font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif; letter-spacing: -0.01em; background: var(--bg-general); margin: 0; color: var(--vcv-negro); overflow-x: hidden; }
+    body { font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif; letter-spacing: -0.01em; background: var(--bg-general); margin: 0; color: var(--vcv-negro); overflow-x: hidden; overflow-x: clip; }
 
     /* ---------------------------------------------------
        2. TRANSICIONES Y ANIMACIONES (Fade-in)
@@ -1633,7 +1633,7 @@ html {
     }
 
   
-    /* BOTTOM NAV V2 - ISLA FLOTANTE (Centrado sin transform para evitar bug de scroll en iOS Safari) */
+    /* BOTTOM NAV V2 - ISLA FLOTANTE (Capa GPU fija sin centrado por translateX para evitar salto al hacer scroll en móvil) */
     .bottom-nav-v2 {
         position: fixed !important;
         bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
@@ -1641,8 +1641,9 @@ html {
         right: 0 !important;
         margin-left: auto !important;
         margin-right: auto !important;
-        transform: none !important;
-        -webkit-transform: none !important;
+        transform: translate3d(0, 0, 0) !important;
+        -webkit-transform: translate3d(0, 0, 0) !important;
+        will-change: transform;
         width: calc(100% - 24px) !important;
         max-width: 480px !important;
         background: rgba(30, 11, 43, 0.93) !important;

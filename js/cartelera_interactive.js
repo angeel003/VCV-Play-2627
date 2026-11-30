@@ -161,7 +161,6 @@
         if (target) {
             target.classList.add('active-tab');
         }
-        window.scrollTo(0, 0); setTimeout(() => window.scrollTo(0, 0), 10);
 
         // Update active button state
         if (!btn) {
@@ -195,7 +194,14 @@
         }
         if (typeof window.updateAllBadgeScrollFades === 'function') setTimeout(window.updateAllBadgeScrollFades, 40);
         if (typeof window.observeBadgeScrollContainers === 'function') setTimeout(window.observeBadgeScrollContainers, 40);
-        window.scrollTo(0, 0); setTimeout(() => window.scrollTo(0, 0), 10);
+
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+                const navEl = document.getElementById('bottomNavV2');
+                if (navEl) void navEl.offsetHeight;
+            });
+        }
     }
     window.switchTabV2 = switchTabV2;
 
