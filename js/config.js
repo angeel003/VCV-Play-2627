@@ -107,7 +107,11 @@ var fetchSeguro = (url, options, retries = 1) => {
             try {
                 data = JSON.parse(text);
             } catch(e) {
-                data = { status: 'error', message: text || `HTTP ${res.status} ${res.statusText}` };
+                const looksLikeHtml = /<(?:!doctype|html|head|body|title|h1)\b/i.test(text || '');
+                const cleanMsg = looksLikeHtml
+                    ? `Error del servidor (HTTP ${res.status || 500}). Por favor, inténtalo de nuevo.`
+                    : ((text && text.length > 260) ? (text.slice(0, 260) + '...') : (text || `HTTP ${res.status} ${res.statusText}`));
+                data = { status: 'error', message: cleanMsg };
             }
             if (data && data.code === 'USUARIO_BANEADO' && typeof window.mostrarPantallaBaneo === 'function') {
                 window.mostrarPantallaBaneo(data.motivo_baneo || data.message);

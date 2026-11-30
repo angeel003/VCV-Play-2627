@@ -1012,7 +1012,8 @@ export async function handleAdmin(action, ctx) {
     if (action === 'admin_get_user_full_profile') {
         const user = await getAuthUser();
         if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
-        const adminCheck = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE "Usuario" = ?').bind(usuario).first();
+        const canonicalAdmin = user.Usuario || usuario;
+        const adminCheck = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(canonicalAdmin).first();
         if (!adminCheck || adminCheck["Admin Web"] !== "X") return jsonResponse({ status: 'error', message: 'No tienes permisos de administrador.' }, 403);
 
         const targetUser = (body.target_usuario || '').trim();
@@ -1084,7 +1085,8 @@ export async function handleAdmin(action, ctx) {
     if (action === 'admin_save_user_full_profile') {
         const user = await getAuthUser();
         if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
-        const adminCheck = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE "Usuario" = ?').bind(usuario).first();
+        const canonicalAdmin = user.Usuario || usuario;
+        const adminCheck = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(canonicalAdmin).first();
         if (!adminCheck || adminCheck["Admin Web"] !== "X") return jsonResponse({ status: 'error', message: 'No tienes permisos de administrador.' }, 403);
 
         const targetUser = (body.target_usuario || '').trim();
@@ -1095,157 +1097,185 @@ export async function handleAdmin(action, ctx) {
             return jsonResponse({ status: 'error', message: `El usuario @${targetUser} no existe.` }, 404);
         }
 
-        const canonicalOldU = existUser.Usuario;
-        let canonicalU = canonicalOldU;
-        const nuevoU = (body.nuevo_usuario || '').trim().replace(/^@/, '');
+        try {
+            const canonicalOldU = existUser.Usuario;
+            let canonicalU = canonicalOldU;
+            const nuevoU = (body.nuevo_usuario || '').trim().replace(/^@/, '');
 
-        // 1. Si se ha modificado el nombre de usuario
-        let usernameChanged = false;
-        if (nuevoU && nuevoU.toLowerCase() !== canonicalOldU.toLowerCase()) {
-            const checkU = await isUsernameTakenOrReserved(db, nuevoU, canonicalOldU);
-            if (checkU.taken) {
-                return jsonResponse({ status: 'error', message: checkU.reason }, 400);
+            // 1. Si se ha modificado el nombre de usuario
+            let usernameChanged = false;
+            if (nuevoU && nuevoU.toLowerCase() !== canonicalOldU.toLowerCase()) {
+                const checkU = await isUsernameTakenOrReserved(db, nuevoU, canonicalOldU);
+                if (checkU.taken) {
+                    return jsonResponse({ status: 'error', message: checkU.reason }, 400);
+                }
+                await ensureUsuarioAliasSchema(db);
+                await renameUserInAllTables(db, canonicalOldU, checkU.cleanUsername);
+                await db.prepare('INSERT OR REPLACE INTO "Usuario_Alias" ("usuario_actual", "usuario_antiguo", "activo", "fecha_creacion", "usos") VALUES (?, ?, 1, ?, 0)')
+                    .bind(checkU.cleanUsername, canonicalOldU, Date.now()).run().catch(() => {});
+                canonicalU = checkU.cleanUsername;
+                usernameChanged = true;
             }
-            await ensureUsuarioAliasSchema(db);
-            await renameUserInAllTables(db, canonicalOldU, checkU.cleanUsername);
-            await db.prepare('INSERT OR REPLACE INTO "Usuario_Alias" ("usuario_actual", "usuario_antiguo", "activo", "fecha_creacion", "usos") VALUES (?, ?, 1, ?, 0)')
-                .bind(checkU.cleanUsername, canonicalOldU, Date.now()).run().catch(() => {});
-            canonicalU = checkU.cleanUsername;
-            usernameChanged = true;
-        }
 
-        // 2. Modificar Nombre Real y Correo
-        const nReal = (body.nombre_real !== undefined) ? String(body.nombre_real).trim() : existUser["Nombre Real"];
-        const correo = (body.correo !== undefined) ? String(body.correo).trim().toLowerCase() : (existUser.Correo || '');
+            // 2. Modificar Nombre Real y Correo
+            const nReal = (body.nombre_real !== undefined) ? String(body.nombre_real).trim() : existUser["Nombre Real"];
+            const correo = (body.correo !== undefined) ? String(body.correo).trim().toLowerCase() : (existUser.Correo || '');
 
-        if (correo && correo !== (existUser.Correo || '').toLowerCase()) {
-            const checkEmail = await db.prepare('SELECT "Usuario" FROM "Usuarios" WHERE lower("Correo") = lower(?) AND lower("Usuario") != lower(?)').bind(correo, canonicalU).first();
-            if (checkEmail) {
-                return jsonResponse({ status: 'error', message: `El correo ${correo} ya está asignado a otro usuario (@${checkEmail.Usuario}).` }, 400);
+            if (correo && correo !== (existUser.Correo || '').toLowerCase()) {
+                const checkEmail = await db.prepare('SELECT "Usuario" FROM "Usuarios" WHERE lower("Correo") = lower(?) AND lower("Usuario") != lower(?)').bind(correo, canonicalU).first();
+                if (checkEmail) {
+                    return jsonResponse({ status: 'error', message: `El correo ${correo} ya está asignado a otro usuario (@${checkEmail.Usuario}).` }, 400);
+                }
             }
-        }
 
-        const updateUsrStmts = [
-            db.prepare('UPDATE "Usuarios" SET "Nombre Real" = ?, "Correo" = ? WHERE "Usuario" = ?').bind(nReal, correo, canonicalU)
-        ];
+            const updateUsrStmts = [
+                db.prepare('UPDATE "Usuarios" SET "Nombre Real" = ?, "Correo" = ? WHERE "Usuario" = ?').bind(nReal, correo, canonicalU)
+            ];
 
-        // 3. Modificar Contraseña (si se ha introducido una nueva)
-        const newPwd = (body.new_password || '').trim();
-        if (newPwd) {
-            const hashed = await hashPassword(newPwd);
-            updateUsrStmts.push(db.prepare('UPDATE "Usuarios" SET "Password" = ? WHERE "Usuario" = ?').bind(hashed, canonicalU));
-        }
-        await flushBatch(db, updateUsrStmts);
-
-        // 4. Modificar Insignias y Perfil Deportivo
-        const existIns = await db.prepare('SELECT * FROM "Insignias" WHERE "Usuario" = ?').bind(canonicalU).first();
-        if (!existIns) {
-            await db.prepare('INSERT INTO "Insignias" ("Usuario") VALUES (?)').bind(canonicalU).run();
-        }
-
-        const eqClub = (body.equipo_club !== undefined) ? String(body.equipo_club).trim() : (existIns?.Equipo_Club || '');
-        const jugDe = (body.jugador_de !== undefined) ? String(body.jugador_de).trim() : (existIns?.["Jugador de"] || '');
-        const entDe = (body.entrenador_de !== undefined) ? String(body.entrenador_de).trim() : (existIns?.["Entrenador de"] || '');
-        const exj = (body.exjugador !== undefined) ? String(body.exjugador).trim() : (existIns?.["Exjugador"] || '');
-        const stf = (body.staff !== undefined) ? String(body.staff).trim() : (existIns?.["Directiva / Staff"] || '');
-        const admW = (body.admin_web === 'X' || body.admin_web === true || body.admin_web === 1 || body.admin_web === '1') ? 'X' : '';
-        const pMvp = (body.permiso_mvp === 'X' || body.permiso_mvp === true || body.permiso_mvp === 1 || body.permiso_mvp === '1') ? 'X' : '';
-        const pRes = (body.permiso_resultados !== undefined) ? String(body.permiso_resultados).trim() : (existIns?.Permiso_Resultados || '');
-        const verif = (body.verificado || existIns?.Verificado || 'APROBADO').toUpperCase();
-        let avMod = (body.aviso_moderacion !== undefined) ? String(body.aviso_moderacion).trim() : (existIns?.Aviso_Moderacion || '');
-
-        if (!avMod && usernameChanged) {
-            avMod = `Tu nombre de usuario ha sido modificado a @${canonicalU} por la administración.`;
-        }
-
-        let avtr = existIns?.Avatar || '';
-        let avtrUrl = existIns?.Avatar_Url || '';
-        if (body.borrar_avatar) {
-            avtr = '';
-            avtrUrl = '';
-        } else if (body.avatar_url !== undefined) {
-            avtrUrl = String(body.avatar_url).trim();
-            avtr = avtrUrl ? 'X' : '';
-        }
-
-        const genVal = (body.genero === 'F' || body.genero === 'f') ? 'F' : 'M';
-        const lesVal = (body.lesionado === 'X' || body.lesionado === true || body.lesionado === 1 || body.lesionado === '1') ? 'X' : '';
-        const lesDesc = (body.lesion_desc !== undefined) ? String(body.lesion_desc).trim() : (existIns?.Lesion_Desc || '');
-        const cEmoji = (body.custom_emoji !== undefined) ? String(body.custom_emoji).trim() : (existIns?.Custom_Emoji || '');
-        const cDesc = (body.custom_desc !== undefined) ? String(body.custom_desc).trim() : (existIns?.Custom_Desc || '');
-        const cBadge = cEmoji ? 'X' : '';
-        const banVal = (body.baneado === true || body.baneado === 1 || body.baneado === '1' || body.baneado === 'X') ? 1 : 0;
-        const motBan = (body.motivo_baneo !== undefined) ? String(body.motivo_baneo).trim() : (existIns?.Motivo_Baneo || '');
-        const fechBan = banVal ? (existIns?.Fecha_Baneo || new Date().toISOString()) : '';
-
-        if (targetUser.toLowerCase() === usuario.toLowerCase() && banVal === 1) {
-            return jsonResponse({ status: 'error', message: 'No puedes suspender/banear tu propia cuenta de administrador.' }, 400);
-        }
-
-        let verifFinal = verif;
-        if (banVal === 1) {
-            verifFinal = 'BANEADO';
-        } else if (verif === 'BANEADO') {
-            verifFinal = 'APROBADO';
-        }
-
-        await db.prepare(`UPDATE "Insignias" 
-            SET "Equipo_Club" = ?, "Jugador de" = ?, "Entrenador de" = ?, "Exjugador" = ?, "Directiva / Staff" = ?, 
-                "Admin Web" = ?, "Permiso_MVP" = ?, "Permiso_Resultados" = ?, "Verificado" = ?, "Avatar" = ?, "Avatar_Url" = ?, "Aviso_Moderacion" = ?,
-                "Genero" = ?, "Lesionado" = ?, "Lesion_Desc" = ?, "Custom_Badge" = ?, "Custom_Emoji" = ?, "Custom_Desc" = ?, "Baneado" = ?, "Motivo_Baneo" = ?, "Fecha_Baneo" = ?
-            WHERE "Usuario" = ?`
-        ).bind(eqClub, jugDe, entDe, exj, stf, admW, pMvp, pRes, verifFinal, avtr, avtrUrl, avMod, genVal, lesVal, lesDesc, cBadge, cEmoji, cDesc, banVal, motBan, fechBan, canonicalU).run();
-
-        // 5. Modificar Ligas y Sincronizar Permisos de Equipos
-        if (Array.isArray(body.ligas_seleccionadas)) {
-            const ligasSel = body.ligas_seleccionadas;
-            const existLigasRow = await ensureSingleEntityRow(db, 'Ligas', 'Jugador', canonicalU);
-
-            const sampleLigas = existLigasRow || await db.prepare('SELECT * FROM "Ligas" LIMIT 1').first();
-            const allLeagueCols = Object.keys(sampleLigas || {}).filter(k => k !== 'Jugador' && k !== 'id');
-
-            const ligStmts = [];
-            for (const col of allLeagueCols) {
-                const isX = ligasSel.includes(col);
-                ligStmts.push(db.prepare(`UPDATE "Ligas" SET "${col}" = ? WHERE lower(trim("Jugador")) = lower(trim(?))`).bind(isX ? 'X' : '', canonicalU));
+            // 3. Modificar Contraseña (si se ha introducido una nueva)
+            const newPwd = (body.new_password || '').trim();
+            if (newPwd) {
+                const hashed = await hashPassword(newPwd);
+                updateUsrStmts.push(db.prepare('UPDATE "Usuarios" SET "Password" = ? WHERE "Usuario" = ?').bind(hashed, canonicalU));
             }
+            await flushBatch(db, updateUsrStmts);
+
+            // 4. Modificar Insignias y Perfil Deportivo (lookup case-insensitive y auto-migración de columnas si faltan)
+            let existIns = await db.prepare('SELECT * FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(canonicalU).first();
+            if (!existIns) {
+                await db.prepare('INSERT INTO "Insignias" ("Usuario") VALUES (?)').bind(canonicalU).run();
+            }
+
+            const eqClub = (body.equipo_club !== undefined) ? String(body.equipo_club).trim() : (existIns?.Equipo_Club || '');
+            const jugDe = (body.jugador_de !== undefined) ? String(body.jugador_de).trim() : (existIns?.["Jugador de"] || '');
+            const entDe = (body.entrenador_de !== undefined) ? String(body.entrenador_de).trim() : (existIns?.["Entrenador de"] || '');
+            const exj = (body.exjugador !== undefined) ? String(body.exjugador).trim() : (existIns?.["Exjugador"] || '');
+            const stf = (body.staff !== undefined) ? String(body.staff).trim() : (existIns?.["Directiva / Staff"] || '');
+            const admW = (body.admin_web === 'X' || body.admin_web === true || body.admin_web === 1 || body.admin_web === '1') ? 'X' : '';
+            const pMvp = (body.permiso_mvp === 'X' || body.permiso_mvp === true || body.permiso_mvp === 1 || body.permiso_mvp === '1') ? 'X' : '';
+            const pRes = (body.permiso_resultados !== undefined) ? String(body.permiso_resultados).trim() : (existIns?.Permiso_Resultados || '');
+            const verif = (body.verificado || existIns?.Verificado || 'APROBADO').toUpperCase();
+            let avMod = (body.aviso_moderacion !== undefined) ? String(body.aviso_moderacion).trim() : (existIns?.Aviso_Moderacion || '');
+
+            if (!avMod && usernameChanged) {
+                avMod = `Tu nombre de usuario ha sido modificado a @${canonicalU} por la administración.`;
+            }
+
+            let avtr = existIns?.Avatar || '';
+            let avtrUrl = existIns?.Avatar_Url || '';
+            if (body.borrar_avatar) {
+                avtr = '';
+                avtrUrl = '';
+            } else if (body.avatar_url !== undefined) {
+                avtrUrl = String(body.avatar_url).trim();
+                avtr = avtrUrl ? 'X' : '';
+            }
+
+            const genVal = (body.genero === 'F' || body.genero === 'f') ? 'F' : 'M';
+            const lesVal = (body.lesionado === 'X' || body.lesionado === true || body.lesionado === 1 || body.lesionado === '1') ? 'X' : '';
+            const lesDesc = (body.lesion_desc !== undefined) ? String(body.lesion_desc).trim() : (existIns?.Lesion_Desc || '');
+            const cEmoji = (body.custom_emoji !== undefined) ? String(body.custom_emoji).trim() : (existIns?.Custom_Emoji || '');
+            const cDesc = (body.custom_desc !== undefined) ? String(body.custom_desc).trim() : (existIns?.Custom_Desc || '');
+            const cBadge = cEmoji ? 'X' : '';
+            const banVal = (body.baneado === true || body.baneado === 1 || body.baneado === '1' || body.baneado === 'X') ? 1 : 0;
+            const motBan = (body.motivo_baneo !== undefined) ? String(body.motivo_baneo).trim() : (existIns?.Motivo_Baneo || '');
+            const fechBan = banVal ? (existIns?.Fecha_Baneo || new Date().toISOString()) : '';
+
+            if (targetUser.toLowerCase() === canonicalAdmin.toLowerCase() && banVal === 1) {
+                return jsonResponse({ status: 'error', message: 'No puedes suspender/banear tu propia cuenta de administrador.' }, 400);
+            }
+
+            let verifFinal = verif;
+            if (banVal === 1) {
+                verifFinal = 'BANEADO';
+            } else if (verif === 'BANEADO') {
+                verifFinal = 'APROBADO';
+            }
+
+            const runInsigniasUpdate = () => db.prepare(`UPDATE "Insignias" 
+                SET "Usuario" = ?, "Equipo_Club" = ?, "Jugador de" = ?, "Entrenador de" = ?, "Exjugador" = ?, "Directiva / Staff" = ?, 
+                    "Admin Web" = ?, "Permiso_MVP" = ?, "Permiso_Resultados" = ?, "Verificado" = ?, "Avatar" = ?, "Avatar_Url" = ?, "Aviso_Moderacion" = ?,
+                    "Genero" = ?, "Lesionado" = ?, "Lesion_Desc" = ?, "Custom_Badge" = ?, "Custom_Emoji" = ?, "Custom_Desc" = ?, "Baneado" = ?, "Motivo_Baneo" = ?, "Fecha_Baneo" = ?
+                WHERE lower("Usuario") = lower(?)`
+            ).bind(canonicalU, eqClub, jugDe, entDe, exj, stf, admW, pMvp, pRes, verifFinal, avtr, avtrUrl, avMod, genVal, lesVal, lesDesc, cBadge, cEmoji, cDesc, banVal, motBan, fechBan, canonicalU).run();
 
             try {
-                const { results: ligasEqRows } = await db.prepare('SELECT * FROM "Ligas_Equipos"').all();
-                const equiposToPermit = new Set();
-                for (const row of ligasEqRows || []) {
-                    if (ligasSel.includes(row.Liga)) {
-                        for (const col in row) {
-                            if (col !== 'Liga' && col !== 'id' && row[col] && row[col].toString().toUpperCase() === 'X') {
-                                equiposToPermit.add(col);
+                await runInsigniasUpdate();
+            } catch (insErr) {
+                if (isSchemaMissingErr(insErr)) {
+                    await ensureSolicitudesRegistroSchema(db);
+                    await runInsigniasUpdate();
+                } else {
+                    throw insErr;
+                }
+            }
+
+            // 5. Modificar Ligas y Sincronizar Permisos de Equipos (en 1 UPDATE atómico por tabla según sus columnas reales)
+            if (Array.isArray(body.ligas_seleccionadas)) {
+                const ligasSel = body.ligas_seleccionadas;
+                const existLigasRow = await ensureSingleEntityRow(db, 'Ligas', 'Jugador', canonicalU);
+                const sampleLigas = existLigasRow || await db.prepare('SELECT * FROM "Ligas" LIMIT 1').first();
+                const allLeagueCols = Object.keys(sampleLigas || {}).filter(k => k !== 'Jugador' && k !== 'id' && k !== '_rid');
+
+                const batchStmts = [];
+                if (allLeagueCols.length > 0) {
+                    const setCols = allLeagueCols.map(col => `"${col}" = ?`).join(', ');
+                    const setVals = allLeagueCols.map(col => ligasSel.includes(col) ? 'X' : '');
+                    batchStmts.push(
+                        db.prepare(`UPDATE "Ligas" SET ${setCols} WHERE lower(trim("Jugador")) = lower(trim(?))`).bind(...setVals, canonicalU)
+                    );
+                }
+
+                try {
+                    const { results: ligasEqRows } = await db.prepare('SELECT * FROM "Ligas_Equipos"').all();
+                    const equiposToPermit = new Set();
+                    for (const row of ligasEqRows || []) {
+                        if (ligasSel.includes(row.Liga)) {
+                            for (const col in row) {
+                                if (col !== 'Liga' && col !== 'id' && row[col] && row[col].toString().toUpperCase() === 'X') {
+                                    equiposToPermit.add(col);
+                                }
                             }
                         }
                     }
-                }
-                const samplePerm = await db.prepare('SELECT * FROM "Permisos_Equipos" LIMIT 1').first().catch(() => null);
-                const allPermCols = Object.keys(samplePerm || {}).filter(k => k !== 'Jugador' && k !== 'id');
-                for (const team of allPermCols) {
-                    const hasAccess = equiposToPermit.has(team);
-                    ligStmts.push(db.prepare(`UPDATE "Permisos_Equipos" SET "${team}" = ? WHERE "Jugador" = ?`).bind(hasAccess ? 'X' : '', canonicalU));
-                    ligStmts.push(db.prepare(`UPDATE "Permisos_Secreta" SET "${team}" = ? WHERE "Usuario" = ?`).bind(hasAccess ? 'X' : '', canonicalU));
-                }
-            } catch(e) {}
 
-            await flushBatch(db, ligStmts);
+                    for (const [tbl, uCol] of [['Permisos_Equipos', 'Jugador'], ['Permisos_Secreta', 'Usuario']]) {
+                        const rowEntity = await ensureSingleEntityRow(db, tbl, uCol, canonicalU).catch(() => null);
+                        const sampleEntity = rowEntity || await db.prepare(`SELECT * FROM "${tbl}" LIMIT 1`).first().catch(() => null);
+                        const tblCols = Object.keys(sampleEntity || {}).filter(k => k !== uCol && k !== 'id' && k !== '_rid');
+                        if (tblCols.length > 0) {
+                            const setStr = tblCols.map(c => `"${c}" = ?`).join(', ');
+                            const bindVals = tblCols.map(c => equiposToPermit.has(c) ? 'X' : '');
+                            batchStmts.push(
+                                db.prepare(`UPDATE "${tbl}" SET ${setStr} WHERE lower(trim("${uCol}")) = lower(trim(?))`).bind(...bindVals, canonicalU)
+                            );
+                        }
+                    }
+                } catch(e) {}
+
+                await flushBatch(db, batchStmts);
+            }
+
+            return jsonResponse({
+                status: 'success',
+                message: `Perfil de @${canonicalU} actualizado con éxito.`,
+                usuario: canonicalU
+            });
+        } catch (saveErr) {
+            console.error('Error en admin_save_user_full_profile:', saveErr);
+            return jsonResponse({
+                status: 'error',
+                message: 'No se pudieron guardar los cambios: ' + (saveErr && saveErr.message ? saveErr.message : 'Error interno del servidor')
+            }, 500);
         }
-
-        return jsonResponse({
-            status: 'success',
-            message: `Perfil de @${canonicalU} actualizado con éxito.`,
-            usuario: canonicalU
-        });
     }
 
     // ADMIN: ELIMINAR USUARIO DEFINITIVAMENTE DE TODAS LAS TABLAS
     if (action === 'admin_delete_user') {
         const user = await getAuthUser();
         if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
-        const adminCheck = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE "Usuario" = ?').bind(usuario).first();
+        const canonicalAdmin = user.Usuario || usuario;
+        const adminCheck = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(canonicalAdmin).first();
         if (!adminCheck || adminCheck["Admin Web"] !== "X") return jsonResponse({ status: 'error', message: 'No tienes permisos de administrador.' }, 403);
 
         const targetUser = (body.target_usuario || '').trim();

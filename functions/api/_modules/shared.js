@@ -113,7 +113,7 @@ export function runInBg(context, promise) {
 }
 
 export function isSchemaMissingErr(err) {
-    return /no such (column|table)/i.test(String(err && err.message || err || ''));
+    return /no such (column|table)|has no column/i.test(String(err && err.message || err || ''));
 }
 
 export async function runInChunks(items, chunkSize, fn) {
