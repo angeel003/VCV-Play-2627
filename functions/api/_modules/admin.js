@@ -878,16 +878,19 @@ export async function handleAdmin(action, ctx) {
             "Correo" TEXT NOT NULL,
             "Tipo" TEXT NOT NULL DEFAULT 'PASSWORD',
             "Estado" TEXT NOT NULL DEFAULT 'PENDIENTE',
+            "Oculta" INTEGER NOT NULL DEFAULT 0,
             "Fecha_Solicitud" INTEGER NOT NULL,
             "IP" TEXT,
             "Fecha_Resolucion" INTEGER,
             "Revisado_Por" TEXT
         )`).run();
         try { await db.prepare('ALTER TABLE "Solicitudes_Reset_Password" ADD COLUMN "Tipo" TEXT NOT NULL DEFAULT \'PASSWORD\'').run(); } catch(_) {}
+        try { await db.prepare('ALTER TABLE "Solicitudes_Reset_Password" ADD COLUMN "Oculta" INTEGER NOT NULL DEFAULT 0').run(); } catch(_) {}
 
         const { results: solicitudes } = await db.prepare(`
-            SELECT id, Usuario, Correo, COALESCE(Tipo, 'PASSWORD') AS Tipo, Estado, Fecha_Solicitud, IP, Fecha_Resolucion, Revisado_Por
+            SELECT id, Usuario, Correo, COALESCE(Tipo, 'PASSWORD') AS Tipo, Estado, COALESCE(Oculta, 0) AS Oculta, Fecha_Solicitud, IP, Fecha_Resolucion, Revisado_Por
             FROM "Solicitudes_Reset_Password"
+            WHERE COALESCE(Oculta, 0) = 0
             ORDER BY CASE WHEN Estado = 'PENDIENTE' THEN 0 ELSE 1 END, Fecha_Solicitud DESC
             LIMIT 40
         `).all();
@@ -905,12 +908,23 @@ export async function handleAdmin(action, ctx) {
 
         const solId = parseInt(body.id, 10);
         const resolucion = String(body.resolucion || '').toUpperCase();
+        try { await db.prepare('ALTER TABLE "Solicitudes_Reset_Password" ADD COLUMN "Oculta" INTEGER NOT NULL DEFAULT 0').run(); } catch(_) {}
+
+        if (resolucion === 'OCULTAR_RESUELTAS') {
+            await db.prepare('UPDATE "Solicitudes_Reset_Password" SET "Oculta" = 1 WHERE "Estado" != \'PENDIENTE\' AND COALESCE("Oculta", 0) = 0').run();
+            return jsonResponse({ status: 'success', message: 'Solicitudes resueltas ocultadas de la vista (conservadas en la base de datos).' });
+        }
+
         if (isNaN(solId)) return jsonResponse({ status: 'error', message: 'ID de solicitud inválido.' });
 
         const sol = await db.prepare('SELECT * FROM "Solicitudes_Reset_Password" WHERE id = ?').bind(solId).first();
         if (!sol) return jsonResponse({ status: 'error', message: 'Solicitud no encontrada.' });
 
         const nowTs = Date.now();
+        if (resolucion === 'OCULTAR') {
+            await db.prepare('UPDATE "Solicitudes_Reset_Password" SET "Oculta" = 1 WHERE id = ?').bind(solId).run();
+            return jsonResponse({ status: 'success', message: `Solicitud de @${sol.Usuario} ocultada (conservada en la base de datos).` });
+        }
         if (resolucion === 'DESCARTAR') {
             await db.prepare('UPDATE "Solicitudes_Reset_Password" SET "Estado" = \'DESCARTADA\', "Fecha_Resolucion" = ?, "Revisado_Por" = ? WHERE id = ?')
                 .bind(nowTs, usuario, solId).run();

@@ -1487,7 +1487,13 @@ window.cargarSolicitudesResetPasswordAdmin = async function(silent = false) {
         }
 
         const esc = (s) => String(s || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
-        box.innerHTML = solicitudes.map(s => {
+        const hasResueltas = solicitudes.some(s => s.Estado !== 'PENDIENTE');
+        const headerCleanBtn = hasResueltas ? `
+            <div style="display:flex; justify-content:flex-end; margin-bottom:2px;">
+                <button type="button" onclick="window.resolverSolicitudResetPassword(0, 'OCULTAR_RESUELTAS')" style="padding:5px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:rgba(255,255,255,0.06); color:var(--text-muted); font-weight:700; font-size:0.72rem; cursor:pointer;">🧹 Ocultar ya resueltas</button>
+            </div>` : '';
+
+        box.innerHTML = headerCleanBtn + solicitudes.map(s => {
             const fecha = s.Fecha_Solicitud ? new Date(s.Fecha_Solicitud).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
             const isPend = s.Estado === 'PENDIENTE';
             const tipo = String(s.Tipo || 'PASSWORD').toUpperCase();
@@ -1507,13 +1513,18 @@ window.cargarSolicitudesResetPasswordAdmin = async function(silent = false) {
                 <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px;">
                     <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'APROBAR', 'USUARIO')" style="flex:1; padding:7px 11px; border-radius:6px; border:none; background:#3498db; color:#fff; font-weight:800; font-size:0.76rem; cursor:pointer;">✉️ Enviar usuario por correo</button>
                     <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'DESCARTAR', 'USUARIO')" style="padding:7px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:transparent; color:var(--text-muted); font-weight:700; font-size:0.75rem; cursor:pointer;">🗑️ Descartar</button>
+                    <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'OCULTAR', 'USUARIO')" style="padding:7px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.15); background:rgba(255,255,255,0.05); color:var(--text-muted); font-weight:700; font-size:0.75rem; cursor:pointer;" title="Ocultar sin borrar de BD">👁️‍🗨️ Ocultar</button>
                 </div>` : `
                 <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px;">
                     <input type="text" id="resetTmpPwd_${s.id}" value="${tempSuggest}" placeholder="Clave temporal" style="flex:1; min-width:120px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-color); background:var(--bg-input); color:var(--text-main); font-size:0.8rem; font-weight:700;">
                     <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'APROBAR', 'PASSWORD')" style="padding:6px 11px; border-radius:6px; border:none; background:#2ecc71; color:#000; font-weight:800; font-size:0.75rem; cursor:pointer;">🔑 Asignar clave</button>
                     <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'DESCARTAR', 'PASSWORD')" style="padding:6px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:transparent; color:var(--text-muted); font-weight:700; font-size:0.75rem; cursor:pointer;">🗑️ Descartar</button>
+                    <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'OCULTAR', 'PASSWORD')" style="padding:6px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.15); background:rgba(255,255,255,0.05); color:var(--text-muted); font-weight:700; font-size:0.75rem; cursor:pointer;" title="Ocultar sin borrar de BD">👁️‍🗨️ Ocultar</button>
                 </div>`) : `
-                <div style="font-size:0.72rem; color:var(--text-muted);">Revisado por: ${esc(s.Revisado_Por || 'Admin')}</div>`}
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:6px;">
+                    <span style="font-size:0.72rem; color:var(--text-muted);">Revisado por: ${esc(s.Revisado_Por || 'Admin')}</span>
+                    <button type="button" onclick="window.resolverSolicitudResetPassword(${s.id}, 'OCULTAR', '${tipo}')" style="padding:4px 9px; border-radius:6px; border:1px solid rgba(255,255,255,0.18); background:rgba(255,255,255,0.06); color:var(--text-muted); font-weight:700; font-size:0.72rem; cursor:pointer;" title="Ocultar de esta lista sin borrar de la base de datos">👁️‍🗨️ Ocultar</button>
+                </div>`}
             </div>`;
         }).join('');
     } catch (_) {
@@ -1561,10 +1572,16 @@ window.resolverSolicitudResetPassword = async function(id, resolucion, tipo = 'P
                     card.innerHTML = isUserResp ? `
                     <div style="color:#5dade2; font-weight:800; font-size:0.82rem; margin-bottom:6px;">✅ Recordatorio listo para @${data.usuario}</div>
                     <div style="font-size:0.74rem; color:var(--text-muted); margin-bottom:8px;">Texto copiado al portapapeles. Destinatario: <b>${data.correo}</b></div>
-                    <a href="${mailtoUrl}" style="display:inline-block; padding:6px 12px; border-radius:6px; background:#3498db; color:#fff; font-weight:800; font-size:0.75rem; text-decoration:none;">✉️ Abrir correo para enviar</a>` : `
+                    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                        <a href="${mailtoUrl}" style="display:inline-block; padding:6px 12px; border-radius:6px; background:#3498db; color:#fff; font-weight:800; font-size:0.75rem; text-decoration:none;">✉️ Abrir correo para enviar</a>
+                        <button type="button" onclick="window.resolverSolicitudResetPassword(${id}, 'OCULTAR', 'USUARIO')" style="padding:6px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:rgba(255,255,255,0.06); color:var(--text-muted); font-weight:700; font-size:0.75rem; cursor:pointer;">👁️‍🗨️ Ocultar</button>
+                    </div>` : `
                     <div style="color:#2ecc71; font-weight:800; font-size:0.82rem; margin-bottom:6px;">✅ Clave temporal asignada a @${data.usuario}: <code>${data.new_password}</code></div>
                     <div style="font-size:0.74rem; color:var(--text-muted); margin-bottom:8px;">Texto copiado al portapapeles. Envíalo únicamente a su correo registrado: <b>${data.correo}</b></div>
-                    <a href="${mailtoUrl}" style="display:inline-block; padding:6px 12px; border-radius:6px; background:var(--secondary-color); color:#000; font-weight:800; font-size:0.75rem; text-decoration:none;">✉️ Abrir correo para enviar</a>`;
+                    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                        <a href="${mailtoUrl}" style="display:inline-block; padding:6px 12px; border-radius:6px; background:var(--secondary-color); color:#000; font-weight:800; font-size:0.75rem; text-decoration:none;">✉️ Abrir correo para enviar</a>
+                        <button type="button" onclick="window.resolverSolicitudResetPassword(${id}, 'OCULTAR', 'PASSWORD')" style="padding:6px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.2); background:rgba(255,255,255,0.06); color:var(--text-muted); font-weight:700; font-size:0.75rem; cursor:pointer;">👁️‍🗨️ Ocultar</button>
+                    </div>`;
                 }
                 if (isUserResp) {
                     try { window.location.href = mailtoUrl; } catch (_) {}
