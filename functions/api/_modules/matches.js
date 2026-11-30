@@ -200,7 +200,8 @@ export async function handleMatches(action, ctx) {
             if (usuario && password) {
                 const user = await getAuthUser();
                 if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
-                const adminCheck = await db.prepare('SELECT "Admin Web", "Permiso_MVP", "Permiso_Resultados" FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(usuario).first();
+                const canonicalUser = user.Usuario || usuario;
+                const adminCheck = await db.prepare('SELECT "Admin Web", "Permiso_MVP", "Permiso_Resultados" FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(canonicalUser).first();
                 const isAdmin = adminCheck && adminCheck["Admin Web"] === "X";
                 const hasPerm = adminCheck && (adminCheck["Permiso_MVP"] === "X" || !!adminCheck["Permiso_Resultados"]);
                 if (!isAdmin && !hasPerm) {
@@ -262,36 +263,35 @@ export async function handleMatches(action, ctx) {
         const user = await getAuthUser();
         if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
 
-        const adminCheck = await db.prepare('SELECT "Admin Web", "Permiso_MVP", "Permiso_Resultados" FROM "Insignias" WHERE "Usuario" = ?').bind(usuario).first();
+        const canonicalUser = user.Usuario || usuario;
+        const adminCheck = await db.prepare('SELECT "Admin Web", "Permiso_MVP", "Permiso_Resultados" FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(canonicalUser).first();
         const isAdmin = adminCheck && adminCheck["Admin Web"] === "X";
         const hasMvpPerm = adminCheck && (adminCheck["Admin Web"] === "X" || adminCheck["Permiso_MVP"] === "X");
         const resPermStr = (adminCheck && adminCheck["Permiso_Resultados"]) ? adminCheck["Permiso_Resultados"] : "";
         
         // Verificar si tiene permiso de resultados para este partido
-        let canEditMatch = isAdmin;
+        let canEditResults = isAdmin;
         let preloadedMatchRow = null;
-        if (!canEditMatch && resPermStr) {
+        if (!canEditResults && resPermStr) {
             if (resPermStr === "TODOS" || resPermStr === "X") {
-                canEditMatch = true;
+                canEditResults = true;
             } else {
                 preloadedMatchRow = await db.prepare('SELECT "Equipo_Local", "Rival", "Categoria" FROM "Ajustes" WHERE "ID_Partido" = ?').bind(id_partido).first();
                 if (preloadedMatchRow) {
                     const eqLoc = (preloadedMatchRow["Equipo_Local"] || "").toLowerCase();
                     const eqRiv = (preloadedMatchRow["Rival"] || "").toLowerCase();
-                    const pList = resPermStr.toLowerCase().split(',').map(s => s.trim());
+                    const pList = resPermStr.toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
                     if (pList.some(p => eqLoc.includes(p) || eqRiv.includes(p))) {
-                        canEditMatch = true;
+                        canEditResults = true;
                     }
                 }
             }
         }
         
         const isMvpAction = (mvp_candidatos !== undefined || body.mvp_visible !== undefined || mvp_oficial !== undefined);
-        if (!canEditMatch && hasMvpPerm && isMvpAction) {
-            canEditMatch = true;
-        }
+        const canEditMvp = Boolean(hasMvpPerm && isMvpAction);
 
-        if (!canEditMatch) {
+        if (!canEditResults && !canEditMvp) {
             return jsonResponse({ status: 'error', message: 'No tienes permisos para modificar los resultados o datos de este equipo/partido.' }, 403);
         }
 
@@ -306,7 +306,7 @@ export async function handleMatches(action, ctx) {
             const exist = await db.prepare('SELECT * FROM "Resultados_Oficiales" WHERE "ID Partido" = ?').bind(id_partido).first();
             
             const buildSaveStmt = () => {
-                if (!isMvpAction) {
+                if (!canEditMvp) {
                     if (exist) {
                         const finalSets = (sets !== undefined) ? (sets || '') : (exist["Sets Oficial"] || '');
                         const finalParc = (parciales !== undefined) ? (parciales || '') : (exist["Parciales Oficial"] || '');
@@ -314,25 +314,25 @@ export async function handleMatches(action, ctx) {
                         const finalActaStr = (finalActa !== undefined) ? finalActa : (exist["Acta"] || '');
                         const finalStatsStr = (finalStats !== undefined) ? finalStats : (exist["Stats"] || '');
                         return db.prepare('UPDATE "Resultados_Oficiales" SET "Sets Oficial" = ?, "Parciales Oficial" = ?, "Streaming" = ?, "Acta" = ?, "Stats" = ?, "actualizado_por" = ?, "actualizado_ts" = ?, "actualizado_fecha" = ? WHERE "ID Partido" = ?')
-                            .bind(finalSets, finalParc, finalStream, finalActaStr, finalStatsStr, usuario, nowTs, nowFechaHora, id_partido);
+                            .bind(finalSets, finalParc, finalStream, finalActaStr, finalStatsStr, canonicalUser, nowTs, nowFechaHora, id_partido);
                     }
                     return db.prepare('INSERT INTO "Resultados_Oficiales" ("ID Partido", "Sets Oficial", "Parciales Oficial", "Streaming", "Acta", "Stats", "actualizado_por", "actualizado_ts", "actualizado_fecha") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-                        .bind(id_partido, sets || '', parciales || '', streaming || '', finalActa || '', finalStats || '', usuario, nowTs, nowFechaHora);
+                        .bind(id_partido, sets || '', parciales || '', streaming || '', finalActa || '', finalStats || '', canonicalUser, nowTs, nowFechaHora);
                 }
 
                 if (exist) {
-                    const finalSets = (sets !== undefined) ? (sets || '') : (exist["Sets Oficial"] || '');
-                    const finalParc = (parciales !== undefined) ? (parciales || '') : (exist["Parciales Oficial"] || '');
-                    const finalStream = (streaming !== undefined) ? (streaming || '') : (exist["Streaming"] || '');
+                    const finalSets = (canEditResults && sets !== undefined) ? (sets || '') : (exist["Sets Oficial"] || '');
+                    const finalParc = (canEditResults && parciales !== undefined) ? (parciales || '') : (exist["Parciales Oficial"] || '');
+                    const finalStream = (canEditResults && streaming !== undefined) ? (streaming || '') : (exist["Streaming"] || '');
                     const finalCand = (mvp_candidatos !== undefined) ? candStr : (exist["mvp_candidatos"] || '');
 
                     let sql = 'UPDATE "Resultados_Oficiales" SET "Sets Oficial" = ?, "Parciales Oficial" = ?, "Streaming" = ?, "mvp_candidatos" = ?, "actualizado_por" = ?, "actualizado_ts" = ?, "actualizado_fecha" = ?';
-                    const params = [finalSets, finalParc, finalStream, finalCand, usuario, nowTs, nowFechaHora];
-                    if (finalActa !== undefined) {
+                    const params = [finalSets, finalParc, finalStream, finalCand, canonicalUser, nowTs, nowFechaHora];
+                    if (canEditResults && finalActa !== undefined) {
                         sql += ', "Acta" = ?';
                         params.push(finalActa);
                     }
-                    if (finalStats !== undefined) {
+                    if (canEditResults && finalStats !== undefined) {
                         sql += ', "Stats" = ?';
                         params.push(finalStats);
                     }
@@ -366,11 +366,11 @@ export async function handleMatches(action, ctx) {
                 const pubTs = (mvp_publicacion_ts !== undefined) ? (parseInt(mvp_publicacion_ts) || 0) : 0;
                 const cierreTs = (mvp_cierre_votacion_ts !== undefined) ? (parseInt(mvp_cierre_votacion_ts) || 0) : 0;
                 return db.prepare('INSERT INTO "Resultados_Oficiales" ("ID Partido", "Sets Oficial", "Parciales Oficial", "Streaming", "Acta", "Stats", "mvp_candidatos", "mvp_oficial", "mvp_stats", "mvp_visible", "mvp_proclamado_ts", "mvp_cierre_votacion_ts", "mvp_publicacion_ts", "actualizado_por", "actualizado_ts", "actualizado_fecha") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-                    .bind(id_partido, sets || '', parciales || '', streaming || '', finalActa || '', finalStats || '', candStr, mvp_oficial || '', statsStr, visibleVal, proclamadoTs, cierreTs, pubTs, usuario, nowTs, nowFechaHora);
+                    .bind(id_partido, canEditResults ? (sets || '') : '', canEditResults ? (parciales || '') : '', canEditResults ? (streaming || '') : '', canEditResults ? (finalActa || '') : '', canEditResults ? (finalStats || '') : '', candStr, mvp_oficial || '', statsStr, visibleVal, proclamadoTs, cierreTs, pubTs, canonicalUser, nowTs, nowFechaHora);
             };
 
             const postStmts = [buildSaveStmt()];
-            if (sets) postStmts.push(db.prepare('UPDATE "Ajustes" SET "Estado" = \'CERRADO\' WHERE "ID_Partido" = ?').bind(id_partido));
+            if (canEditResults && sets) postStmts.push(db.prepare('UPDATE "Ajustes" SET "Estado" = \'CERRADO\' WHERE "ID_Partido" = ?').bind(id_partido));
             postStmts.push(db.prepare("DELETE FROM Cache_App WHERE clave LIKE 'userPointsInLiga%' OR clave LIKE 'statsLigas%'"));
             if (visibleVal === 0) {
                 postStmts.push(db.prepare("DELETE FROM Cache_App WHERE clave = ?").bind('NOTIF_MVP_OPEN_' + id_partido));

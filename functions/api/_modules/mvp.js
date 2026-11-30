@@ -117,18 +117,26 @@ function isSchemaMissingErr(err) {
     return msg.includes('no such table') || msg.includes('no such column') || msg.includes('has no column');
 }
 
+async function requireMvpPermission(ctx, deniedMsg) {
+    const { db, usuario, getAuthUser } = ctx;
+    const user = await getAuthUser();
+    if (!user) return { error: jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401) };
+
+    const canonicalUser = user.Usuario || usuario;
+    const adminCheck = await db.prepare('SELECT "Admin Web", "Permiso_MVP" FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(canonicalUser).first();
+    const hasMvpPerm = adminCheck && (adminCheck["Admin Web"] === "X" || adminCheck["Permiso_MVP"] === "X");
+    if (!hasMvpPerm) return { error: jsonResponse({ status: 'error', message: deniedMsg }, 403) };
+    return { user, canonicalUser };
+}
+
 export async function handleMvp(action, ctx) {
-    const { db, body, usuario, getAuthUser } = ctx;
+    const { db, body, usuario, getAuthUser, invalidateIsolateCache } = ctx;
 
     // ADMIN: GUARDAR / PROGRAMAR HORARIOS DE CIERRE DE VOTACIÓN Y PUBLICACIÓN DEL MVP
     if (action === 'set_mvp_publicacion_ts') {
         const { id_partido, mvp_publicacion_ts, mvp_cierre_votacion_ts } = body;
-        const user = await getAuthUser();
-        if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
-
-        const adminCheck = await db.prepare('SELECT "Admin Web", "Permiso_MVP" FROM "Insignias" WHERE "Usuario" = ?').bind(usuario).first();
-        const hasMvpPerm = adminCheck && (adminCheck["Admin Web"] === "X" || adminCheck["Permiso_MVP"] === "X");
-        if (!hasMvpPerm) return jsonResponse({ status: 'error', message: 'No tienes permisos para configurar el MVP.' }, 403);
+        const perm = await requireMvpPermission(ctx, 'No tienes permisos para configurar el MVP.');
+        if (perm.error) return perm.error;
 
         const pubTs = parseInt(mvp_publicacion_ts) || 0;
         const cierreTs = parseInt(mvp_cierre_votacion_ts) || 0;
@@ -168,18 +176,15 @@ export async function handleMvp(action, ctx) {
             }
         }
 
+        if (typeof invalidateIsolateCache === 'function') invalidateIsolateCache();
         return jsonResponse({ status: 'success', message: 'Horarios de votación y publicación guardados con éxito', mvp_cierre_votacion_ts: cierreTs, mvp_publicacion_ts: pubTs });
     }
 
     // ADMIN: SET MVP OFICIAL DE JORNADA / PARTIDO
     if (action === 'set_mvp_oficial') {
         const { id_partido, mvp_oficial, mvp_stats, mvp_publicacion_ts } = body;
-        const user = await getAuthUser();
-        if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
-
-        const adminCheck = await db.prepare('SELECT "Admin Web", "Permiso_MVP" FROM "Insignias" WHERE "Usuario" = ?').bind(usuario).first();
-        const hasMvpPerm = adminCheck && (adminCheck["Admin Web"] === "X" || adminCheck["Permiso_MVP"] === "X");
-        if (!hasMvpPerm) return jsonResponse({ status: 'error', message: 'No tienes permisos para proclamar el MVP.' }, 403);
+        const perm = await requireMvpPermission(ctx, 'No tienes permisos para proclamar el MVP.');
+        if (perm.error) return perm.error;
 
         const statsStr = Array.isArray(mvp_stats) ? JSON.stringify(mvp_stats) : (mvp_stats || '');
         const proclamadoTs = (mvp_oficial && String(mvp_oficial).trim() !== '') ? Date.now() : 0;
@@ -223,6 +228,8 @@ export async function handleMvp(action, ctx) {
                 await db.prepare('UPDATE "Notificaciones" SET "Activa" = 0 WHERE "Titulo" LIKE \'%MVP VALCYL%\'').run();
             } catch(e) {}
         }
+
+        if (typeof invalidateIsolateCache === 'function') invalidateIsolateCache();
 
         return jsonResponse({ 
             status: 'success', 
@@ -314,11 +321,8 @@ export async function handleMvp(action, ctx) {
     // ADMIN: OBTENER RECUENTO DE VOTOS MVP DE UN PARTIDO
     if (action === 'get_mvp_votos_summary') {
         const { id_partido } = body;
-        const user = await getAuthUser();
-        if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
-        const adminCheck = await db.prepare('SELECT "Admin Web", "Permiso_MVP" FROM "Insignias" WHERE "Usuario" = ?').bind(usuario).first();
-        const hasMvpPerm = adminCheck && (adminCheck["Admin Web"] === "X" || adminCheck["Permiso_MVP"] === "X");
-        if (!hasMvpPerm) return jsonResponse({ status: 'error', message: 'No tienes permisos para ver el recuento de MVP.' }, 403);
+        const perm = await requireMvpPermission(ctx, 'No tienes permisos para ver el recuento de MVP.');
+        if (perm.error) return perm.error;
 
         const { results: rawVotos } = await db.prepare('SELECT jugador, COUNT(*) as total FROM MVP_Votos WHERE id_partido = ? GROUP BY jugador ORDER BY total DESC').bind(id_partido).all();
         const votosMerged = buildMvpVotesRecuento([], rawVotos || []).sort((a, b) => (b.total || 0) - (a.total || 0));
@@ -328,11 +332,8 @@ export async function handleMvp(action, ctx) {
     // ADMIN: GESTIONAR PLANTILLA SUPERLIGA 2 MASCULINO
     if (action === 'save_plantilla_superliga') {
         const { jugadores } = body;
-        const user = await getAuthUser();
-        if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
-        const adminCheck = await db.prepare('SELECT "Admin Web", "Permiso_MVP" FROM "Insignias" WHERE "Usuario" = ?').bind(usuario).first();
-        const hasMvpPerm = adminCheck && (adminCheck["Admin Web"] === "X" || adminCheck["Permiso_MVP"] === "X");
-        if (!hasMvpPerm) return jsonResponse({ status: 'error', message: 'No tienes permisos para modificar la plantilla o MVP.' }, 403);
+        const perm = await requireMvpPermission(ctx, 'No tienes permisos para modificar la plantilla o MVP.');
+        if (perm.error) return perm.error;
 
         if (Array.isArray(jugadores)) {
             const nowTs = Date.now();
@@ -374,6 +375,7 @@ export async function handleMvp(action, ctx) {
                 }
             }
         }
+        if (typeof invalidateIsolateCache === 'function') invalidateIsolateCache();
         return jsonResponse({ status: 'success', message: 'Plantilla de Superliga 2 Masculino actualizada con éxito.' });
     }
 

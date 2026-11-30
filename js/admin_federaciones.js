@@ -2,6 +2,14 @@
 // ORGANIZACIÓN POR TEMAS Y BÚSQUEDA RÁPIDA DE LA INTRANET ADMIN
 // ==========================================================================
 window.cambiarAdminCategoria = function(catName, keepSearch = false) {
+    const roles = window._userAdminRoles;
+    if (roles && !roles.isAdmin) {
+        if (typeof window.aplicarVisibilidadIntranet === 'function') {
+            window.aplicarVisibilidadIntranet();
+        }
+        return;
+    }
+
     if (!keepSearch) {
         const searchInput = document.getElementById('adminQuickSearch');
         if (searchInput && searchInput.value) {
@@ -61,6 +69,13 @@ window.cambiarAdminCategoria = function(catName, keepSearch = false) {
 };
 
 window.filtrarHerramientasAdmin = function(query) {
+    const roles = window._userAdminRoles;
+    if (roles && !roles.isAdmin) {
+        if (typeof window.aplicarVisibilidadIntranet === 'function') {
+            window.aplicarVisibilidadIntranet();
+        }
+        return;
+    }
     const q = (query || '').trim().toLowerCase();
     const clearBtn = document.getElementById('adminQuickSearchClear');
     if (clearBtn) clearBtn.style.display = q ? 'block' : 'none';

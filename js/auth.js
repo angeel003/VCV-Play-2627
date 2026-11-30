@@ -632,6 +632,8 @@ if (btnGuestEl) btnGuestEl.addEventListener('click', function(e) {
             }
 
             // Hide other UI sections not meant for guests
+            window._userAdminRoles = { isAdmin: false, hasPermisoMvp: false, hasPermisoResultados: false };
+            window._userPermisoResultados = '';
             const admPanel = document.getElementById('adminPanelWrapper');
             if (admPanel) admPanel.style.display = 'none';
             const btnSub = document.getElementById('btnSubmit');
@@ -855,7 +857,11 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
             if (data.correo) { let emlDisp = document.getElementById('currentEmailDisplay'); let emlTxt = document.getElementById('currentEmailText'); if(emlDisp && emlTxt) { emlDisp.style.display = 'block'; emlTxt.innerText = data.correo; } }
             let handleEl = document.getElementById('h2-user-handle'); if(handleEl) handleEl.innerText = "@" + usr;
 
-            let misInsignias = data.insignias[usr] || [];
+            let misInsignias = (data.insignias && data.insignias[usr]) ? data.insignias[usr] : [];
+            if (misInsignias.length === 0 && data.insignias) {
+                const badgeUsrKey = Object.keys(data.insignias).find(k => k && k.toLowerCase() === String(usr || '').toLowerCase());
+                if (badgeUsrKey) misInsignias = data.insignias[badgeUsrKey] || [];
+            }
             let insigniasH2Html = "";
             let isAdmin = false;
             let hasPermisoMvp = false;
@@ -880,7 +886,57 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
             let badgesEl = document.getElementById('h2-user-badges'); if(badgesEl) badgesEl.innerHTML = insigniasH2Html;
 
             let canAccessIntranet = isAdmin || hasPermisoMvp || hasPermisoResultados;
+            window._userAdminRoles = { isAdmin, hasPermisoMvp, hasPermisoResultados };
             window._userPermisoResultados = isAdmin ? 'TODOS' : (hasPermisoResultados ? permisoResultadosVal : '');
+
+            window.aplicarVisibilidadIntranet = function() {
+                const roles = window._userAdminRoles || { isAdmin: false, hasPermisoMvp: false, hasPermisoResultados: false };
+                const canAccess = roles.isAdmin || roles.hasPermisoMvp || roles.hasPermisoResultados;
+                const admW = document.getElementById('adminPanelWrapper');
+                if (!canAccess) {
+                    if (admW) admW.style.display = "none";
+                    return;
+                }
+                if (admW) admW.style.display = "block";
+
+                const catNav = document.getElementById('adminCategoryNav');
+                const searchCont = document.getElementById('adminQuickSearchContainer');
+                const catInfo = document.getElementById('adminCatInfoText');
+                const noRes = document.getElementById('adminSearchNoResults');
+                const allCollapsibles = document.querySelectorAll('#adminMainDetails details.admin-collapsible');
+                const catPanels = document.querySelectorAll('.admin-category-panel');
+
+                if (roles.isAdmin) {
+                    if (catNav) catNav.style.display = 'block';
+                    if (searchCont) searchCont.style.display = 'block';
+                    if (catInfo) catInfo.style.display = 'block';
+                    allCollapsibles.forEach(sec => { sec.style.display = "block"; });
+                    return;
+                }
+
+                // Usuario con permisos limitados (solo MVP y/o Resultados): ocultar navegación y paneles de administrador
+                if (catNav) catNav.style.display = 'none';
+                if (searchCont) searchCont.style.display = 'none';
+                if (catInfo) catInfo.style.display = 'none';
+                if (noRes) noRes.style.display = 'none';
+
+                catPanels.forEach(p => {
+                    const isPartidos = (p.getAttribute('data-admin-cat') === 'partidos');
+                    p.style.display = isPartidos ? 'block' : 'none';
+                    const header = p.querySelector('.admin-category-header');
+                    if (header) header.style.display = 'none';
+                });
+
+                allCollapsibles.forEach(sec => {
+                    if (sec.id === 'secAdminMvp' && roles.hasPermisoMvp) {
+                        sec.style.display = "block";
+                    } else if (sec.id === 'secAdminResultados' && roles.hasPermisoResultados) {
+                        sec.style.display = "block";
+                    } else {
+                        sec.style.display = "none";
+                    }
+                });
+            };
 
             const admWrap = document.getElementById('adminPanelWrapper');
             if (canAccessIntranet) {
@@ -889,7 +945,7 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
                 const badgeEl = document.getElementById('adminRootBadge');
                 if (isAdmin) {
                     if (titleEl) titleEl.innerText = "Intranet Administrador";
-                    if (badgeEl) { badgeEl.innerText = "ROOT"; badgeEl.style.background = "#e67e22"; }
+                    if (badgeEl) { badgeEl.innerText = "ROOT"; badgeEl.style.background = "#e67e22"; badgeEl.style.color = "#fff"; }
                 } else if (hasPermisoMvp && hasPermisoResultados) {
                     if (titleEl) titleEl.innerText = "Gestión de Partidos y MVP";
                     if (badgeEl) { badgeEl.innerText = "GESTOR"; badgeEl.style.background = "var(--secondary-color)"; badgeEl.style.color = "#000"; }
@@ -898,59 +954,28 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
                     if (badgeEl) { badgeEl.innerText = "MVP"; badgeEl.style.background = "var(--secondary-color)"; badgeEl.style.color = "#000"; }
                 } else if (hasPermisoResultados) {
                     if (titleEl) titleEl.innerText = "Gestor de Resultados y Enlaces";
-                    if (badgeEl) { badgeEl.innerText = "RESULTADOS"; badgeEl.style.background = "#3498db"; }
+                    if (badgeEl) { badgeEl.innerText = "RESULTADOS"; badgeEl.style.background = "#3498db"; badgeEl.style.color = "#fff"; }
                 }
 
-                const allCollapsibles = document.querySelectorAll('#adminMainDetails details.admin-collapsible');
-                allCollapsibles.forEach(sec => {
-                    if (isAdmin) {
-                        sec.style.display = "block";
-                    } else {
-                        if (sec.id === 'secAdminMvp' && hasPermisoMvp) {
-                            sec.style.display = "block";
-                        } else if (sec.id === 'secAdminResultados' && hasPermisoResultados) {
-                            sec.style.display = "block";
-                        } else {
-                            sec.style.display = "none";
-                        }
-                    }
-                });
+                window.aplicarVisibilidadIntranet();
 
-                // Cargar js/admin.js bajo demanda (Lazy Loading) únicamente para usuarios con permisos
+                // Cargar js/admin.js bajo demanda únicamente para usuarios con permisos
                 if (typeof window.loadAdminScript === 'function') {
                     window.loadAdminScript().then(function() {
-                        if (typeof window.cambiarAdminCategoria === 'function') {
+                        if (isAdmin && typeof window.cambiarAdminCategoria === 'function') {
                             let savedTab = 'usuarios';
                             try { savedTab = sessionStorage.getItem('vcv_admin_tab') || 'usuarios'; } catch(e) {}
                             window.cambiarAdminCategoria(savedTab);
+                        } else if (typeof window.aplicarVisibilidadIntranet === 'function') {
+                            window.aplicarVisibilidadIntranet();
                         }
                     });
                 }
 
-                // Sincronizar categorías temáticas del panel admin
-                if (isAdmin) {
-                    const catNav = document.getElementById('adminCategoryNav');
-                    const searchCont = document.getElementById('adminQuickSearchContainer');
-                    const catInfo = document.getElementById('adminCatInfoText');
-                    if (catNav) catNav.style.display = 'block';
-                    if (searchCont) searchCont.style.display = 'block';
-                    if (catInfo) catInfo.style.display = 'block';
-                    if (typeof window.cambiarAdminCategoria === 'function') {
-                        let savedTab = 'usuarios';
-                        try { savedTab = sessionStorage.getItem('vcv_admin_tab') || 'usuarios'; } catch(e) {}
-                        window.cambiarAdminCategoria(savedTab);
-                    }
-                } else if (hasPermisoMvp || hasPermisoResultados) {
-                    const catNav = document.getElementById('adminCategoryNav');
-                    const searchCont = document.getElementById('adminQuickSearchContainer');
-                    const catInfo = document.getElementById('adminCatInfoText');
-                    if (catNav) catNav.style.display = 'none';
-                    if (searchCont) searchCont.style.display = 'none';
-                    if (catInfo) catInfo.style.display = 'none';
-                    const catPanels = document.querySelectorAll('.admin-category-panel');
-                    catPanels.forEach(p => {
-                        p.style.display = (p.getAttribute('data-admin-cat') === 'partidos') ? 'block' : 'none';
-                    });
+                if (isAdmin && typeof window.cambiarAdminCategoria === 'function') {
+                    let savedTab = 'usuarios';
+                    try { savedTab = sessionStorage.getItem('vcv_admin_tab') || 'usuarios'; } catch(e) {}
+                    window.cambiarAdminCategoria(savedTab);
                 }
             } else {
                 if (admWrap) admWrap.style.display = "none";

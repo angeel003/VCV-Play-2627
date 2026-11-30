@@ -1651,16 +1651,17 @@ export async function handleAdmin(action, ctx) {
         const { target_usuario, permiso_mvp, permiso_resultados } = body;
         const user = await getAuthUser();
         if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
-        const adminCheck = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE "Usuario" = ?').bind(usuario).first();
+        const canonicalAdmin = user.Usuario || usuario;
+        const adminCheck = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(canonicalAdmin).first();
         if (!adminCheck || adminCheck["Admin Web"] !== "X") return jsonResponse({ status: 'error', message: 'No tienes permisos de administrador.' }, 403);
 
         if (!target_usuario) return jsonResponse({ status: 'error', message: 'Usuario objetivo no especificado' }, 400);
 
-        const existIns = await db.prepare('SELECT * FROM "Insignias" WHERE "Usuario" = ?').bind(target_usuario).first();
+        const existIns = await db.prepare('SELECT "Usuario" FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(target_usuario).first();
         if (!existIns) {
             await db.prepare('INSERT INTO "Insignias" ("Usuario", "Permiso_MVP", "Permiso_Resultados") VALUES (?, ?, ?)').bind(target_usuario, permiso_mvp || '', permiso_resultados || '').run();
         } else {
-            await db.prepare('UPDATE "Insignias" SET "Permiso_MVP" = ?, "Permiso_Resultados" = ? WHERE "Usuario" = ?').bind(permiso_mvp || '', permiso_resultados || '', target_usuario).run();
+            await db.prepare('UPDATE "Insignias" SET "Permiso_MVP" = ?, "Permiso_Resultados" = ? WHERE lower("Usuario") = lower(?)').bind(permiso_mvp || '', permiso_resultados || '', existIns.Usuario || target_usuario).run();
         }
 
         return jsonResponse({ status: 'success', message: `Permisos actualizados para @${target_usuario}` });

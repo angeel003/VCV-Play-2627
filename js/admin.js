@@ -362,14 +362,15 @@ window.agregarJugadorPlantilla = function() {
         if (d && d.status === 'success') {
             mostrarToast("¡Jugador añadido a la plantilla en la base de datos!");
         } else {
-            mostrarToast(d && d.message ? d.message : "Guardado localmente.");
+            alert("Error: " + ((d && d.message) || "No se pudo guardar el jugador en la base de datos."));
+            mostrarToast("❌ " + ((d && d.message) || "Error al guardar plantilla"));
         }
         renderAdminPlantillaMvp();
         if (typeof window.populateDirectMvpBoxes === 'function') window.populateDirectMvpBoxes();
     })
     .catch(err => {
         if (addBtn) { addBtn.disabled = false; addBtn.innerText = "➕ Guardar Jugador en Plantilla"; }
-        mostrarToast("Jugador guardado localmente.");
+        mostrarToast("❌ Error de conexión al guardar la plantilla.");
     });
 };
 
@@ -632,6 +633,11 @@ window.guardarSoloHoraPublicacionMvp = function(e) {
     .then(r => r.json())
     .then(d => {
         if (btn) { btn.disabled = false; btn.innerText = "💾 Guardar Horarios de Votación y Publicación"; }
+        if (!d || d.status !== 'success') {
+            alert("Error: " + ((d && d.message) || "No se pudieron guardar los horarios en la base de datos."));
+            mostrarToast("❌ " + ((d && d.message) || "Error al guardar horarios"));
+            return;
+        }
         mostrarToast("¡Horarios de cierre y publicación guardados con éxito!");
         if (typeof window.actualizarBannerEstadoMvp === 'function') {
             window.actualizarBannerEstadoMvp(pObj);
@@ -642,13 +648,7 @@ window.guardarSoloHoraPublicacionMvp = function(e) {
     })
     .catch(err => {
         if (btn) { btn.disabled = false; btn.innerText = "💾 Guardar Horarios de Votación y Publicación"; }
-        mostrarToast("Horarios guardados localmente");
-        if (typeof window.actualizarBannerEstadoMvp === 'function') {
-            window.actualizarBannerEstadoMvp(pObj);
-        }
-        if (typeof window.renderCarteleraHTML === 'function') {
-            window.renderCarteleraHTML(window.appData);
-        }
+        mostrarToast("❌ Error de conexión al guardar horarios.");
     });
 };
 
@@ -958,9 +958,6 @@ window.cambiarVisibilidadVotacionMvp = function(hacerVisible) {
         pObj.mvp_visible = true;
         pObj.visibilidad = "MOSTRAR";
         pObj.permitido = true;
-        if (pObj.estado !== "CERRADO" && pObj.estado !== "FINALIZADO") pObj.estado = "CERRADO";
-        if (!pObj.oficial_sets) pObj.oficial_sets = "3-1";
-        if (!pObj.oficial_parciales) pObj.oficial_parciales = "25-21, 23-25, 25-18, 25-20";
         // Leer horarios configurados en pantalla o preestablecer por defecto
         const inputCierreEl = document.getElementById('adminMvpFechaCierre');
         const inputPubEl = document.getElementById('adminMvpFechaPublicacion');
@@ -1020,8 +1017,6 @@ window.cambiarVisibilidadVotacionMvp = function(hacerVisible) {
             usuario: currentUser,
             password: currentPassword,
             id_partido: idPart,
-            sets: pObj ? (pObj.oficial_sets || undefined) : undefined,
-            parciales: pObj ? (pObj.oficial_parciales || undefined) : undefined,
             mvp_candidatos: (cands.length >= 2 ? cands : (pObj.mvp_candidatos || [])),
             mvp_visible: hacerVisible,
             mvp_cierre_votacion_ts: pObj ? pObj.mvp_cierre_votacion_ts : undefined,
@@ -1035,7 +1030,8 @@ window.cambiarVisibilidadVotacionMvp = function(hacerVisible) {
         if (d && d.status === 'success') {
             mostrarToast(hacerVisible ? `¡Votación MVP (${cands.length} jugadores) publicada en Cartelera!` : "Votación MVP ocultada de Cartelera (votos conservados).");
         } else {
-            mostrarToast(d && d.message ? ("⚠️ " + d.message) : "Guardado con aviso");
+            alert("Error: " + ((d && d.message) || "No se pudo actualizar la votación MVP."));
+            mostrarToast("❌ " + ((d && d.message) || "Error al guardar MVP"));
         }
         if (typeof window.renderCarteleraHTML === 'function') {
             window.renderCarteleraHTML(window.appData);
@@ -1044,7 +1040,7 @@ window.cambiarVisibilidadVotacionMvp = function(hacerVisible) {
     .catch(err => {
         if (btn) { btn.disabled = false; btn.innerText = oldText; }
         console.error("Error al cambiar visibilidad MVP:", err);
-        mostrarToast(hacerVisible ? `Votación MVP (${cands.length} jugadores) guardada localmente.` : "Votación MVP ocultada localmente (votos conservados).");
+        mostrarToast("❌ Error de conexión al actualizar la votación MVP.");
         if (typeof window.renderCarteleraHTML === 'function') {
             window.renderCarteleraHTML(window.appData);
         }
@@ -1151,7 +1147,12 @@ window.guardarMvpOficial = function(e) {
     .then(r => r.json())
     .then(d => {
         if (btn) { btn.disabled = false; btn.innerText = "👑 Guardar Ganador MVP en BD"; }
-        if (d && Array.isArray(d.recuento)) {
+        if (!d || d.status !== 'success') {
+            alert("Error: " + ((d && d.message) || "No se pudo guardar el ganador MVP en la base de datos."));
+            mostrarToast("❌ " + ((d && d.message) || "Error al guardar MVP"));
+            return;
+        }
+        if (Array.isArray(d.recuento)) {
             [window.appData.equipos, window.appData.todos_partidos].forEach(arr => {
                 if (Array.isArray(arr)) {
                     arr.forEach(p => {
@@ -1186,16 +1187,7 @@ window.guardarMvpOficial = function(e) {
     })
     .catch(err => {
         if (btn) { btn.disabled = false; btn.innerText = "👑 Guardar Ganador MVP en BD"; }
-        mostrarToast("Ganador MVP guardado localmente");
-        if (typeof window.recalcularInsigniasMvpLocal === 'function') {
-            window.recalcularInsigniasMvpLocal();
-        }
-        if (typeof window.actualizarBannerEstadoMvp === 'function') {
-            window.actualizarBannerEstadoMvp(pObj);
-        }
-        if (typeof window.renderCarteleraHTML === 'function') {
-            window.renderCarteleraHTML(window.appData);
-        }
+        mostrarToast("❌ Error de conexión al guardar el ganador MVP.");
     });
 };
 
