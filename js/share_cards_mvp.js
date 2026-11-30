@@ -176,8 +176,10 @@ async function dibujarTarjetaMvpCanvas(ctx, W, H, uName, nReal, data) {
     const colW = W - 56 - colX; // 484px
     const noStatsCompact = (statsCount === 0);
 
-    // Eyebrow vectorial + título (cuando no hay estadísticas, bajamos el bloque a una altura media equilibrada)
-    const eyebrowY = noStatsCompact ? (isClubCard ? 398 : 374) : 282;
+    // Eyebrow vectorial + título (mantenemos el nombre más abajo y equilibrado según cuántas estadísticas haya)
+    const eyebrowY = noStatsCompact
+        ? (isClubCard ? 398 : 374)
+        : (statsCount <= 2 ? (isClubCard ? 356 : 334) : (isClubCard ? 320 : 302));
     const eyebrowText = focusVoteMode
         ? 'MI VOTO MVP VALCYL'
         : (isProclaimed
@@ -194,8 +196,8 @@ async function dibujarTarjetaMvpCanvas(ctx, W, H, uName, nReal, data) {
 
     // Nombre hero gigante (APODO)
     const displayApodo = String(primaryInfo ? primaryInfo.apodo : 'JUGADOR').toUpperCase();
-    const apodoY = noStatsCompact ? (isClubCard ? 488 : 462) : 368;
-    const apodoMaxSize = noStatsCompact ? (isClubCard ? 86 : 84) : 76;
+    const apodoY = eyebrowY + (noStatsCompact ? 90 : (statsCount <= 2 ? 86 : 84));
+    const apodoMaxSize = noStatsCompact ? (isClubCard ? 86 : 84) : (statsCount <= 2 ? 82 : 76);
     ctx.save();
     ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
     ctx.shadowBlur = 18;
@@ -220,7 +222,7 @@ async function dibujarTarjetaMvpCanvas(ctx, W, H, uName, nReal, data) {
     }
 
     // Separador fino en columna derecha
-    const ruleY = noStatsCompact ? (subY + 28) : 434;
+    const ruleY = subY + (noStatsCompact ? 28 : 26);
     const rRuleGrad = ctx.createLinearGradient(colX, 0, W - 56, 0);
     rRuleGrad.addColorStop(0, 'rgba(212, 175, 55, 0.55)');
     rRuleGrad.addColorStop(1, 'rgba(212, 175, 55, 0.08)');
@@ -314,26 +316,29 @@ async function dibujarTarjetaMvpCanvas(ctx, W, H, uName, nReal, data) {
         }
     }
 
-    const drawSplitKpiCell = (st, cx, cyCenter, cellW, compact) => {
+    const drawSplitKpiCell = (st, cx, cyCenter, cellW, maxValSize = 48, maxLblSize = 16) => {
         const raw = String(st).trim();
         const colonIdx = raw.indexOf(':');
         if (colonIdx > 0 && colonIdx < raw.length - 1) {
             const labelPart = raw.slice(0, colonIdx).trim().toUpperCase();
             const valPart = raw.slice(colonIdx + 1).trim();
-            ctx.fillStyle = '#ffffff';
-            ctx.textAlign = 'center';
-            drawTextFitted(ctx, valPart, cx, cyCenter + (compact ? 2 : 5), cellW - 22, compact ? 32 : 40, '900 "Space Grotesk", sans-serif', 16);
+            const lblY = cyCenter - Math.round(maxValSize * 0.42) - 4;
+            const valY = cyCenter + Math.round(maxValSize * 0.44);
             ctx.fillStyle = '#d4af37';
             ctx.textAlign = 'center';
-            drawTextFitted(ctx, labelPart, cx, cyCenter + (compact ? 25 : 33), cellW - 22, compact ? 13 : 15, '800 "Plus Jakarta Sans", sans-serif', 10);
+            drawTextFitted(ctx, labelPart, cx, lblY, cellW - 18, maxLblSize, '800 "Plus Jakarta Sans", sans-serif', 11);
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            drawTextFitted(ctx, valPart, cx, valY, cellW - 18, maxValSize, '900 "Space Grotesk", sans-serif', 18);
         } else {
             ctx.fillStyle = '#ffffff';
             ctx.textAlign = 'center';
-            drawTextFitted(ctx, raw, cx, cyCenter + 10, cellW - 22, compact ? 24 : 28, '900 "Space Grotesk", sans-serif', 13);
+            drawTextFitted(ctx, raw, cx, cyCenter + 10, cellW - 18, Math.round(maxValSize * 0.72), '900 "Space Grotesk", sans-serif', 15);
         }
     };
 
-    const kpiH = kpiBottom - kpiTop;
+    const kpiBottomSq = 746;
+    const kpiH = kpiBottomSq - kpiTop;
     if (statsCount === 0) {
         if (isClubCard) {
             const stStripY = ruleY + 18;
@@ -349,20 +354,24 @@ async function dibujarTarjetaMvpCanvas(ctx, W, H, uName, nReal, data) {
             drawTextFitted(ctx, 'ELEGIDO POR EL CLUB Y LA AFICIÓN', colX + 42, stStripY + 50, colW - 44, 14, '800 "Space Grotesk", sans-serif', 11);
         }
     } else if (statsCount === 1) {
-        drawSplitKpiCell(statsToShow[0], colX + colW / 2, kpiTop + Math.round(kpiH / 2) - 8, colW, false);
+        // 1 estadística: más abajo y bien grande
+        const cy1 = Math.max(kpiTop + 44, kpiBottomSq - Math.round(kpiH * 0.38));
+        drawSplitKpiCell(statsToShow[0], colX + colW / 2, cy1, colW, 64, 19);
     } else if (statsCount === 2) {
+        // 2 estadísticas: más abajo y grandes
         const halfColW = colW / 2;
-        const cyMid = kpiTop + Math.round(kpiH / 2) - 8;
-        drawSplitKpiCell(statsToShow[0], colX + halfColW * 0.5, cyMid, halfColW, false);
-        drawSplitKpiCell(statsToShow[1], colX + halfColW * 1.5, cyMid, halfColW, false);
+        const cyMid = Math.max(kpiTop + 42, kpiBottomSq - Math.round(kpiH * 0.40));
+        drawSplitKpiCell(statsToShow[0], colX + halfColW * 0.5, cyMid, halfColW, 52, 17);
+        drawSplitKpiCell(statsToShow[1], colX + halfColW * 1.5, cyMid, halfColW, 52, 17);
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
         ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(colX + halfColW, kpiTop + 26); ctx.lineTo(colX + halfColW, kpiBottom - 26); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(colX + halfColW, Math.max(kpiTop + 14, cyMid - 44)); ctx.lineTo(colX + halfColW, kpiBottomSq - 10); ctx.stroke();
     } else if (statsCount === 3) {
-        // 3 filas editoriales limpias separadas por hairlines (etiqueta izquierda, dato gigante derecha)
-        const rowH = Math.floor(kpiH / 3);
+        // 3 filas editoriales limpias separadas por hairlines (más abajo y letra más grande)
+        const blockTop = kpiTop + Math.min(20, Math.round(kpiH * 0.08));
+        const rowH = Math.floor((kpiBottomSq - blockTop) / 3);
         statsToShow.forEach((st, idx) => {
-            const ry = kpiTop + idx * rowH;
+            const ry = blockTop + idx * rowH;
             const cy = ry + rowH / 2;
             const raw = String(st).trim();
             const cIdx = raw.indexOf(':');
@@ -371,14 +380,14 @@ async function dibujarTarjetaMvpCanvas(ctx, W, H, uName, nReal, data) {
                 const val = raw.slice(cIdx + 1).trim();
                 ctx.fillStyle = '#d4af37';
                 ctx.textAlign = 'left';
-                drawTextFitted(ctx, lbl, colX + 4, cy + 5, colW * 0.44, 15, '900 "Space Grotesk", sans-serif', 11);
+                drawTextFitted(ctx, lbl, colX + 4, cy + 6, colW * 0.44, 16, '900 "Space Grotesk", sans-serif', 11);
                 ctx.fillStyle = '#ffffff';
                 ctx.textAlign = 'right';
-                drawTextFitted(ctx, val, colX + colW - 4, cy + 9, colW * 0.52, 30, '900 "Space Grotesk", sans-serif', 16);
+                drawTextFitted(ctx, val, colX + colW - 4, cy + 11, colW * 0.52, 34, '900 "Space Grotesk", sans-serif', 18);
             } else {
                 ctx.fillStyle = '#ffffff';
                 ctx.textAlign = 'left';
-                drawTextFitted(ctx, raw, colX + 4, cy + 7, colW - 8, 24, '900 "Space Grotesk", sans-serif', 14);
+                drawTextFitted(ctx, raw, colX + 4, cy + 8, colW - 8, 28, '900 "Space Grotesk", sans-serif', 15);
             }
             if (idx < 2) {
                 ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
@@ -387,22 +396,24 @@ async function dibujarTarjetaMvpCanvas(ctx, W, H, uName, nReal, data) {
             }
         });
     } else {
-        // 4 stats: cuadrícula abierta Swiss 2x2 en cruz (+)
+        // 4 stats: cuadrícula abierta Swiss 2x2 en cruz (+) más abajo y más legible
+        const blockTop = kpiTop + Math.min(18, Math.round(kpiH * 0.07));
+        const effH = kpiBottomSq - blockTop;
         const halfColW = colW / 2;
-        const midRowY = kpiTop + Math.round(kpiH / 2);
+        const midRowY = blockTop + Math.round(effH / 2);
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.13)';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(colX + 8, midRowY); ctx.lineTo(colX + colW - 8, midRowY);
-        ctx.moveTo(colX + halfColW, kpiTop + 10); ctx.lineTo(colX + halfColW, kpiBottom - 10);
+        ctx.moveTo(colX + halfColW, blockTop + 8); ctx.lineTo(colX + halfColW, kpiBottomSq - 8);
         ctx.stroke();
 
-        const r1Cy = kpiTop + Math.round(kpiH * 0.25) - 8;
-        const r2Cy = kpiTop + Math.round(kpiH * 0.75) - 8;
+        const r1Cy = blockTop + Math.round(effH * 0.25) - 6;
+        const r2Cy = blockTop + Math.round(effH * 0.75) - 6;
         statsToShow.forEach((st, idx) => {
             const c = idx % 2;
             const r = Math.floor(idx / 2);
-            drawSplitKpiCell(st, colX + halfColW * c + halfColW / 2, r === 0 ? r1Cy : r2Cy, halfColW, true);
+            drawSplitKpiCell(st, colX + halfColW * c + halfColW / 2, r === 0 ? r1Cy : r2Cy, halfColW, 38, 15);
         });
     }
 
@@ -661,8 +672,8 @@ async function dibujarTarjetaMvpStoryCanvas(ctx, W, H, data, uName, nReal) {
     // CAPA 3: JUGADOR HEROICO FUERA DE RECUADRO Y EN GRANDE
     const heroBoxTop = 376;
     const heroBoxH = isClubCard
-        ? (statsCount === 0 ? 872 : 832)
-        : (statsCount === 0 ? 824 : 788);
+        ? (statsCount === 0 ? 872 : (statsCount <= 2 ? 854 : 838))
+        : (statsCount === 0 ? 824 : (statsCount <= 2 ? 808 : 794));
     const heroFadeBottom = heroBoxTop + heroBoxH;
 
     const heroGlow = ctx.createRadialGradient(midX, heroBoxTop + heroBoxH * 0.40, 30, midX, heroBoxTop + heroBoxH * 0.44, 460);
@@ -691,8 +702,8 @@ async function dibujarTarjetaMvpStoryCanvas(ctx, W, H, data, uName, nReal) {
 
     // CAPA 4: TIPOGRAFÍA EDITORIAL PROTAGONISTA Y STATS ABIERTAS
     const typoStartY = isClubCard
-        ? (statsCount === 0 ? 1166 : 1126)
-        : (statsCount === 0 ? 1120 : 1084);
+        ? (statsCount === 0 ? 1166 : (statsCount <= 2 ? 1154 : 1138))
+        : (statsCount === 0 ? 1120 : (statsCount <= 2 ? 1110 : 1096));
 
     ctx.font = '900 20px "Space Grotesk", sans-serif';
     const eyebrowLabel = focusVoteMode
@@ -814,24 +825,26 @@ async function dibujarTarjetaMvpStoryCanvas(ctx, W, H, data, uName, nReal) {
     drawEditorialRule(ctx, 72, W - 72, kpiTopY, 0.50, 1.5, 0.08);
     drawEditorialRule(ctx, 72, W - 72, kpiBottomY, 0.50, 1.5, 0.08);
 
-    const drawOpenKpi = (st, cx, cyCenter, colW, isCompact) => {
+    const drawOpenKpi = (st, cx, cyCenter, colW, maxValSize = 52, maxLblSize = 18) => {
         const raw = String(st).trim();
         const colonIdx = raw.indexOf(':');
         if (colonIdx > 0 && colonIdx < raw.length - 1) {
             const labelPart = raw.slice(0, colonIdx).trim().toUpperCase();
             const valPart = raw.slice(colonIdx + 1).trim();
-
-            ctx.fillStyle = '#ffffff';
-            ctx.textAlign = 'center';
-            drawTextFitted(ctx, valPart, cx, cyCenter + (isCompact ? 4 : 6), colW - 28, isCompact ? 34 : 44, '900 "Space Grotesk", sans-serif', 18);
+            const lblY = cyCenter - Math.round(maxValSize * 0.42) - 4;
+            const valY = cyCenter + Math.round(maxValSize * 0.44);
 
             ctx.fillStyle = '#d4af37';
             ctx.textAlign = 'center';
-            drawTextFitted(ctx, labelPart, cx, cyCenter + (isCompact ? 29 : 38), colW - 28, isCompact ? 14 : 17, '800 "Plus Jakarta Sans", sans-serif', 11);
+            drawTextFitted(ctx, labelPart, cx, lblY, colW - 24, maxLblSize, '800 "Plus Jakarta Sans", sans-serif', 12);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            drawTextFitted(ctx, valPart, cx, valY, colW - 24, maxValSize, '900 "Space Grotesk", sans-serif', 20);
         } else {
             ctx.fillStyle = '#ffffff';
             ctx.textAlign = 'center';
-            drawTextFitted(ctx, raw, cx, cyCenter + 12, colW - 28, isCompact ? 25 : 30, '900 "Space Grotesk", sans-serif', 14);
+            drawTextFitted(ctx, raw, cx, cyCenter + 12, colW - 24, Math.round(maxValSize * 0.72), '900 "Space Grotesk", sans-serif', 16);
         }
     };
 
@@ -862,41 +875,45 @@ async function dibujarTarjetaMvpStoryCanvas(ctx, W, H, data, uName, nReal) {
         drawTextFitted(ctx, subEmpty, midX, midKpiY + 26, W - 180, 16, '800 "Space Grotesk", sans-serif', 11);
     } else if (statsCount <= 3) {
         const colW = (W - 144) / statsCount;
-        const centerY = kpiTopY + Math.round(kpiAreaH / 2) - 10;
+        const maxValSz = statsCount === 1 ? 76 : (statsCount === 2 ? 60 : 48);
+        const maxLblSz = statsCount === 1 ? 22 : (statsCount === 2 ? 19 : 17);
+        const centerY = Math.max(kpiTopY + 56, kpiBottomY - Math.round(kpiAreaH * 0.43));
         statsToShow.forEach((st, idx) => {
             const cx = 72 + colW * idx + colW / 2;
-            drawOpenKpi(st, cx, centerY, colW, false);
+            drawOpenKpi(st, cx, centerY, colW, maxValSz, maxLblSz);
             if (idx < statsCount - 1) {
                 const divX = 72 + colW * (idx + 1);
                 ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
                 ctx.lineWidth = 1.5;
                 ctx.beginPath();
-                ctx.moveTo(divX, kpiTopY + 24);
-                ctx.lineTo(divX, kpiBottomY - 24);
+                ctx.moveTo(divX, Math.max(kpiTopY + 18, centerY - 52));
+                ctx.lineTo(divX, kpiBottomY - 18);
                 ctx.stroke();
             }
         });
     } else {
         const halfW = (W - 144) / 2;
-        const midRowY = kpiTopY + Math.round(kpiAreaH / 2);
+        const blockTopY = kpiTopY + Math.min(20, Math.round(kpiAreaH * 0.08));
+        const effAreaH = kpiBottomY - blockTopY;
+        const midRowY = blockTopY + Math.round(effAreaH / 2);
 
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.13)';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(72 + 24, midRowY);
         ctx.lineTo(W - 72 - 24, midRowY);
-        ctx.moveTo(midX, kpiTopY + 14);
-        ctx.lineTo(midX, kpiBottomY - 14);
+        ctx.moveTo(midX, blockTopY + 10);
+        ctx.lineTo(midX, kpiBottomY - 10);
         ctx.stroke();
 
-        const row1Cy = kpiTopY + Math.round(kpiAreaH * 0.25) - 6;
-        const row2Cy = kpiTopY + Math.round(kpiAreaH * 0.75) - 6;
+        const row1Cy = blockTopY + Math.round(effAreaH * 0.25) - 6;
+        const row2Cy = blockTopY + Math.round(effAreaH * 0.75) - 6;
         statsToShow.forEach((st, idx) => {
             const col = idx % 2;
             const row = Math.floor(idx / 2);
             const cx = 72 + halfW * col + halfW / 2;
             const cy = row === 0 ? row1Cy : row2Cy;
-            drawOpenKpi(st, cx, cy, halfW, true);
+            drawOpenKpi(st, cx, cy, halfW, 40, 16);
         });
     }
 
