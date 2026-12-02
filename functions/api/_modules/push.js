@@ -562,12 +562,13 @@ export async function getNotificacionesPublicas(db, env = null, context = null, 
 
         const mvpExpireCutoff = Date.now() - 24 * 3600 * 1000;
         const unfreezeExpireCutoff = Date.now() - 10 * 3600 * 1000;
-        const wrappedExpiryTs = Date.parse('2026-12-02T00:00:00+01:00') + (14 * 24 * 60 * 60 * 1000);
+        const wrappedReleaseTs = Date.parse('2026-12-03T10:00:00+01:00');
+        const wrappedExpiryTs = wrappedReleaseTs + (14 * 24 * 60 * 60 * 1000);
         const nowMs = Date.now();
 
-        // Auto-publicar una única vez el aviso de VCV Play Wrapped 2026 disponible durante los primeros 14 días
+        // Auto-publicar una única vez el aviso de VCV Play Wrapped 2026 a partir de las 10:00 y durante 14 días
         const hasWrappedInVisible = rawRows.some(r => r && String(r.Titulo || '').toLowerCase().includes('wrapped 2026'));
-        if (!hasWrappedInVisible && nowMs < wrappedExpiryTs) {
+        if (!hasWrappedInVisible && nowMs >= wrappedReleaseTs && nowMs < wrappedExpiryTs) {
             try {
                 const existingAny = await db.prepare('SELECT 1 FROM "Notificaciones" WHERE lower("Titulo") LIKE \'%wrapped 2026%\' LIMIT 1').first().catch(() => null);
                 if (!existingAny) {
@@ -623,12 +624,20 @@ export async function getNotificacionesPublicas(db, env = null, context = null, 
                 activaVal = 0;
             }
 
-            // 4. WRAPPED 2026: Activa durante 14 días en la campanita
-            if (rowTitLower.includes('wrapped 2026') && activaVal === 1 && nowMs >= wrappedExpiryTs) {
-                needsWrappedExpire = true;
-                activaVal = 0;
+            // 4. WRAPPED 2026: Oculto hasta las 10:00 y activo durante 14 días a partir de esa hora
+            let rowTs = row.timestamp;
+            if (rowTitLower.includes('wrapped 2026')) {
+                if (nowMs < wrappedReleaseTs) {
+                    continue;
+                }
+                if (activaVal === 1 && nowMs >= wrappedExpiryTs) {
+                    needsWrappedExpire = true;
+                    activaVal = 0;
+                } else if (Number(rowTs || 0) < wrappedReleaseTs) {
+                    rowTs = wrappedReleaseTs;
+                }
             }
-            cleanRows.push(activaVal !== row.Activa ? { ...row, Activa: activaVal } : row);
+            cleanRows.push((activaVal !== row.Activa || rowTs !== row.timestamp) ? { ...row, timestamp: rowTs, Activa: activaVal } : row);
         }
 
         if (needsNullFix || needsMvpExpire || needsUnfreezeExpire || needsWrappedExpire || needsRecordatorioExpire || needsDeleteDirty) {

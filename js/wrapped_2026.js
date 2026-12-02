@@ -2,7 +2,7 @@
 // VCV PLAY WRAPPED 2026 · VISOR DE HISTORIAS + GENERADOR CANVAS 1080x1920
 // ============================================================================
 
-window.WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-02T00:00:00+01:00');
+window.WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-03T10:00:00+01:00');
 window.WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 window.WRAPPED_2026_BANNER_EXPIRY_TS = window.WRAPPED_2026_RELEASE_TS + (14 * 24 * 60 * 60 * 1000);
 window.WRAPPED_2026_CLIENT_SNAP_VERSION = 10;
@@ -20,16 +20,40 @@ function wrCleanMvpName(raw, dorsal) {
     return s || String(raw || '').trim();
 }
 
-window.isWrapped2026BannerActive = function(nowMs = Date.now()) {
-    return Number(nowMs) < window.WRAPPED_2026_BANNER_EXPIRY_TS;
+window.isWrapped2026Released = function(nowMs = Date.now()) {
+    return Number(nowMs) >= window.WRAPPED_2026_RELEASE_TS;
 };
 
+window.isWrapped2026BannerActive = function(nowMs = Date.now()) {
+    const t = Number(nowMs);
+    return t >= window.WRAPPED_2026_RELEASE_TS && t < window.WRAPPED_2026_BANNER_EXPIRY_TS;
+};
+
+window._wrappedReleaseTimer = null;
 window.syncWrapped2026Visibility = function(isGuest = false, nowMs = Date.now()) {
     const bannerPartidos = document.getElementById('wrapped2026Banner');
     const perfilBlock = document.getElementById('wrapped2026PerfilBlock');
+    if (window._wrappedReleaseTimer) {
+        clearTimeout(window._wrappedReleaseTimer);
+        window._wrappedReleaseTimer = null;
+    }
     if (isGuest) {
         if (bannerPartidos) bannerPartidos.style.display = 'none';
         if (perfilBlock) perfilBlock.style.display = 'none';
+        return;
+    }
+    if (!window.isWrapped2026Released(nowMs)) {
+        if (bannerPartidos) bannerPartidos.style.display = 'none';
+        if (perfilBlock) perfilBlock.style.display = 'none';
+        const waitMs = window.WRAPPED_2026_RELEASE_TS - Number(nowMs);
+        if (Math.abs(Date.now() - Number(nowMs)) < 5000 && waitMs > 0 && waitMs <= 24 * 60 * 60 * 1000) {
+            window._wrappedReleaseTimer = setTimeout(() => {
+                window.syncWrapped2026Visibility(false);
+                if (typeof window.refrescarNotificacionesDesdeServidor === 'function') {
+                    window.refrescarNotificacionesDesdeServidor();
+                }
+            }, waitMs + 1500);
+        }
         return;
     }
     if (bannerPartidos) {
@@ -1738,6 +1762,7 @@ function buildWrappedSlidesList(w) {
 }
 
 window.abrirWrapped2026 = async function() {
+    if (!window.isWrapped2026Released()) return;
     const modal = document.getElementById('wrapped2026Modal');
     const loading = document.getElementById('wrapped2026Loading');
     const stage = document.getElementById('wrapped2026Stage');

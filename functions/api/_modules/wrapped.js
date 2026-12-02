@@ -56,7 +56,7 @@ function getMadridHourAndDay(ts) {
     }
 }
 
-const WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-02T00:00:00+01:00');
+const WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-03T10:00:00+01:00');
 const WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 const WRAPPED_2026_BANNER_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
 const WRAPPED_2026_SNAPSHOT_VERSION = 10;
@@ -66,6 +66,14 @@ export async function handleWrapped2026(ctx) {
     const authUser = await getAuthUser();
     if (!authUser) {
         return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
+    }
+    if (Date.now() < WRAPPED_2026_RELEASE_TS) {
+        return jsonResponse({
+            status: 'error',
+            locked: true,
+            release_ts: WRAPPED_2026_RELEASE_TS,
+            message: 'Tu VCV Play Wrapped 2026 estará disponible hoy a las 10:00.'
+        }, 403);
     }
     const canonicalUser = authUser.Usuario || usuario;
     const canonicalLower = canonicalUser.toLowerCase();
