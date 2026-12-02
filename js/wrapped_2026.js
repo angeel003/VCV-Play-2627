@@ -5,7 +5,7 @@
 window.WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-02T00:00:00+01:00');
 window.WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 window.WRAPPED_2026_BANNER_EXPIRY_TS = window.WRAPPED_2026_RELEASE_TS + (14 * 24 * 60 * 60 * 1000);
-window.WRAPPED_2026_CLIENT_SNAP_VERSION = 8;
+window.WRAPPED_2026_CLIENT_SNAP_VERSION = 9;
 
 function wrCleanMvpName(raw, dorsal) {
     let s = String(raw || '').trim();
@@ -1516,21 +1516,12 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
         });
 
         const secY = 1345;
-        if (w.tiene_prediccion_secreta) {
-            drawCard(76, secY, W - 152, 185, '#f3ce5e');
-            ctx.fillStyle = '#f3ce5e';
-            ctx.font = '900 22px "Space Grotesk", sans-serif';
-            ctx.fillText('PREDICCIÓN SECRETA DE TEMPORADA', 114, secY + 66);
-            ctx.fillStyle = '#ffffff';
-            drawTextFitted(ctx, 'Tu pronóstico de octubre sigue vivo… ¡al final veremos si acertaste!', 114, secY + 124, W - 228, 25, '600 "Plus Jakarta Sans", sans-serif', 17);
-        } else {
-            drawCard(76, secY, W - 152, 185, '#2ecc71');
-            ctx.fillStyle = '#2ecc71';
-            ctx.font = '900 22px "Space Grotesk", sans-serif';
-            ctx.fillText('BALANCE DE TEMPORADA', 114, secY + 66);
-            ctx.fillStyle = '#ffffff';
-            drawTextFitted(ctx, `${w.total_porras} pronósticos · ${w.plenos_sets} plenos exactos · ${w.pct_acierto}% de acierto`, 114, secY + 124, W - 228, 25, '600 "Plus Jakarta Sans", sans-serif', 17);
-        }
+        drawCard(76, secY, W - 152, 185, '#2ecc71');
+        ctx.fillStyle = '#2ecc71';
+        ctx.font = '900 22px "Space Grotesk", sans-serif';
+        ctx.fillText('BALANCE DE TEMPORADA', 114, secY + 66);
+        ctx.fillStyle = '#ffffff';
+        drawTextFitted(ctx, `${w.total_porras} pronósticos · ${w.plenos_sets} plenos exactos · ${w.pct_acierto}% de acierto`, 114, secY + 124, W - 228, 25, '600 "Plus Jakarta Sans", sans-serif', 17);
 
         wrDrawChrome(ctx, W, H, logoImg, 'VITRINA', slideIdx, totalSlides, false);
         return;

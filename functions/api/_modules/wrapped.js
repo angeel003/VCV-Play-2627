@@ -59,7 +59,7 @@ function getMadridHourAndDay(ts) {
 const WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-02T00:00:00+01:00');
 const WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 const WRAPPED_2026_BANNER_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
-const WRAPPED_2026_SNAPSHOT_VERSION = 8;
+const WRAPPED_2026_SNAPSHOT_VERSION = 9;
 
 export async function handleWrapped2026(ctx) {
     const { db, usuario, getAuthUser } = ctx;
@@ -102,8 +102,7 @@ export async function handleWrapped2026(ctx) {
         reglasRes,
         plantillaRes,
         usuariosRes,
-        insigniasRes,
-        secretasRes
+        insigniasRes
     ] = await Promise.all([
         db.prepare('SELECT * FROM "Ajustes" ORDER BY "timestamp" ASC').all(),
         db.prepare('SELECT * FROM "Resultados_Oficiales"').all(),
@@ -115,8 +114,7 @@ export async function handleWrapped2026(ctx) {
         db.prepare('SELECT id, dorsal, nombre, apodo, posicion, usuario FROM "Plantilla_Superliga_2_Masc" ORDER BY dorsal ASC').all()
             .catch(async () => db.prepare('SELECT dorsal, nombre, apodo, posicion, usuario FROM "Plantilla_Superliga_2_Masc" ORDER BY dorsal ASC').all().catch(() => ({ results: [] }))),
         db.prepare('SELECT "Usuario", "Nombre Real" FROM "Usuarios"').all(),
-        db.prepare('SELECT "Usuario", "Verificado", "Equipo_Club", "Admin Web", "Directiva / Staff", "Entrenador de", "Jugador de", "Exjugador", "Custom_Badge", "Custom_Desc" FROM "Insignias"').all().catch(() => ({ results: [] })),
-        db.prepare('SELECT "Equipo", "Puntos Predichos" FROM "Predicciones_Secretas" WHERE lower("Usuario") = lower(?)').bind(canonicalUser).all().catch(() => ({ results: [] }))
+        db.prepare('SELECT "Usuario", "Verificado", "Equipo_Club", "Admin Web", "Directiva / Staff", "Entrenador de", "Jugador de", "Exjugador", "Custom_Badge", "Custom_Desc" FROM "Insignias"').all().catch(() => ({ results: [] }))
     ]);
 
     const { ptsSets, ptsGanador, ptsDiffExacta, maxDistancia, pctMvp } = parseReglasPuntuacion(reglasRes.results || []);
@@ -1105,7 +1103,6 @@ export async function handleWrapped2026(ctx) {
         mvp_fan: mvpFan,
         arquetipo,
         hitos: hitos.slice(0, 4),
-        tiene_prediccion_secreta: (secretasRes.results || []).length > 0,
         insignia_raw: myInsigniaRow
     };
 
