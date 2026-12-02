@@ -59,7 +59,7 @@ function getMadridHourAndDay(ts) {
 const WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-02T00:00:00+01:00');
 const WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 const WRAPPED_2026_BANNER_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
-const WRAPPED_2026_SNAPSHOT_VERSION = 6;
+const WRAPPED_2026_SNAPSHOT_VERSION = 7;
 
 export async function handleWrapped2026(ctx) {
     const { db, usuario, getAuthUser } = ctx;
@@ -315,8 +315,16 @@ export async function handleWrapped2026(ctx) {
 
         if (!userPredsByMatch[uLow]) userPredsByMatch[uLow] = {};
         const uSetsParts = String(pr.Sets || '').split('-');
-        const uLocalWinPred = uSetsParts.length === 2 ? (parseInt(uSetsParts[0], 10) > parseInt(uSetsParts[1], 10)) : null;
-        userPredsByMatch[uLow][p.id_partido] = { sets: pr.Sets, uLocalWin: uLocalWinPred };
+        const setsL = uSetsParts.length === 2 ? (parseInt(uSetsParts[0], 10) || 0) : null;
+        const setsV = uSetsParts.length === 2 ? (parseInt(uSetsParts[1], 10) || 0) : null;
+        const uLocalWinPred = setsL !== null && setsV !== null ? (setsL > setsV) : null;
+        let signedDiff = parseInt(pr['Puntos Dif'], 10);
+        if (!Number.isNaN(signedDiff)) {
+            if (pr['a favor o en contra del local'] === 'En contra') signedDiff = -signedDiff;
+        } else {
+            signedDiff = null;
+        }
+        userPredsByMatch[uLow][p.id_partido] = { sets: pr.Sets, setsL, setsV, uLocalWin: uLocalWinPred, signedDiff };
 
         // Antelación del envío respecto al inicio oficial
         if (pTs && p.timestamp) {
@@ -636,41 +644,100 @@ export async function handleWrapped2026(ctx) {
         }
     }
 
-    // Alma Gemela (usuario con mayor coincidencia en predicciones)
+    // Alma Gemela (cercanía real en marcador/sets y diferencia de puntos en partidos en común)
     let almaGemela = null;
     const myPredMap = userPredsByMatch[canonicalLower] || {};
     const myPredKeys = Object.keys(myPredMap);
     if (myPredKeys.length >= 2) {
-        let bestTwinScore = -1;
-        for (const [otherU, oMap] of Object.entries(userPredsByMatch)) {
-            if (otherU === canonicalLower) continue;
-            let shared = 0;
-            let sameWinner = 0;
-            let sameExact = 0;
-            for (const mId of myPredKeys) {
-                if (!oMap[mId]) continue;
-                shared++;
-                if (myPredMap[mId].uLocalWin !== null && myPredMap[mId].uLocalWin === oMap[mId].uLocalWin) sameWinner++;
-                if (myPredMap[mId].sets && myPredMap[mId].sets === oMap[mId].sets) sameExact++;
-            }
-            if (shared >= 3) {
-                const matchPct = Math.round(((sameWinner * 0.7 + sameExact * 0.3) / shared) * 100);
-                // Normalizamos % principal por ganador + bonus exactos para que sea intuitivo (minimo real si coinciden)
-                const winPct = Math.round((sameWinner / shared) * 100);
-                const score = winPct * 10 + sameExact * 3 + shared;
-                if (score > bestTwinScore && winPct >= 50) {
-                    bestTwinScore = score;
-                    almaGemela = {
+        const minSharedPreferred = myPredKeys.length >= 8
+            ? Math.max(5, Math.floor(myPredKeys.length * 0.40))
+            : Math.min(3, myPredKeys.length);
+
+        const evaluateTwins = (minShared) => {
+            let bestTwinScore = -1;
+            let bestCandidate = null;
+            for (const [otherU, oMap] of Object.entries(userPredsByMatch)) {
+                if (otherU === canonicalLower) continue;
+                let shared = 0;
+                let sameWinner = 0;
+                let sameExact = 0;
+                let nearSetsCount = 0;
+                let simSum = 0;
+                let sumDiffGap = 0;
+                let diffCount = 0;
+                let nearDiffCount = 0;
+
+                for (const mId of myPredKeys) {
+                    const oPred = oMap[mId];
+                    if (!oPred) continue;
+                    const myPred = myPredMap[mId];
+                    shared++;
+
+                    const winSame = myPred.uLocalWin !== null && myPred.uLocalWin === oPred.uLocalWin;
+                    if (winSame) sameWinner++;
+
+                    let setSim = 0;
+                    if (myPred.sets && oPred.sets && myPred.sets === oPred.sets) {
+                        sameExact++;
+                        nearSetsCount++;
+                        setSim = 1;
+                    } else if (myPred.setsL !== null && oPred.setsL !== null) {
+                        const setDist = Math.abs(myPred.setsL - oPred.setsL) + Math.abs(myPred.setsV - oPred.setsV);
+                        if (winSame && setDist <= 1) {
+                            nearSetsCount++;
+                            setSim = 0.72;
+                        } else if (winSame) {
+                            setSim = 0.45;
+                        } else if (setDist <= 2) {
+                            setSim = 0.25;
+                        }
+                    } else if (winSame) {
+                        setSim = 0.5;
+                    }
+
+                    let diffSim = null;
+                    if (myPred.signedDiff !== null && oPred.signedDiff !== null) {
+                        const gap = Math.abs(myPred.signedDiff - oPred.signedDiff);
+                        sumDiffGap += gap;
+                        diffCount++;
+                        if (gap <= 4) nearDiffCount++;
+                        diffSim = Math.max(0, 1 - (gap / 18));
+                    }
+
+                    const winSim = winSame ? 1 : 0;
+                    const mSim = diffSim !== null
+                        ? (0.40 * winSim + 0.35 * setSim + 0.25 * diffSim)
+                        : (0.55 * winSim + 0.45 * setSim);
+                    simSum += mSim;
+                }
+
+                if (shared < minShared) continue;
+                const avgSim = simSum / shared;
+                const pctAfinidad = Math.max(1, Math.min(99, Math.round(avgSim * 100)));
+                const pctGanador = Math.round((sameWinner / shared) * 100);
+                // Ponderar afinidad real por volumen compartido para que no gane un usuario con 3 partidos sueltos
+                const reliability = 0.72 + 0.28 * Math.min(1, shared / Math.max(10, myPredKeys.length));
+                const rankScore = avgSim * reliability;
+                if (rankScore > bestTwinScore) {
+                    bestTwinScore = rankScore;
+                    bestCandidate = {
                         usuario: otherU,
                         nombre_real: userNombreMap[otherU] || otherU,
-                        pct_coincidencia: winPct,
+                        pct_coincidencia: pctAfinidad,
+                        pct_ganador: pctGanador,
                         partidos_comunes: shared,
                         partidos_iguales: sameWinner,
-                        sets_exactos_iguales: sameExact
+                        sets_exactos_iguales: sameExact,
+                        sets_cercanos: nearSetsCount,
+                        dif_puntos_media: diffCount > 0 ? Number((sumDiffGap / diffCount).toFixed(1)) : null,
+                        dif_cercanas: diffCount > 0 ? nearDiffCount : null
                     };
                 }
             }
-        }
+            return bestCandidate;
+        };
+
+        almaGemela = evaluateTwins(minSharedPreferred) || evaluateTwins(Math.min(3, myPredKeys.length));
     }
 
     // Factor Cancha: Casa vs Fuera + equipo y polideportivo favoritos

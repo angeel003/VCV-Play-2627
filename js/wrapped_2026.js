@@ -5,7 +5,7 @@
 window.WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-02T00:00:00+01:00');
 window.WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 window.WRAPPED_2026_BANNER_EXPIRY_TS = window.WRAPPED_2026_RELEASE_TS + (14 * 24 * 60 * 60 * 1000);
-window.WRAPPED_2026_CLIENT_SNAP_VERSION = 6;
+window.WRAPPED_2026_CLIENT_SNAP_VERSION = 7;
 
 function wrCleanMvpName(raw, dorsal) {
     let s = String(raw || '').trim();
@@ -1243,24 +1243,56 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
 
         ctx.fillStyle = '#ffffff';
         ctx.font = '900 185px "Space Grotesk", sans-serif';
-        ctx.fillText(`${ag.pct_coincidencia}%`, W / 2, 895);
+        ctx.fillText(`${ag.pct_coincidencia}%`, W / 2, 885);
 
         ctx.fillStyle = '#f3ce5e';
-        drawTextFitted(ctx, `de coincidencia en el ganador con @${ag.usuario}`, W / 2, 980, W - 136, 42, '900 "Space Grotesk", sans-serif', 22);
+        drawTextFitted(ctx, `de afinidad en pronósticos con @${ag.usuario}`, W / 2, 970, W - 136, 40, '900 "Space Grotesk", sans-serif', 22);
 
-        ctx.fillStyle = 'rgba(255,255,255,0.86)';
-        drawTextFitted(ctx, `Elegisteis el mismo ganador en ${ag.partidos_iguales} de ${ag.partidos_comunes} partidos en común`, W / 2, 1052, W - 136, 29, '600 "Plus Jakarta Sans", sans-serif', 19);
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        drawTextFitted(ctx, `Mismo ganador en ${ag.partidos_iguales} de ${ag.partidos_comunes} partidos en común (${ag.pct_ganador ?? ag.pct_coincidencia}%)`, W / 2, 1042, W - 136, 28, '600 "Plus Jakarta Sans", sans-serif', 18);
 
-        drawCard(68, 1155, W - 136, 360, '#fd79a8');
+        drawCard(68, 1140, W - 136, 390, '#fd79a8');
+        const midX = W / 2;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(253,121,168,0.28)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(midX, 1180); ctx.lineTo(midX, 1430); ctx.stroke();
+        ctx.restore();
+
+        const setsCercanos = Number(ag.sets_cercanos ?? ag.sets_exactos_iguales ?? 0);
+        const setsExactos = Number(ag.sets_exactos_iguales ?? 0);
+        const leftStatMain = setsExactos > 0 ? `${setsExactos}×` : `${setsCercanos}/${ag.partidos_comunes}`;
+        const leftStatLbl = setsExactos > 0 ? 'SETS EXACTOS IGUALES' : 'MARCADORES A ≤1 SET';
+        const leftStatSub = setsExactos > 0
+            ? `${setsCercanos} iguales o a 1 set`
+            : 'Marcadores casi idénticos';
+
         ctx.textAlign = 'center';
         ctx.fillStyle = '#fd79a8';
-        ctx.font = '900 25px "Space Grotesk", sans-serif';
-        ctx.fillText('SETS EXACTOS CLAVADOS IGUAL', W / 2, 1242);
+        ctx.font = '900 22px "Space Grotesk", sans-serif';
+        ctx.fillText(leftStatLbl, (68 + midX) / 2, 1218);
         ctx.fillStyle = '#ffffff';
-        ctx.font = '900 92px "Space Grotesk", sans-serif';
-        ctx.fillText(`${ag.sets_exactos_iguales}×`, W / 2, 1356);
+        drawTextFitted(ctx, leftStatMain, (68 + midX) / 2, 1326, (midX - 68) - 48, 76, '900 "Space Grotesk", sans-serif', 38);
         ctx.fillStyle = 'rgba(255,255,255,0.78)';
-        drawTextFitted(ctx, '¡Comparte esta tarjeta y etiquétale en Stories!', W / 2, 1440, W - 210, 26, '600 "Plus Jakarta Sans", sans-serif', 18);
+        drawTextFitted(ctx, leftStatSub, (68 + midX) / 2, 1396, (midX - 68) - 40, 23, '600 "Plus Jakarta Sans", sans-serif', 16);
+
+        const hasDif = ag.dif_puntos_media !== null && ag.dif_puntos_media !== undefined;
+        const rightStatMain = hasDif ? `±${ag.dif_puntos_media} pts` : `${ag.pct_ganador ?? ag.pct_coincidencia}%`;
+        const rightStatLbl = hasDif ? 'DIF. MEDIA DE PUNTOS' : 'MISMO GANADOR';
+        const rightStatSub = (hasDif && ag.dif_cercanas !== null && ag.dif_cercanas !== undefined)
+            ? `${ag.dif_cercanas} part. a ±4 pts entre sí`
+            : `En ${ag.partidos_comunes} partidos juntos`;
+
+        ctx.fillStyle = '#f3ce5e';
+        ctx.font = '900 22px "Space Grotesk", sans-serif';
+        ctx.fillText(rightStatLbl, (midX + W - 68) / 2, 1218);
+        ctx.fillStyle = '#ffffff';
+        drawTextFitted(ctx, rightStatMain, (midX + W - 68) / 2, 1326, (W - 68 - midX) - 48, 70, '900 "Space Grotesk", sans-serif', 36);
+        ctx.fillStyle = 'rgba(255,255,255,0.78)';
+        drawTextFitted(ctx, rightStatSub, (midX + W - 68) / 2, 1396, (W - 68 - midX) - 40, 23, '600 "Plus Jakarta Sans", sans-serif', 16);
+
+        ctx.fillStyle = 'rgba(255,255,255,0.68)';
+        drawTextFitted(ctx, 'Comparado en marcador de sets y diferencia de puntos', W / 2, 1482, W - 200, 22, '600 "Plus Jakarta Sans", sans-serif', 16);
 
         wrDrawChrome(ctx, W, H, logoImg, 'ALMA GEMELA', slideIdx, totalSlides, false);
         return;
@@ -1600,7 +1632,7 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
     drawTextFitted(ctx, tile4Main, 112 + mw + 24, 930, mw - 72, 44, '900 "Space Grotesk", sans-serif', 24);
     ctx.fillStyle = 'rgba(255,255,255,0.80)';
     const tile4Sub = w.alma_gemela
-        ? `${w.alma_gemela.pct_coincidencia}% en mismo ganador`
+        ? `${w.alma_gemela.pct_coincidencia}% afinidad${w.alma_gemela.dif_puntos_media !== null && w.alma_gemela.dif_puntos_media !== undefined ? ` (±${w.alma_gemela.dif_puntos_media} pts)` : ''}`
         : (w.reloj ? (w.reloj.estilo === 'ultimo_minuto' ? 'Más al límite que ese %' : 'Antes que ese % del club') : `${w.pct_acierto}% ganadores acertados`);
     drawTextFitted(ctx, tile4Sub, 112 + mw + 24, 996, mw - 72, 21, '700 "Plus Jakarta Sans", sans-serif', 15);
 
