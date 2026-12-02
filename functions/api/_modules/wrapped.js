@@ -59,7 +59,7 @@ function getMadridHourAndDay(ts) {
 const WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-02T00:00:00+01:00');
 const WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 const WRAPPED_2026_BANNER_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
-const WRAPPED_2026_SNAPSHOT_VERSION = 7;
+const WRAPPED_2026_SNAPSHOT_VERSION = 8;
 
 export async function handleWrapped2026(ctx) {
     const { db, usuario, getAuthUser } = ctx;
@@ -644,14 +644,27 @@ export async function handleWrapped2026(ctx) {
         }
     }
 
-    // Alma Gemela (cercanía real en marcador/sets y diferencia de puntos en partidos en común)
+    // Alma Gemela: quien en promedio más se ha acercado uno a uno en marcadores (sets y diferencia de puntos)
     let almaGemela = null;
     const myPredMap = userPredsByMatch[canonicalLower] || {};
     const myPredKeys = Object.keys(myPredMap);
+    const setLadderStep = (setsStr, setsL, setsV) => {
+        const clean = String(setsStr || '').trim();
+        const map = { '3-0': 5, '3-1': 4, '3-2': 3, '2-3': 2, '1-3': 1, '0-3': 0 };
+        if (clean in map) return map[clean];
+        if (setsL !== null && setsV !== null) {
+            if (setsL > setsV) return setsV === 0 ? 5 : (setsV === 1 ? 4 : 3);
+            if (setsV > setsL) return setsL === 0 ? 0 : (setsL === 1 ? 1 : 2);
+        }
+        return null;
+    };
     if (myPredKeys.length >= 2) {
-        const minSharedPreferred = myPredKeys.length >= 8
-            ? Math.max(5, Math.floor(myPredKeys.length * 0.40))
+        const minHalf = myPredKeys.length >= 6
+            ? Math.max(4, Math.floor(myPredKeys.length * 0.50))
             : Math.min(3, myPredKeys.length);
+        const minThird = myPredKeys.length >= 6
+            ? Math.max(3, Math.floor(myPredKeys.length * 0.30))
+            : Math.min(2, myPredKeys.length);
 
         const evaluateTwins = (minShared) => {
             let bestTwinScore = -1;
@@ -663,6 +676,8 @@ export async function handleWrapped2026(ctx) {
                 let sameExact = 0;
                 let nearSetsCount = 0;
                 let simSum = 0;
+                let sumRawSetsGap = 0;
+                let setsGapCount = 0;
                 let sumDiffGap = 0;
                 let diffCount = 0;
                 let nearDiffCount = 0;
@@ -677,22 +692,24 @@ export async function handleWrapped2026(ctx) {
                     if (winSame) sameWinner++;
 
                     let setSim = 0;
+                    const l1 = setLadderStep(myPred.sets, myPred.setsL, myPred.setsV);
+                    const l2 = setLadderStep(oPred.sets, oPred.setsL, oPred.setsV);
                     if (myPred.sets && oPred.sets && myPred.sets === oPred.sets) {
                         sameExact++;
                         nearSetsCount++;
                         setSim = 1;
-                    } else if (myPred.setsL !== null && oPred.setsL !== null) {
-                        const setDist = Math.abs(myPred.setsL - oPred.setsL) + Math.abs(myPred.setsV - oPred.setsV);
-                        if (winSame && setDist <= 1) {
-                            nearSetsCount++;
-                            setSim = 0.72;
-                        } else if (winSame) {
-                            setSim = 0.45;
-                        } else if (setDist <= 2) {
-                            setSim = 0.25;
-                        }
+                    } else if (l1 !== null && l2 !== null) {
+                        const ladderDist = Math.abs(l1 - l2);
+                        setSim = Math.max(0, 1 - (ladderDist / 5));
+                        if (winSame && ladderDist <= 1) nearSetsCount++;
                     } else if (winSame) {
-                        setSim = 0.5;
+                        setSim = 0.55;
+                    }
+
+                    if (myPred.setsL !== null && oPred.setsL !== null) {
+                        const rawGap = Math.abs(myPred.setsL - oPred.setsL) + Math.abs(myPred.setsV - oPred.setsV);
+                        sumRawSetsGap += rawGap;
+                        setsGapCount++;
                     }
 
                     let diffSim = null;
@@ -701,22 +718,21 @@ export async function handleWrapped2026(ctx) {
                         sumDiffGap += gap;
                         diffCount++;
                         if (gap <= 4) nearDiffCount++;
-                        diffSim = Math.max(0, 1 - (gap / 18));
+                        diffSim = Math.max(0, 1 - (gap / 20));
                     }
 
-                    const winSim = winSame ? 1 : 0;
                     const mSim = diffSim !== null
-                        ? (0.40 * winSim + 0.35 * setSim + 0.25 * diffSim)
-                        : (0.55 * winSim + 0.45 * setSim);
+                        ? (0.50 * setSim + 0.50 * diffSim)
+                        : setSim;
                     simSum += mSim;
                 }
 
-                if (shared < minShared) continue;
+                if (shared < minShared || sameWinner === 0) continue;
                 const avgSim = simSum / shared;
                 const pctAfinidad = Math.max(1, Math.min(99, Math.round(avgSim * 100)));
                 const pctGanador = Math.round((sameWinner / shared) * 100);
-                // Ponderar afinidad real por volumen compartido para que no gane un usuario con 3 partidos sueltos
-                const reliability = 0.72 + 0.28 * Math.min(1, shared / Math.max(10, myPredKeys.length));
+                // Ligera ponderación por cobertura de partidos en común para evitar falsos líderes con pocas apuestas
+                const reliability = 0.85 + 0.15 * Math.min(1, shared / Math.max(8, myPredKeys.length));
                 const rankScore = avgSim * reliability;
                 if (rankScore > bestTwinScore) {
                     bestTwinScore = rankScore;
@@ -729,6 +745,7 @@ export async function handleWrapped2026(ctx) {
                         partidos_iguales: sameWinner,
                         sets_exactos_iguales: sameExact,
                         sets_cercanos: nearSetsCount,
+                        sets_dif_media: setsGapCount > 0 ? Number((sumRawSetsGap / setsGapCount).toFixed(1)) : null,
                         dif_puntos_media: diffCount > 0 ? Number((sumDiffGap / diffCount).toFixed(1)) : null,
                         dif_cercanas: diffCount > 0 ? nearDiffCount : null
                     };
@@ -737,7 +754,7 @@ export async function handleWrapped2026(ctx) {
             return bestCandidate;
         };
 
-        almaGemela = evaluateTwins(minSharedPreferred) || evaluateTwins(Math.min(3, myPredKeys.length));
+        almaGemela = evaluateTwins(minHalf) || evaluateTwins(minThird) || evaluateTwins(Math.min(2, myPredKeys.length));
     }
 
     // Factor Cancha: Casa vs Fuera + equipo y polideportivo favoritos

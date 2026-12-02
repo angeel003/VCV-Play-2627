@@ -5,7 +5,7 @@
 window.WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-02T00:00:00+01:00');
 window.WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 window.WRAPPED_2026_BANNER_EXPIRY_TS = window.WRAPPED_2026_RELEASE_TS + (14 * 24 * 60 * 60 * 1000);
-window.WRAPPED_2026_CLIENT_SNAP_VERSION = 7;
+window.WRAPPED_2026_CLIENT_SNAP_VERSION = 8;
 
 function wrCleanMvpName(raw, dorsal) {
     let s = String(raw || '').trim();
@@ -1238,18 +1238,18 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
 
         ctx.textAlign = 'center';
         ctx.fillStyle = '#fd79a8';
-        ctx.font = '900 28px "Space Grotesk", sans-serif';
-        ctx.fillText('MISMA MENTE VOLEIBOLERA', W / 2, 700);
+        ctx.font = '900 30px "Space Grotesk", sans-serif';
+        ctx.fillText('ALMA GEMELA', W / 2, 700);
 
         ctx.fillStyle = '#ffffff';
         ctx.font = '900 185px "Space Grotesk", sans-serif';
         ctx.fillText(`${ag.pct_coincidencia}%`, W / 2, 885);
 
         ctx.fillStyle = '#f3ce5e';
-        drawTextFitted(ctx, `de afinidad en pronósticos con @${ag.usuario}`, W / 2, 970, W - 136, 40, '900 "Space Grotesk", sans-serif', 22);
+        drawTextFitted(ctx, `de cercanía media en marcadores con @${ag.usuario}`, W / 2, 970, W - 136, 40, '900 "Space Grotesk", sans-serif', 22);
 
         ctx.fillStyle = 'rgba(255,255,255,0.88)';
-        drawTextFitted(ctx, `Mismo ganador en ${ag.partidos_iguales} de ${ag.partidos_comunes} partidos en común (${ag.pct_ganador ?? ag.pct_coincidencia}%)`, W / 2, 1042, W - 136, 28, '600 "Plus Jakarta Sans", sans-serif', 18);
+        drawTextFitted(ctx, `Mismo ganador en ${ag.partidos_iguales} de ${ag.partidos_comunes} partidos en común`, W / 2, 1042, W - 136, 28, '600 "Plus Jakarta Sans", sans-serif', 18);
 
         drawCard(68, 1140, W - 136, 390, '#fd79a8');
         const midX = W / 2;
@@ -1261,11 +1261,12 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
 
         const setsCercanos = Number(ag.sets_cercanos ?? ag.sets_exactos_iguales ?? 0);
         const setsExactos = Number(ag.sets_exactos_iguales ?? 0);
-        const leftStatMain = setsExactos > 0 ? `${setsExactos}×` : `${setsCercanos}/${ag.partidos_comunes}`;
-        const leftStatLbl = setsExactos > 0 ? 'SETS EXACTOS IGUALES' : 'MARCADORES A ≤1 SET';
+        const hasSetsDif = ag.sets_dif_media !== null && ag.sets_dif_media !== undefined;
+        const leftStatMain = hasSetsDif ? `±${ag.sets_dif_media} sets` : (setsExactos > 0 ? `${setsExactos}×` : `${setsCercanos}/${ag.partidos_comunes}`);
+        const leftStatLbl = hasSetsDif ? 'DIF. MEDIA EN SETS' : (setsExactos > 0 ? 'SETS EXACTOS IGUALES' : 'MARCADORES A ≤1 SET');
         const leftStatSub = setsExactos > 0
-            ? `${setsCercanos} iguales o a 1 set`
-            : 'Marcadores casi idénticos';
+            ? `${setsExactos} exacto${setsExactos === 1 ? '' : 's'} · ${setsCercanos} a ≤1 set`
+            : `${setsCercanos} de ${ag.partidos_comunes} a ≤1 set`;
 
         ctx.textAlign = 'center';
         ctx.fillStyle = '#fd79a8';
