@@ -5,7 +5,7 @@
 window.WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-02T00:00:00+01:00');
 window.WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 window.WRAPPED_2026_BANNER_EXPIRY_TS = window.WRAPPED_2026_RELEASE_TS + (14 * 24 * 60 * 60 * 1000);
-window.WRAPPED_2026_CLIENT_SNAP_VERSION = 9;
+window.WRAPPED_2026_CLIENT_SNAP_VERSION = 10;
 
 function wrCleanMvpName(raw, dorsal) {
     let s = String(raw || '').trim();
@@ -1146,10 +1146,61 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
     if (slide.type === 'reloj') {
         const r = w.reloj;
         const isLastMin = r.estilo === 'ultimo_minuto';
-        const fmtLead = (mins) => {
-            if (mins >= 1440) return `${Math.round(mins / 1440)} día${Math.round(mins / 1440) > 1 ? 's' : ''}`;
-            if (mins >= 60) return `${Math.round(mins / 60)} h`;
-            return `${mins} min`;
+        const getSecVal = (mins, secs) => (secs !== undefined && secs !== null) ? Math.max(0, Math.round(secs)) : Math.max(0, Math.round((mins || 0) * 60));
+        const fmtLead = (mins, secs) => {
+            const s = getSecVal(mins, secs);
+            if (s >= 86400) {
+                const d = Math.floor(s / 86400);
+                return `${d} día${d > 1 ? 's' : ''}`;
+            }
+            if (s >= 3600) return `${Math.floor(s / 3600)} h`;
+            if (s >= 60) return `${Math.floor(s / 60)} min`;
+            return `${s} seg`;
+        };
+        const fmtExactBreakdown = (mins, secs) => {
+            const s = getSecVal(mins, secs);
+            const p2 = (n) => String(n).padStart(2, '0');
+            const d = Math.floor(s / 86400);
+            const h = Math.floor((s % 86400) / 3600);
+            const m = Math.floor((s % 3600) / 60);
+            const sec = s % 60;
+            if (d >= 1) return `${d}:${p2(h)}:${p2(m)}:${p2(sec)}`;
+            if (h >= 1) return `${h}:${p2(m)}:${p2(sec)}`;
+            return `${m}:${p2(sec)}`;
+        };
+        const drawMainWithExact = (mainText, exactText, startX, baseY, maxTotalW, maxFont, accentCol) => {
+            let mainSz = maxFont;
+            const exactSz = Math.max(24, Math.round(maxFont * 0.42));
+            ctx.font = `700 ${exactSz}px "Space Grotesk", sans-serif`;
+            const badgePadX = 16;
+            const badgeW = ctx.measureText(exactText).width + badgePadX * 2;
+            const gap = 18;
+            while (mainSz > 28) {
+                ctx.font = `900 ${mainSz}px "Space Grotesk", sans-serif`;
+                if (ctx.measureText(mainText).width + gap + badgeW <= maxTotalW) break;
+                mainSz -= 2;
+            }
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#ffffff';
+            ctx.font = `900 ${mainSz}px "Space Grotesk", sans-serif`;
+            ctx.fillText(mainText, startX, baseY);
+            const mainW = ctx.measureText(mainText).width;
+            const bx = startX + mainW + gap;
+            const badgeH = exactSz + 18;
+            const by = baseY - badgeH + 6;
+            ctx.save();
+            wrDrawRoundRect(ctx, bx, by, badgeW, badgeH, 12);
+            ctx.fillStyle = 'rgba(255,255,255,0.08)';
+            ctx.fill();
+            ctx.strokeStyle = accentCol;
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+            ctx.fillStyle = accentCol;
+            ctx.font = `700 ${exactSz}px "Space Grotesk", sans-serif`;
+            ctx.textBaseline = 'middle';
+            ctx.fillText(exactText, bx + badgePadX, by + badgeH / 2 + 1);
+            ctx.restore();
+            ctx.textBaseline = 'alphabetic';
         };
 
         ctx.textAlign = 'left';
@@ -1175,9 +1226,7 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
         ctx.fillStyle = '#f39c12';
         ctx.font = '900 24px "Space Grotesk", sans-serif';
         ctx.fillText('TU MEDIA ANTES DEL PITIDO INICIAL', 110, 815);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '900 94px "Space Grotesk", sans-serif';
-        ctx.fillText(fmtLead(r.avg_mins), 110, 922);
+        drawMainWithExact(fmtLead(r.avg_mins, r.avg_secs), fmtExactBreakdown(r.avg_mins, r.avg_secs), 110, 922, W - 220, 88, '#f3ce5e');
         ctx.fillStyle = 'rgba(255,255,255,0.78)';
         const horaTxt = r.hora_favorita
             ? `Tu hora pico de pronósticos: sobre las ${r.hora_favorita}`
@@ -1189,9 +1238,7 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
             ctx.fillStyle = '#2ecc71';
             ctx.font = '900 24px "Space Grotesk", sans-serif';
             ctx.fillText('PRONÓSTICO MÁS AL LÍMITE', 110, 1130);
-            ctx.fillStyle = '#ffffff';
-            ctx.font = '900 66px "Space Grotesk", sans-serif';
-            ctx.fillText(`A ${fmtLead(r.min_lead.mins)} del inicio`, 110, 1218);
+            drawMainWithExact(`A ${fmtLead(r.min_lead.mins, r.min_lead.secs)} del inicio`, fmtExactBreakdown(r.min_lead.mins, r.min_lead.secs), 110, 1218, W - 220, 62, '#2ecc71');
             ctx.fillStyle = 'rgba(255,255,255,0.78)';
             drawTextFitted(ctx, r.min_lead.partido, 110, 1280, W - 220, 27, '600 "Plus Jakarta Sans", sans-serif', 18);
         }
@@ -1201,9 +1248,7 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
             ctx.fillStyle = '#c084fc';
             ctx.font = '900 24px "Space Grotesk", sans-serif';
             ctx.fillText('MAYOR ANTELACIÓN', 110, 1445);
-            ctx.fillStyle = '#ffffff';
-            ctx.font = '900 62px "Space Grotesk", sans-serif';
-            ctx.fillText(`${fmtLead(r.max_lead.mins)} antes`, 110, 1532);
+            drawMainWithExact(`${fmtLead(r.max_lead.mins, r.max_lead.secs)} antes`, fmtExactBreakdown(r.max_lead.mins, r.max_lead.secs), 110, 1532, W - 220, 60, '#c084fc');
             ctx.fillStyle = 'rgba(255,255,255,0.78)';
             drawTextFitted(ctx, r.max_lead.partido, 110, 1592, W - 220, 27, '600 "Plus Jakarta Sans", sans-serif', 18);
         }

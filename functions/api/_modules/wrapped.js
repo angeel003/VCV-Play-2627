@@ -59,7 +59,7 @@ function getMadridHourAndDay(ts) {
 const WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-02T00:00:00+01:00');
 const WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 const WRAPPED_2026_BANNER_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
-const WRAPPED_2026_SNAPSHOT_VERSION = 9;
+const WRAPPED_2026_SNAPSHOT_VERSION = 10;
 
 export async function handleWrapped2026(ctx) {
     const { db, usuario, getAuthUser } = ctx;
@@ -297,6 +297,7 @@ export async function handleWrapped2026(ctx) {
     let myVcvFavPicks = 0;
     let myVcvClubTotal = 0;
     let myLeadSumMins = 0;
+    let myLeadSumSecs = 0;
     let myLeadCount = 0;
     let myMinLead = null;
     let myMaxLead = null;
@@ -324,22 +325,24 @@ export async function handleWrapped2026(ctx) {
         }
         userPredsByMatch[uLow][p.id_partido] = { sets: pr.Sets, setsL, setsV, uLocalWin: uLocalWinPred, signedDiff };
 
-        // Antelación del envío respecto al inicio oficial
+        // Antelación del envío respecto al inicio oficial (guardando precisión exacta en segundos)
         if (pTs && p.timestamp) {
-            const diffMin = Math.round((p.timestamp - pTs) / 60000);
-            if (diffMin >= -5 && diffMin <= 21 * 24 * 60) {
-                const safeMin = Math.max(1, diffMin);
+            const diffSec = Math.round((p.timestamp - pTs) / 1000);
+            if (diffSec >= -300 && diffSec <= 21 * 24 * 3600) {
+                const safeSec = Math.max(1, diffSec);
+                const safeMin = Math.max(1, Math.round(safeSec / 60));
                 if (!userLeadStats[uLow]) userLeadStats[uLow] = { sum: 0, count: 0 };
                 userLeadStats[uLow].sum += safeMin;
                 userLeadStats[uLow].count += 1;
                 if (uLow === canonicalLower) {
                     myLeadSumMins += safeMin;
+                    myLeadSumSecs += safeSec;
                     myLeadCount += 1;
-                    if (!myMinLead || safeMin < myMinLead.mins) {
-                        myMinLead = { mins: safeMin, partido: `${p.equipo_local} vs ${p.rival}` };
+                    if (!myMinLead || safeSec < myMinLead.secs) {
+                        myMinLead = { mins: safeMin, secs: safeSec, partido: `${p.equipo_local} vs ${p.rival}` };
                     }
-                    if (!myMaxLead || safeMin > myMaxLead.mins) {
-                        myMaxLead = { mins: safeMin, partido: `${p.equipo_local} vs ${p.rival}` };
+                    if (!myMaxLead || safeSec > myMaxLead.secs) {
+                        myMaxLead = { mins: safeMin, secs: safeSec, partido: `${p.equipo_local} vs ${p.rival}` };
                     }
                     const hd = getMadridHourAndDay(pTs);
                     if (hd.hour !== null) {
@@ -775,6 +778,7 @@ export async function handleWrapped2026(ctx) {
     let reloj = null;
     if (myLeadCount > 0) {
         const myAvgMins = Math.round(myLeadSumMins / myLeadCount);
+        const myAvgSecs = Math.round(myLeadSumSecs / myLeadCount);
         const allAvgs = Object.values(userLeadStats)
             .filter(s => s.count >= 2)
             .map(s => s.sum / s.count);
@@ -792,6 +796,7 @@ export async function handleWrapped2026(ctx) {
         }
         reloj = {
             avg_mins: myAvgMins,
+            avg_secs: myAvgSecs,
             min_lead: myMinLead,
             max_lead: myMaxLead,
             pct_mas_al_limite: pctMasAlLimite,
