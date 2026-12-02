@@ -2951,49 +2951,43 @@ details#adminMainDetails summary::-webkit-details-marker { display: none; }
   pointer-events: none;
   line-height: 1;
 }
-.vcv-wrapped-arrow {
+.vcv-wrapped-bottom-controls {
   position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 28px;
-  height: 38px;
-  border-radius: 19px;
+  right: 12px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 6;
+}
+.vcv-wrapped-arrow {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
   border: 1px solid rgba(243, 206, 94, 0.44);
-  background: rgba(14, 4, 22, 0.78);
+  background: rgba(14, 4, 22, 0.84);
   color: #f3ce5e;
-  font-size: 1.25rem;
-  font-weight: 900;
-  line-height: 1;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 6;
+  flex-shrink: 0;
   transition: background 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
   backdrop-filter: blur(6px);
   touch-action: manipulation;
 }
-.vcv-wrapped-arrow::before {
-  content: "";
-  position: absolute;
-  inset: -16px -12px;
-}
-.vcv-wrapped-arrow-prev {
-  left: 10px;
-}
-.vcv-wrapped-arrow-next {
-  right: 10px;
+.vcv-wrapped-arrow svg {
+  display: block;
 }
 .vcv-wrapped-arrow:hover {
   background: rgba(243, 206, 94, 0.24);
-  transform: translateY(-50%) scale(1.06);
+  transform: scale(1.06);
 }
 .vcv-wrapped-share-fab {
-  position: absolute;
-  right: 14px;
-  bottom: 14px;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: linear-gradient(135deg, #f3ce5e, #f39c12);
@@ -3002,9 +2996,13 @@ details#adminMainDetails summary::-webkit-details-marker { display: none; }
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 4;
+  flex-shrink: 0;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
+  touch-action: manipulation;
+}
+.vcv-wrapped-share-fab svg {
+  display: block;
 }
 .vcv-wrapped-share-fab:hover {
   transform: scale(1.06);
