@@ -1,0 +1,890 @@
+// ============================================================================
+// Módulo VCV Play Wrapped 2026
+// Calcula estadísticas anuales 2026 positivas y adaptativas desde D1
+// ============================================================================
+
+import { jsonResponse, parseReglasPuntuacion, deduplicateEntityRows } from './shared.js';
+import { extractMvpDorsal, isSameMvpPlayer, buildMvpVotesRecuento } from './mvp.js';
+import { formatMatch } from './matches.js';
+
+function parsePorraTimestampMs(rawTs) {
+    if (rawTs === null || rawTs === undefined || rawTs === '') return null;
+    if (typeof rawTs === 'number' && !isNaN(rawTs) && rawTs > 1e11) return rawTs;
+    const s = String(rawTs).trim();
+    if (/^\d{12,15}$/.test(s)) return parseInt(s, 10);
+
+    // Formato es-ES: "2/10/2026, 18:30:12" o "02/10/2026 18:30"
+    const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[,\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    if (m) {
+        const day = parseInt(m[1], 10);
+        const month = parseInt(m[2], 10);
+        const year = parseInt(m[3], 10);
+        const hh = m[4] ? parseInt(m[4], 10) : 12;
+        const mm = m[5] ? parseInt(m[5], 10) : 0;
+        const ss = m[6] ? parseInt(m[6], 10) : 0;
+        // Aproximación segura CEST (+2) abr-oct, CET (+1) nov-mar en Europe/Madrid
+        const offsetHours = (month >= 4 && month <= 10) ? 2 : 1;
+        return Date.UTC(year, month - 1, day, hh - offsetHours, mm, ss);
+    }
+
+    const parsed = Date.parse(s);
+    return isNaN(parsed) ? null : parsed;
+}
+
+function getMadridYear(ts) {
+    if (!ts || isNaN(ts)) return null;
+    try {
+        const yr = parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Madrid', year: 'numeric' }).format(new Date(ts)), 10);
+        return isNaN(yr) ? new Date(ts).getFullYear() : yr;
+    } catch (_) {
+        return new Date(ts).getFullYear();
+    }
+}
+
+function getMadridHourAndDay(ts) {
+    if (!ts || isNaN(ts)) return { hour: null, dayName: null };
+    try {
+        const d = new Date(ts);
+        const hour = parseInt(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', hour12: false }).format(d), 10);
+        const wd = new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', weekday: 'long' }).format(d);
+        return {
+            hour: isNaN(hour) ? d.getHours() : hour,
+            dayName: wd ? wd.charAt(0).toUpperCase() + wd.slice(1) : null
+        };
+    } catch (_) {
+        return { hour: null, dayName: null };
+    }
+}
+
+const WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-02T00:00:00+01:00');
+const WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
+const WRAPPED_2026_BANNER_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
+const WRAPPED_2026_SNAPSHOT_VERSION = 5;
+
+export async function handleWrapped2026(ctx) {
+    const { db, usuario, getAuthUser } = ctx;
+    const authUser = await getAuthUser();
+    if (!authUser) {
+        return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
+    }
+    const canonicalUser = authUser.Usuario || usuario;
+    const canonicalLower = canonicalUser.toLowerCase();
+
+    // Devolver snapshot congelado si ya fue guardado en D1 (no se actualiza tras el corte)
+    await db.prepare(
+        'CREATE TABLE IF NOT EXISTS "Wrapped_2026_Snapshots" ("usuario" TEXT PRIMARY KEY, "version" INTEGER NOT NULL, "data_json" TEXT NOT NULL, "created_at" INTEGER NOT NULL)'
+    ).run().catch(() => {});
+
+    const existingSnap = await db.prepare(
+        'SELECT "version", "data_json", "created_at" FROM "Wrapped_2026_Snapshots" WHERE lower("usuario") = lower(?)'
+    ).bind(canonicalLower).first().catch(() => null);
+
+    if (existingSnap && Number(existingSnap.version) === WRAPPED_2026_SNAPSHOT_VERSION && existingSnap.data_json) {
+        try {
+            return jsonResponse({
+                status: 'success',
+                frozen: true,
+                frozen_at: existingSnap.created_at,
+                freeze_cutoff_ts: WRAPPED_2026_FREEZE_TS,
+                banner_expires_ts: WRAPPED_2026_RELEASE_TS + WRAPPED_2026_BANNER_EXPIRY_MS,
+                wrapped: JSON.parse(existingSnap.data_json)
+            });
+        } catch (_) {}
+    }
+
+    const [
+        ajustesRes,
+        resOfRes,
+        porrasRes,
+        mvpVotosRes,
+        ligasRes,
+        ligasEqRes,
+        reglasRes,
+        plantillaRes,
+        usuariosRes,
+        insigniasRes,
+        secretasRes
+    ] = await Promise.all([
+        db.prepare('SELECT * FROM "Ajustes" ORDER BY "timestamp" ASC').all(),
+        db.prepare('SELECT * FROM "Resultados_Oficiales"').all(),
+        db.prepare('SELECT "Timestamp", "Usuario", "ID Partido", "Sets", "Puntos Dif", "a favor o en contra del local" FROM "Porras"').all(),
+        db.prepare('SELECT id_partido, usuario, jugador FROM "MVP_Votos"').all().catch(() => ({ results: [] })),
+        db.prepare('SELECT * FROM "Ligas"').all(),
+        db.prepare('SELECT * FROM "Ligas_Equipos"').all(),
+        db.prepare('SELECT "Regla", "Puntos" FROM "Reglas_Puntuacion"').all(),
+        db.prepare('SELECT id, dorsal, nombre, apodo, posicion, usuario FROM "Plantilla_Superliga_2_Masc" ORDER BY dorsal ASC').all()
+            .catch(async () => db.prepare('SELECT dorsal, nombre, apodo, posicion, usuario FROM "Plantilla_Superliga_2_Masc" ORDER BY dorsal ASC').all().catch(() => ({ results: [] }))),
+        db.prepare('SELECT "Usuario", "Nombre Real" FROM "Usuarios"').all(),
+        db.prepare('SELECT "Usuario", "Verificado", "Equipo_Club", "Admin Web", "Directiva / Staff", "Entrenador de", "Jugador de", "Exjugador", "Custom_Badge", "Custom_Desc" FROM "Insignias"').all().catch(() => ({ results: [] })),
+        db.prepare('SELECT "Equipo", "Puntos Predichos" FROM "Predicciones_Secretas" WHERE lower("Usuario") = lower(?)').bind(canonicalUser).all().catch(() => ({ results: [] }))
+    ]);
+
+    const { ptsSets, ptsGanador, ptsDiffExacta, maxDistancia, pctMvp } = parseReglasPuntuacion(reglasRes.results || []);
+
+    const resMap = {};
+    for (const r of (resOfRes.results || [])) {
+        resMap[r['ID Partido']] = r;
+    }
+
+    const partidos = (ajustesRes.results || []).map(row => formatMatch(row, resMap, null, true));
+    const mapPartidos = {};
+    for (const p of partidos) mapPartidos[p.id_partido] = p;
+
+    // Congelar solo partidos disputados hasta la última jornada de hoy (<= WRAPPED_2026_FREEZE_TS)
+    const isMatch2026 = (p) => {
+        if (!p) return false;
+        if (p.timestamp) {
+            return p.timestamp <= WRAPPED_2026_FREEZE_TS && getMadridYear(p.timestamp) === 2026;
+        }
+        return Boolean(p.oficial_sets);
+    };
+
+    const userNombreMap = {};
+    for (const u of (usuariosRes.results || [])) {
+        if (u.Usuario) userNombreMap[String(u.Usuario).toLowerCase()] = u['Nombre Real'] || u.Usuario;
+    }
+
+    const verificadoMap = {};
+    let myInsigniaRow = null;
+    for (const ins of (insigniasRes.results || [])) {
+        if (!ins.Usuario) continue;
+        const uLow = String(ins.Usuario).toLowerCase();
+        verificadoMap[uLow] = ins.Verificado || 'APROBADO';
+        if (uLow === canonicalLower) myInsigniaRow = ins;
+    }
+
+    // Club teams (para identificar victorias del VCV vs rival)
+    const clubTeamsSet = new Set([
+        'Universidad de Valladolid VCV',
+        'VALCYL VCV',
+        'Valladolid CV Vacceas',
+        'VCV Maria Molina',
+        'VCV Meseta',
+        'VCV Valladolid'
+    ]);
+    for (const le of (ligasEqRes.results || [])) {
+        if (le.Equipo && (String(le.Liga || '').toLowerCase().includes('vcv') || String(le.Equipo).toLowerCase().includes('vcv') || String(le.Equipo).toLowerCase().includes('valladolid'))) {
+            clubTeamsSet.add(le.Equipo);
+        }
+    }
+
+    const { rows: allLigasRows } = deduplicateEntityRows(ligasRes.results || [], 'Jugador', usuariosRes.results || []);
+    const allLigaNames = allLigasRows.length > 0
+        ? Object.keys(allLigasRows[0]).filter(k => k !== 'Jugador' && k !== 'id')
+        : ['Global'];
+
+    const myLigas = [];
+    const ligaUsersMap = {};
+    for (const lName of allLigaNames) ligaUsersMap[lName] = new Set();
+
+    for (const row of allLigasRows) {
+        const uLow = String(row.Jugador || '').trim().toLowerCase();
+        if (!uLow) continue;
+        if (verificadoMap[uLow] === 'PENDIENTE' && uLow !== canonicalLower) continue;
+        for (const lName of allLigaNames) {
+            if (row[lName] && String(row[lName]).toUpperCase() === 'X') {
+                ligaUsersMap[lName].add(uLow);
+                if (uLow === canonicalLower && !myLigas.includes(lName)) {
+                    myLigas.push(lName);
+                }
+            }
+        }
+    }
+    if (myLigas.length === 0) myLigas.push('Global');
+
+    const ligasMap = {};
+    for (const row of (ligasEqRes.results || [])) {
+        if (!row.Liga || !row.Equipo) continue;
+        if (!ligasMap[row.Liga]) ligasMap[row.Liga] = [];
+        ligasMap[row.Liga].push(row.Equipo);
+    }
+
+    // MVP votes lookup
+    const userMvpVotes = {};
+    for (const v of (mvpVotosRes.results || [])) {
+        if (!v.id_partido || !v.usuario) continue;
+        userMvpVotes[`${v.id_partido}_${String(v.usuario).trim().toLowerCase()}`] = v.jugador;
+    }
+
+    const getWeekNum = (p) => {
+        const BASE_SEASON_TS = 1790892000000;
+        const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+        if (p.timestamp && p.timestamp >= BASE_SEASON_TS) {
+            return Math.floor((p.timestamp - BASE_SEASON_TS) / ONE_WEEK_MS) + 1;
+        }
+        return parseInt(p.ronda_global, 10) || parseInt(p.jornada_eq, 10) || 1;
+    };
+
+    const scorePorra = (pr, p) => {
+        if (!p || !p.oficial_sets || !p.oficial_parciales || !pr.Sets) return null;
+        const oSets = String(p.oficial_sets).split('-');
+        const uSets = String(pr.Sets).split('-');
+        if (oSets.length !== 2 || uSets.length !== 2) return null;
+
+        const oLocalWin = parseInt(oSets[0], 10) > parseInt(oSets[1], 10);
+        const uLocalWin = parseInt(uSets[0], 10) > parseInt(uSets[1], 10);
+        const isExactSets = pr.Sets === p.oficial_sets;
+        const isWinCorrect = uLocalWin === oLocalWin;
+
+        let pts = 0;
+        if (isWinCorrect) pts += ptsGanador;
+        if (isExactSets) pts += ptsSets;
+
+        let oDiff = 0;
+        for (const sp of String(p.oficial_parciales).split(',')) {
+            const nums = sp.split('-');
+            if (nums.length === 2) oDiff += (parseInt(nums[0], 10) - parseInt(nums[1], 10));
+        }
+        let uDiff = parseInt(pr['Puntos Dif'], 10) || 0;
+        if (pr['a favor o en contra del local'] === 'En contra') uDiff = -uDiff;
+        const dist = Math.abs(oDiff - uDiff);
+        if (dist === 0) pts += ptsDiffExacta;
+        else if (maxDistancia > 0 && dist < maxDistancia) {
+            pts += Math.round(ptsDiffExacta * ((maxDistancia - dist) / maxDistancia));
+        }
+
+        const uLow = String(pr.Usuario || '').trim().toLowerCase();
+        let bonusMvpPts = 0;
+        let hitMvp = false;
+        if (p.mvp_oficial && pts > 0 && pctMvp > 0) {
+            const vote = userMvpVotes[`${p.id_partido}_${uLow}`];
+            if (vote && isSameMvpPlayer(p.mvp_oficial, vote)) {
+                bonusMvpPts = Math.ceil(pts * (pctMvp / 100));
+                pts += bonusMvpPts;
+                hitMvp = true;
+            }
+        }
+        return { pts, isWinCorrect, isExactSets, dist, bonusMvpPts, hitMvp, uSets, uLocalWin };
+    };
+
+    // Agregar todas las porras de 2026 por usuario
+    const allPorras = porrasRes.results || [];
+    const userLeadStats = {}; // para percentil de antelación / último minuto
+    const userPredsByMatch = {}; // { uLow: { id_partido: { sets, uLocalWin } } }
+    const userWeekPts = {}; // { uLow: { weekNum: pts } }
+    const userTotalPts = {};
+    const myMatchLogs = [];
+    const setFreq = {};
+    const myHourFreq = {};
+    const teamStats = {}; // equipo club -> { total, hits, pts, homeTotal, homeHits, homePts, awayTotal, awayHits, awayPts }
+    const pabellonStats = {}; // polideportivo -> { pabellon, total, hits, pts }
+    const dayStats = {}; // weekday -> { total, pts }
+
+    let myTotalPorras = 0;
+    let myScoredMatches = 0;
+    let myWinHits = 0;
+    let myExactSets = 0;
+    let myNearExactDiffs = 0;
+    let myFiveSetHits = 0;
+    let myFiveSetTotal = 0;
+    let myVcvFavPicks = 0;
+    let myVcvClubTotal = 0;
+    let myLeadSumMins = 0;
+    let myLeadCount = 0;
+    let myMinLead = null;
+    let myMaxLead = null;
+    let myHomeStats = { total: 0, hits: 0, pts: 0 };
+    let myAwayStats = { total: 0, hits: 0, pts: 0 };
+
+    for (const pr of allPorras) {
+        const uLow = String(pr.Usuario || '').trim().toLowerCase();
+        const p = mapPartidos[pr['ID Partido']];
+        if (!uLow || !p || !isMatch2026(p)) continue;
+
+        const pTs = parsePorraTimestampMs(pr.Timestamp);
+        if (pTs && pTs > WRAPPED_2026_FREEZE_TS) continue;
+
+        if (!userPredsByMatch[uLow]) userPredsByMatch[uLow] = {};
+        const uSetsParts = String(pr.Sets || '').split('-');
+        const uLocalWinPred = uSetsParts.length === 2 ? (parseInt(uSetsParts[0], 10) > parseInt(uSetsParts[1], 10)) : null;
+        userPredsByMatch[uLow][p.id_partido] = { sets: pr.Sets, uLocalWin: uLocalWinPred };
+
+        // Antelación del envío respecto al inicio oficial
+        if (pTs && p.timestamp) {
+            const diffMin = Math.round((p.timestamp - pTs) / 60000);
+            if (diffMin >= -5 && diffMin <= 21 * 24 * 60) {
+                const safeMin = Math.max(1, diffMin);
+                if (!userLeadStats[uLow]) userLeadStats[uLow] = { sum: 0, count: 0 };
+                userLeadStats[uLow].sum += safeMin;
+                userLeadStats[uLow].count += 1;
+                if (uLow === canonicalLower) {
+                    myLeadSumMins += safeMin;
+                    myLeadCount += 1;
+                    if (!myMinLead || safeMin < myMinLead.mins) {
+                        myMinLead = { mins: safeMin, partido: `${p.equipo_local} vs ${p.rival}` };
+                    }
+                    if (!myMaxLead || safeMin > myMaxLead.mins) {
+                        myMaxLead = { mins: safeMin, partido: `${p.equipo_local} vs ${p.rival}` };
+                    }
+                    const hd = getMadridHourAndDay(pTs);
+                    if (hd.hour !== null) {
+                        myHourFreq[hd.hour] = (myHourFreq[hd.hour] || 0) + 1;
+                    }
+                }
+            }
+        }
+
+        if (uLow === canonicalLower) {
+            myTotalPorras++;
+            if (pr.Sets) setFreq[pr.Sets] = (setFreq[pr.Sets] || 0) + 1;
+            const locIsClub = clubTeamsSet.has(p.equipo_local);
+            const rivIsClub = clubTeamsSet.has(p.rival);
+            if (uLocalWinPred !== null && (locIsClub !== rivIsClub)) {
+                myVcvClubTotal++;
+                if ((locIsClub && uLocalWinPred) || (rivIsClub && !uLocalWinPred)) {
+                    myVcvFavPicks++;
+                }
+            }
+        }
+
+        const sc = scorePorra(pr, p);
+        if (!sc) continue;
+
+        const wk = getWeekNum(p);
+        if (!userWeekPts[uLow]) userWeekPts[uLow] = {};
+        userWeekPts[uLow][wk] = (userWeekPts[uLow][wk] || 0) + sc.pts;
+        userTotalPts[uLow] = (userTotalPts[uLow] || 0) + sc.pts;
+
+        if (uLow === canonicalLower) {
+            myScoredMatches++;
+            if (sc.isWinCorrect) myWinHits++;
+            if (sc.isExactSets) myExactSets++;
+            if (sc.dist <= 2) myNearExactDiffs++;
+            if (p.oficial_sets === '3-2' || p.oficial_sets === '2-3') {
+                myFiveSetTotal++;
+                if (sc.isExactSets || sc.isWinCorrect) myFiveSetHits++;
+            }
+
+            const isVis = String(p.ubicacion || '').toUpperCase() === 'VISITANTE';
+            const clubTeam = clubTeamsSet.has(p.equipo_local) ? p.equipo_local : (clubTeamsSet.has(p.rival) ? p.rival : p.equipo_local);
+            const bucket = isVis ? myAwayStats : myHomeStats;
+            bucket.total++;
+            if (sc.isWinCorrect) bucket.hits++;
+            bucket.pts += sc.pts;
+
+            if (clubTeam) {
+                if (!teamStats[clubTeam]) {
+                    teamStats[clubTeam] = { equipo: clubTeam, total: 0, hits: 0, pts: 0, homeTotal: 0, homeHits: 0, homePts: 0, awayTotal: 0, awayHits: 0, awayPts: 0 };
+                }
+                const tsObj = teamStats[clubTeam];
+                tsObj.total++;
+                if (sc.isWinCorrect) tsObj.hits++;
+                tsObj.pts += sc.pts;
+                if (isVis) {
+                    tsObj.awayTotal++; if (sc.isWinCorrect) tsObj.awayHits++; tsObj.awayPts += sc.pts;
+                } else {
+                    tsObj.homeTotal++; if (sc.isWinCorrect) tsObj.homeHits++; tsObj.homePts += sc.pts;
+                }
+            }
+
+            const pabName = String(p.pabellon || '').trim();
+            if (pabName) {
+                const pabKey = pabName.toLowerCase();
+                if (!pabellonStats[pabKey]) {
+                    pabellonStats[pabKey] = { pabellon: pabName, total: 0, hits: 0, pts: 0 };
+                }
+                pabellonStats[pabKey].total++;
+                if (sc.isWinCorrect) pabellonStats[pabKey].hits++;
+                pabellonStats[pabKey].pts += sc.pts;
+            }
+
+            if (p.timestamp) {
+                const hd = getMadridHourAndDay(p.timestamp);
+                if (hd.dayName) {
+                    if (!dayStats[hd.dayName]) dayStats[hd.dayName] = { dia: hd.dayName, total: 0, pts: 0 };
+                    dayStats[hd.dayName].total++;
+                    dayStats[hd.dayName].pts += sc.pts;
+                }
+            }
+
+            myMatchLogs.push({
+                id_partido: p.id_partido,
+                timestamp: p.timestamp || 0,
+                semana: wk,
+                partido: `${p.equipo_local} vs ${p.rival}`,
+                oficial_sets: p.oficial_sets,
+                mi_sets: pr.Sets,
+                pts: sc.pts,
+                isWinCorrect: sc.isWinCorrect,
+                isExactSets: sc.isExactSets,
+                dist: sc.dist
+            });
+        }
+    }
+
+    // Mejor racha de aciertos seguidos + mejor partido
+    myMatchLogs.sort((a, b) => a.timestamp - b.timestamp);
+    let curStreak = 0;
+    let bestStreak = 0;
+    let bestMatch = null;
+    for (const ml of myMatchLogs) {
+        if (ml.isWinCorrect) {
+            curStreak++;
+            if (curStreak > bestStreak) bestStreak = curStreak;
+        } else {
+            curStreak = 0;
+        }
+        if (!bestMatch || ml.pts > bestMatch.pts || (ml.pts === bestMatch.pts && ml.isExactSets && !bestMatch.isExactSets)) {
+            bestMatch = ml;
+        }
+    }
+
+    // Racha de jornadas consecutivas participando
+    const myWeeksSorted = Object.keys(userWeekPts[canonicalLower] || {}).map(Number).sort((a, b) => a - b);
+    let wkStreak = 0;
+    let bestWkStreak = 0;
+    for (let i = 0; i < myWeeksSorted.length; i++) {
+        if (i === 0 || myWeeksSorted[i] === myWeeksSorted[i - 1] + 1) wkStreak++;
+        else wkStreak = 1;
+        if (wkStreak > bestWkStreak) bestWkStreak = wkStreak;
+    }
+
+    // Ranking en Global y ligas del usuario + Top % + Jornadas siendo Nº1 + Subida récord + Tu Pique
+    const mainLiga = myLigas.includes('Global') ? 'Global' : myLigas[0];
+    const ligaUsers = Array.from(ligaUsersMap[mainLiga] || new Set([canonicalLower]));
+    if (!ligaUsers.includes(canonicalLower)) ligaUsers.push(canonicalLower);
+
+    const ligaRankings = [];
+    for (const lName of myLigas) {
+        const uSet = Array.from(ligaUsersMap[lName] || []);
+        if (!uSet.includes(canonicalLower)) uSet.push(canonicalLower);
+        const sorted = uSet.map(u => ({ u, pts: userTotalPts[u] || 0 })).sort((a, b) => b.pts - a.pts);
+        const pos = sorted.findIndex(x => x.u === canonicalLower) + 1;
+        const total = sorted.length || 1;
+        const topPct = Math.max(1, Math.round((pos / total) * 100));
+        ligaRankings.push({ liga: lName, pos, total, top_pct: topPct, pts: userTotalPts[canonicalLower] || 0 });
+    }
+    const globalRank = ligaRankings.find(r => r.liga === 'Global') || ligaRankings[0];
+    const bestLigaRank = [...ligaRankings].sort((a, b) => a.top_pct - b.top_pct)[0];
+
+    // Semanas de la liga
+    const allWeeksSet = new Set();
+    for (const u of ligaUsers) {
+        for (const w of Object.keys(userWeekPts[u] || {})) allWeeksSet.add(Number(w));
+    }
+    const allWeeks = Array.from(allWeeksSet).sort((a, b) => a - b);
+
+    let jornadasLider = 0;
+    let mejorJornada = null;
+    let subidaRecord = null;
+    const cumPtsByUser = {};
+    for (const u of ligaUsers) cumPtsByUser[u] = 0;
+
+    let prevPos = null;
+    const proximityCounts = {};
+    const myCumCurve = [];
+    const allCumSnapshots = [];
+
+    for (const w of allWeeks) {
+        let weekMax = -1;
+        for (const u of ligaUsers) {
+            const wPts = (userWeekPts[u] && userWeekPts[u][w]) || 0;
+            if (wPts > weekMax) weekMax = wPts;
+            cumPtsByUser[u] = (cumPtsByUser[u] || 0) + wPts;
+        }
+        const myW = (userWeekPts[canonicalLower] && userWeekPts[canonicalLower][w]) || 0;
+        if (weekMax > 0 && myW === weekMax) jornadasLider++;
+
+        // Ranking semanal de esta jornada
+        const wSorted = ligaUsers.map(u => ({ u, pts: (userWeekPts[u] && userWeekPts[u][w]) || 0 })).sort((a, b) => b.pts - a.pts);
+        const myWPos = wSorted.findIndex(x => x.u === canonicalLower) + 1;
+        const myWPct = Math.max(1, Math.round((myWPos / (wSorted.length || 1)) * 100));
+        if (myW > 0 && (!mejorJornada || myW > mejorJornada.pts)) {
+            mejorJornada = { jornada: w, pts: myW, top_pct: myWPct };
+        }
+
+        // Ranking acumulado tras semana w
+        const cumSorted = ligaUsers.map(u => ({ u, pts: cumPtsByUser[u] || 0 })).sort((a, b) => b.pts - a.pts);
+        const myCumPos = cumSorted.findIndex(x => x.u === canonicalLower) + 1;
+        const myCumPts = cumPtsByUser[canonicalLower] || 0;
+        myCumCurve.push({ jornada: w, pts: myCumPts });
+        allCumSnapshots.push({ jornada: w, map: { ...cumPtsByUser } });
+
+        if (prevPos !== null && myCumPos < prevPos) {
+            const gain = prevPos - myCumPos;
+            if (!subidaRecord || gain > subidaRecord.puestos) {
+                subidaRecord = { jornada: w, puestos: gain, de: prevPos, a: myCumPos };
+            }
+        }
+        prevPos = myCumPos;
+
+        // Proximidad para "Tu Pique del Año"
+        for (let idx = 0; idx < cumSorted.length; idx++) {
+            const other = cumSorted[idx];
+            if (other.u === canonicalLower || other.pts === 0) continue;
+            const diff = Math.abs(other.pts - myCumPts);
+            if (!proximityCounts[other.u]) proximityCounts[other.u] = { closeWeeks: 0, totalDiff: 0, weeks: 0 };
+            proximityCounts[other.u].weeks++;
+            proximityCounts[other.u].totalDiff += diff;
+            if (diff <= 10 || Math.abs((idx + 1) - myCumPos) === 1) {
+                proximityCounts[other.u].closeWeeks++;
+            }
+        }
+    }
+
+    let pique = null;
+    let bestPiqueScore = -1;
+    for (const [otherU, st] of Object.entries(proximityCounts)) {
+        const avgDiff = st.totalDiff / Math.max(1, st.weeks);
+        const score = st.closeWeeks * 100 - avgDiff;
+        if (score > bestPiqueScore) {
+            bestPiqueScore = score;
+            const curvaRival = allCumSnapshots.map(s => ({ jornada: s.jornada, pts: s.map[otherU] || 0 }));
+            pique = {
+                rival: otherU,
+                rival_nombre: userNombreMap[otherU] || otherU,
+                semanas_cerca: st.closeWeeks,
+                diff_final: (cumPtsByUser[canonicalLower] || 0) - (cumPtsByUser[otherU] || 0),
+                pts_tu: cumPtsByUser[canonicalLower] || 0,
+                pts_rival: cumPtsByUser[otherU] || 0,
+                curva_tu: myCumCurve,
+                curva_rival: curvaRival
+            };
+        }
+    }
+
+    // Comparativa con los 5 rivales más cercanos en puntuación para ver adelantamientos jornada a jornada
+    let comparativaCercanos = null;
+    if (allWeeks.length >= 2) {
+        const finalStandings = ligaUsers
+            .map(u => ({ u, pts: cumPtsByUser[u] || 0 }))
+            .filter(x => x.u === canonicalLower || x.pts > 0)
+            .sort((a, b) => (b.pts - a.pts) || (a.u === canonicalLower ? -1 : 1));
+        const myFinalIdx = finalStandings.findIndex(x => x.u === canonicalLower);
+        const myFinalPts = cumPtsByUser[canonicalLower] || 0;
+        const rivalsSortedByDist = finalStandings
+            .map((x, idx) => ({ ...x, pos: idx + 1, dist: Math.abs(x.pts - myFinalPts) + Math.abs(idx - myFinalIdx) * 0.01 }))
+            .filter(x => x.u !== canonicalLower)
+            .sort((a, b) => a.dist - b.dist)
+            .slice(0, 5)
+            .sort((a, b) => a.pos - b.pos);
+
+        if (rivalsSortedByDist.length > 0) {
+            let adelantamientos = 0;
+            for (let i = 1; i < allCumSnapshots.length; i++) {
+                const prevMap = allCumSnapshots[i - 1].map;
+                const curMap = allCumSnapshots[i].map;
+                for (const r of rivalsSortedByDist) {
+                    const prevDiff = (prevMap[canonicalLower] || 0) - (prevMap[r.u] || 0);
+                    const curDiff = (curMap[canonicalLower] || 0) - (curMap[r.u] || 0);
+                    if ((prevDiff < 0 && curDiff >= 0) || (prevDiff > 0 && curDiff <= 0)) {
+                        adelantamientos++;
+                    }
+                }
+            }
+            comparativaCercanos = {
+                liga: mainLiga,
+                jornadas: allWeeks,
+                adelantamientos,
+                tu: {
+                    usuario: canonicalLower,
+                    pos: myFinalIdx + 1,
+                    pts: myFinalPts,
+                    curva: myCumCurve
+                },
+                rivales: rivalsSortedByDist.map(r => ({
+                    usuario: r.u,
+                    nombre_real: userNombreMap[r.u] || r.u,
+                    pos: r.pos,
+                    pts: r.pts,
+                    curva: allCumSnapshots.map(s => ({ jornada: s.jornada, pts: s.map[r.u] || 0 }))
+                }))
+            };
+        }
+    }
+
+    // Alma Gemela (usuario con mayor coincidencia en predicciones)
+    let almaGemela = null;
+    const myPredMap = userPredsByMatch[canonicalLower] || {};
+    const myPredKeys = Object.keys(myPredMap);
+    if (myPredKeys.length >= 2) {
+        let bestTwinScore = -1;
+        for (const [otherU, oMap] of Object.entries(userPredsByMatch)) {
+            if (otherU === canonicalLower) continue;
+            let shared = 0;
+            let sameWinner = 0;
+            let sameExact = 0;
+            for (const mId of myPredKeys) {
+                if (!oMap[mId]) continue;
+                shared++;
+                if (myPredMap[mId].uLocalWin !== null && myPredMap[mId].uLocalWin === oMap[mId].uLocalWin) sameWinner++;
+                if (myPredMap[mId].sets && myPredMap[mId].sets === oMap[mId].sets) sameExact++;
+            }
+            if (shared >= 3) {
+                const matchPct = Math.round(((sameWinner * 0.7 + sameExact * 0.3) / shared) * 100);
+                // Normalizamos % principal por ganador + bonus exactos para que sea intuitivo (minimo real si coinciden)
+                const winPct = Math.round((sameWinner / shared) * 100);
+                const score = winPct * 10 + sameExact * 3 + shared;
+                if (score > bestTwinScore && winPct >= 50) {
+                    bestTwinScore = score;
+                    almaGemela = {
+                        usuario: otherU,
+                        nombre_real: userNombreMap[otherU] || otherU,
+                        pct_coincidencia: winPct,
+                        partidos_comunes: shared,
+                        partidos_iguales: sameWinner,
+                        sets_exactos_iguales: sameExact
+                    };
+                }
+            }
+        }
+    }
+
+    // Factor Cancha: Casa vs Fuera + equipo y polideportivo favoritos
+    const teamsArr = Object.values(teamStats);
+    const bestOverallTeam = [...teamsArr].sort((a, b) => (b.pts - a.pts) || (b.hits - a.hits))[0] || null;
+    const bestHomeTeam = [...teamsArr].filter(t => t.homeTotal > 0).sort((a, b) => (b.homePts - a.homePts) || (b.homeHits - a.homeHits))[0] || null;
+    const bestAwayTeam = [...teamsArr].filter(t => t.awayTotal > 0).sort((a, b) => (b.awayPts - a.awayPts) || (b.awayHits - a.awayHits))[0] || null;
+    const pabellonesArr = Object.values(pabellonStats);
+    const bestPabellonRaw = [...pabellonesArr].sort((a, b) => (b.pts - a.pts) || (b.hits - a.hits) || (b.total - a.total))[0] || null;
+    const bestPabellon = bestPabellonRaw ? {
+        ...bestPabellonRaw,
+        pct: bestPabellonRaw.total > 0 ? Math.round((bestPabellonRaw.hits / bestPabellonRaw.total) * 100) : 0
+    } : null;
+    const homePct = myHomeStats.total > 0 ? Math.round((myHomeStats.hits / myHomeStats.total) * 100) : 0;
+    const awayPct = myAwayStats.total > 0 ? Math.round((myAwayStats.hits / myAwayStats.total) * 100) : 0;
+    const prefiereCasa = myHomeStats.pts >= myAwayStats.pts;
+    const bestDay = Object.values(dayStats).sort((a, b) => (b.pts - a.pts) || (b.total - a.total))[0] || null;
+
+    // Reloj en VCV Play (percentil de antelación vs último minuto)
+    let reloj = null;
+    if (myLeadCount > 0) {
+        const myAvgMins = Math.round(myLeadSumMins / myLeadCount);
+        const allAvgs = Object.values(userLeadStats)
+            .filter(s => s.count >= 2)
+            .map(s => s.sum / s.count);
+        const fasterCount = allAvgs.filter(a => myAvgMins < a).length; // más al límite (menos minutos antes)
+        const earlierCount = allAvgs.filter(a => myAvgMins > a).length; // más previsor (más minutos antes)
+        const totalClockUsers = Math.max(1, allAvgs.length);
+        const pctMasAlLimite = Math.max(1, Math.min(99, Math.round((fasterCount / totalClockUsers) * 100)));
+        const pctMasAntelacion = Math.max(1, Math.min(99, Math.round((earlierCount / totalClockUsers) * 100)));
+        const esBuzzerBeater = myAvgMins <= 180 || pctMasAlLimite >= pctMasAntelacion;
+
+        let peakHour = null;
+        let peakHourCount = -1;
+        for (const [h, cnt] of Object.entries(myHourFreq)) {
+            if (cnt > peakHourCount) { peakHourCount = cnt; peakHour = parseInt(h, 10); }
+        }
+        reloj = {
+            avg_mins: myAvgMins,
+            min_lead: myMinLead,
+            max_lead: myMaxLead,
+            pct_mas_al_limite: pctMasAlLimite,
+            pct_mas_antelacion: pctMasAntelacion,
+            estilo: esBuzzerBeater ? 'ultimo_minuto' : 'antelacion',
+            titulo: myAvgMins <= 120
+                ? 'El Rey del Último Minuto'
+                : (myAvgMins >= 1440 ? 'Estratega Previsor' : 'A Tu Propio Ritmo'),
+            hora_favorita: peakHour !== null ? `${String(peakHour).padStart(2, '0')}:00` : null
+        };
+    }
+
+    // Jugador MVP Oficial (si la cuenta está vinculada en Plantilla_Superliga_2_Masc) & Votos Fan MVP
+    const plantilla = plantillaRes.results || [];
+    const myPlantillaRow = plantilla.find(pl => pl.usuario && String(pl.usuario).trim().replace(/^@/, '').toLowerCase() === canonicalLower) || null;
+    let mvpJugador = null;
+    if (myPlantillaRow) {
+        let oficiales = 0;
+        let nominaciones = 0;
+        let votosRecibidos = 0;
+        let mejorNoche = null;
+
+        for (const p of partidos) {
+            if (!isMatch2026(p)) continue;
+            const cands = Array.isArray(p.mvp_candidatos) ? p.mvp_candidatos : [];
+            const isNom = cands.some(c => extractMvpDorsal(c) === Number(myPlantillaRow.dorsal));
+            const isOf = Boolean(p.mvp_oficial && extractMvpDorsal(p.mvp_oficial) === Number(myPlantillaRow.dorsal));
+            if (isNom || isOf) nominaciones++;
+            if (isOf) oficiales++;
+
+            let matchVotes = 0;
+            const rec = Array.isArray(p.mvp_votos_recuento) ? p.mvp_votos_recuento : [];
+            for (const item of rec) {
+                if (item && extractMvpDorsal(item.jugador) === Number(myPlantillaRow.dorsal)) {
+                    matchVotes += Number(item.total || 0);
+                }
+            }
+            if (matchVotes === 0) {
+                for (const v of (mvpVotosRes.results || [])) {
+                    if (v.id_partido === p.id_partido && extractMvpDorsal(v.jugador) === Number(myPlantillaRow.dorsal)) {
+                        matchVotes++;
+                    }
+                }
+            }
+            votosRecibidos += matchVotes;
+            if ((isOf || isNom) && (!mejorNoche || (isOf && !mejorNoche.es_oficial) || matchVotes > mejorNoche.votos)) {
+                mejorNoche = {
+                    partido: `${p.equipo_local} vs ${p.rival}`,
+                    es_oficial: isOf,
+                    votos: matchVotes
+                };
+            }
+        }
+        // Solo para cuentas que hayan recibido oficialmente algún premio MVP Valcyl en la temporada
+        if (oficiales > 0) {
+            mvpJugador = {
+                dorsal: myPlantillaRow.dorsal,
+                nombre: myPlantillaRow.nombre,
+                apodo: myPlantillaRow.apodo || myPlantillaRow.nombre,
+                mvp_oficiales: oficiales,
+                nominaciones,
+                votos_totales: votosRecibidos,
+                noche_estelar: mejorNoche
+            };
+        }
+    }
+
+    // Fan MVP favorito de este usuario
+    const myVoteFreq = {};
+    let myMvpVotesCount = 0;
+    let myMvpHitsCount = 0;
+    let myMvpBonusPts = 0;
+    for (const v of (mvpVotosRes.results || [])) {
+        if (!v.usuario || String(v.usuario).trim().toLowerCase() !== canonicalLower) continue;
+        const p = mapPartidos[v.id_partido];
+        if (p && !isMatch2026(p)) continue;
+        myMvpVotesCount++;
+        const dNum = extractMvpDorsal(v.jugador);
+        const key = dNum !== null ? `#${dNum}` : String(v.jugador || '').trim();
+        if (!myVoteFreq[key]) myVoteFreq[key] = { dorsal: dNum, raw: v.jugador, veces: 0 };
+        myVoteFreq[key].veces++;
+    }
+    for (const ml of myMatchLogs) {
+        const vote = userMvpVotes[`${ml.id_partido}_${canonicalLower}`];
+        const p = mapPartidos[ml.id_partido];
+        if (vote && p && p.mvp_oficial && isSameMvpPlayer(p.mvp_oficial, vote)) {
+            myMvpHitsCount++;
+        }
+    }
+    // Sumar bonus MVP real de scorePorra hasta el corte
+    for (const pr of allPorras) {
+        if (String(pr.Usuario || '').trim().toLowerCase() !== canonicalLower) continue;
+        const p = mapPartidos[pr['ID Partido']];
+        if (!p || !isMatch2026(p)) continue;
+        const pTsCheck = parsePorraTimestampMs(pr.Timestamp);
+        if (pTsCheck && pTsCheck > WRAPPED_2026_FREEZE_TS) continue;
+        const sc = scorePorra(pr, p);
+        if (sc) myMvpBonusPts += sc.bonusMvpPts;
+    }
+
+    const favMvpEntry = Object.values(myVoteFreq).sort((a, b) => b.veces - a.veces)[0] || null;
+    let mvpFan = null;
+    if (favMvpEntry) {
+        const plMatch = favMvpEntry.dorsal !== null ? plantilla.find(pl => Number(pl.dorsal) === Number(favMvpEntry.dorsal)) : null;
+        const rawApodo = plMatch ? (plMatch.apodo || plMatch.nombre || '') : String(favMvpEntry.raw || '');
+        const cleanApodo = String(rawApodo).replace(/^\s*#?\s*\d{1,3}\s*[-·–:.]?\s*/, '').trim() || String(favMvpEntry.raw || '').trim();
+        mvpFan = {
+            dorsal: favMvpEntry.dorsal,
+            apodo: cleanApodo,
+            veces: favMvpEntry.veces,
+            total_votos: myMvpVotesCount,
+            aciertos: myMvpHitsCount,
+            bonus_pts: myMvpBonusPts
+        };
+    }
+
+    // Resultado fetiche
+    const topSet = Object.entries(setFreq).sort((a, b) => b[1] - a[1])[0] || null;
+    const winPct = myScoredMatches > 0 ? Math.round((myWinHits / myScoredMatches) * 100) : 0;
+
+    // Arquetipo siempre positivo con explicación concreta del motivo
+    let arquetipo = {
+        titulo: 'Fiel de la Grada',
+        subtitulo: `Participaste con ${myTotalPorras} pronóstico${myTotalPorras === 1 ? '' : 's'} apoyando cada finde en VCV Play.`
+    };
+    if (myFiveSetHits >= 2) {
+        arquetipo = {
+            titulo: 'El Oráculo de los 5 Sets',
+            subtitulo: `Clavaste ${myFiveSetHits} partido${myFiveSetHits > 1 ? 's' : ''} resuelto${myFiveSetHits > 1 ? 's' : ''} en el 5º set (3-2 / 2-3).`
+        };
+    } else if (myExactSets >= 4 || myNearExactDiffs >= 4) {
+        arquetipo = {
+            titulo: 'Francotirador VCV',
+            subtitulo: `${myExactSets} pleno${myExactSets === 1 ? '' : 's'} exacto${myExactSets === 1 ? '' : 's'} de sets y ${myNearExactDiffs} part. a ±2 pts de diferencia.`
+        };
+    } else if (myVcvClubTotal >= 3 && (myVcvFavPicks / myVcvClubTotal) >= 0.78) {
+        arquetipo = {
+            titulo: 'Corazón Morado',
+            subtitulo: `Elegiste ganar al VCV en el ${Math.round((myVcvFavPicks / myVcvClubTotal) * 100)}% de sus duelos (${myVcvFavPicks} de ${myVcvClubTotal}).`
+        };
+    } else if (reloj && reloj.estilo === 'ultimo_minuto') {
+        arquetipo = {
+            titulo: 'Rey del Último Minuto',
+            subtitulo: `Envías tus pronósticos más cerca del inicio que el ${reloj.pct_mas_al_limite}% del club.`
+        };
+    } else if (pique && pique.semanas_cerca >= 3) {
+        arquetipo = {
+            titulo: 'Alma Competitiva',
+            subtitulo: `Mantuviste un pulso a pocos puntos con @${pique.rival} durante ${pique.semanas_cerca} jornadas.`
+        };
+    } else if (myMvpHitsCount >= 2) {
+        arquetipo = {
+            titulo: 'Ojeador MVP',
+            subtitulo: `Acertaste el ganador del MVP Valcyl en ${myMvpHitsCount} partidos esta temporada.`
+        };
+    }
+
+    // Hitos positivos desbloqueados para la vitrina
+    const hitos = [];
+    if (myExactSets >= 1) hitos.push({ titulo: 'Pleno Exacto', desc: `${myExactSets} marcador${myExactSets > 1 ? 'es' : ''} clavado${myExactSets > 1 ? 's' : ''}`, color: '#f3ce5e' });
+    if (bestWkStreak >= 2) hitos.push({ titulo: 'Constancia VCV', desc: `${bestWkStreak} jornadas seguidas`, color: '#2ecc71' });
+    if (myMvpVotesCount >= 1) hitos.push({ titulo: 'Voz del Club', desc: `${myMvpVotesCount} voto${myMvpVotesCount > 1 ? 's' : ''} MVP`, color: '#c084fc' });
+    if (myNearExactDiffs >= 1) hitos.push({ titulo: 'Puntería Fina', desc: `${myNearExactDiffs} part. a ±2 pts`, color: '#5dade2' });
+    if (bestStreak >= 3) hitos.push({ titulo: 'En Racha', desc: `${bestStreak} aciertos seguidos`, color: '#f39c12' });
+    if (hitos.length < 4 && myTotalPorras >= 1) hitos.push({ titulo: 'Temporada 26/27', desc: `${myTotalPorras} pronósticos`, color: '#fd79a8' });
+
+    const wrappedPayload = {
+        year: 2026,
+        frozen_at_label: '02/12/2026',
+        usuario: canonicalUser,
+        nombre_real: userNombreMap[canonicalLower] || canonicalUser,
+        total_porras: myTotalPorras,
+        partidos_cerrados: myScoredMatches,
+        aciertos_ganador: myWinHits,
+        pct_acierto: winPct,
+        plenos_sets: myExactSets,
+        mejor_racha: bestStreak,
+        racha_jornadas: bestWkStreak,
+        total_puntos: userTotalPts[canonicalLower] || 0,
+        resultado_fetiche: topSet ? { sets: topSet[0], veces: topSet[1] } : null,
+        global_rank: globalRank,
+        mejor_liga_rank: bestLigaRank,
+        ligas_rank: ligaRankings,
+        jornadas_lider: jornadasLider,
+        mejor_jornada: mejorJornada,
+        subida_record: subidaRecord,
+        mejor_partido: bestMatch,
+        pique,
+        comparativa_cercanos: comparativaCercanos,
+        alma_gemela: almaGemela,
+        factor_cancha: {
+            prefiere_casa: prefiereCasa,
+            casa: { ...myHomeStats, pct: homePct, mejor_equipo: bestHomeTeam },
+            fuera: { ...myAwayStats, pct: awayPct, mejor_equipo: bestAwayTeam },
+            mejor_pabellon: bestPabellon,
+            equipo_talisman: bestOverallTeam,
+            dia_talisman: bestDay
+        },
+        reloj,
+        mvp_jugador: mvpJugador,
+        mvp_fan: mvpFan,
+        arquetipo,
+        hitos: hitos.slice(0, 4),
+        tiene_prediccion_secreta: (secretasRes.results || []).length > 0,
+        insignia_raw: myInsigniaRow
+    };
+
+    const frozenAt = Date.now();
+    await db.prepare(
+        'INSERT OR REPLACE INTO "Wrapped_2026_Snapshots" ("usuario", "version", "data_json", "created_at") VALUES (?, ?, ?, ?)'
+    ).bind(canonicalLower, WRAPPED_2026_SNAPSHOT_VERSION, JSON.stringify(wrappedPayload), frozenAt).run().catch(() => {});
+
+    return jsonResponse({
+        status: 'success',
+        frozen: true,
+        frozen_at: frozenAt,
+        freeze_cutoff_ts: WRAPPED_2026_FREEZE_TS,
+        banner_expires_ts: WRAPPED_2026_RELEASE_TS + WRAPPED_2026_BANNER_EXPIRY_MS,
+        wrapped: wrappedPayload
+    });
+}

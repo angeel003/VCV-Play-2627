@@ -398,6 +398,11 @@ window.renderNotificaciones = function(notifList) {
             const iconType = n.Tipo === 'Aviso' ? 'alert-triangle' : 'info';
             const fechaStr = formatFechaRelativa(n.timestamp);
             const msgHtml = localizeNotifMsgHtml(n.Mensaje || '');
+            const isWrpNotif = String(n.Titulo || '').toLowerCase().includes('wrapped 2026');
+            const isLogged = typeof currentUser !== 'undefined' && currentUser && String(currentUser).toLowerCase() !== 'invitado';
+            const wrpBtnHtml = (isWrpNotif && isLogged)
+                ? `<div style="margin-top:8px;"><button type="button" onclick="window.cerrarModalNotificaciones(); if(typeof window.abrirWrapped2026==='function') window.abrirWrapped2026();" style="padding:6px 12px; border-radius:8px; border:none; background:linear-gradient(135deg,#f3ce5e,#f39c12); color:#12041b; font-weight:900; font-size:0.78rem; cursor:pointer;">✨ Ver mi Wrapped 2026</button></div>`
+                : '';
 
             html += `
             <div class="notif-card notif-active" style="display: flex; align-items: flex-start; gap: 12px; padding: 12px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px;">
@@ -408,6 +413,7 @@ window.renderNotificaciones = function(notifList) {
                         ${fechaStr ? `<span style="font-size: 0.7rem; color: var(--text-muted); flex-shrink: 0;">${fechaStr}</span>` : ''}
                     </div>
                     <p style="color: var(--text-muted); font-size: 0.85rem; margin: 0; line-height: 1.45; word-break: break-word;">${msgHtml}</p>
+                    ${wrpBtnHtml}
                 </div>
             </div>`;
         });
@@ -664,6 +670,12 @@ if (btnGuestEl) btnGuestEl.addEventListener('click', function(e) {
             const bannerTmpPwd = document.getElementById('bannerClaveTemporal');
             if (bannerTmpPwd) {
                 bannerTmpPwd.style.display = 'none';
+            }
+            if (typeof window.syncWrapped2026Visibility === 'function') {
+                window.syncWrapped2026Visibility(true);
+            } else {
+                const bannerWrpGuest = document.getElementById('wrapped2026Banner');
+                if (bannerWrpGuest) bannerWrpGuest.style.display = 'none';
             }
             if (typeof window.ocultarOverlayAutoLogin === 'function') window.ocultarOverlayAutoLogin();
 
@@ -1039,6 +1051,12 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
             const bannerTmpPwd = document.getElementById('bannerClaveTemporal');
             if (bannerTmpPwd) {
                 bannerTmpPwd.style.display = data.clave_temporal ? 'block' : 'none';
+            }
+            if (typeof window.syncWrapped2026Visibility === 'function') {
+                window.syncWrapped2026Visibility(false);
+            } else {
+                const bannerWrp = document.getElementById('wrapped2026Banner');
+                if (bannerWrp) bannerWrp.style.display = 'block';
             }
             const cpUsrAuto = document.getElementById('cpUsuario');
             if (cpUsrAuto && !cpUsrAuto.value && canonicalUser) cpUsrAuto.value = canonicalUser;

@@ -62,6 +62,8 @@ import {
     ensureMonitorSchema
 } from './_modules/admin.js';
 
+import { handleWrapped2026 } from './_modules/wrapped.js';
+
 // Memoria compartida en el Worker isolate para datos de lectura frecuentes (TTL: 45 seg)
 let isolateSharedCache = {
     timestamp: 0,
@@ -258,6 +260,8 @@ export async function onRequestPost(context) {
 
     modRes = await handleAdmin(action, ctx);
     if (modRes) return modRes;
+
+    if (action === 'get_wrapped_2026') return handleWrapped2026(ctx);
 
     // Acciones principales del núcleo (Migraciones, Sincronización, Ping, Partidas, Pronósticos y Login)
     if (action === 'migrate_db' || action === 'apply_indexes') {

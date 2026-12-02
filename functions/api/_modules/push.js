@@ -562,9 +562,28 @@ export async function getNotificacionesPublicas(db, env = null, context = null, 
 
         const mvpExpireCutoff = Date.now() - 24 * 3600 * 1000;
         const unfreezeExpireCutoff = Date.now() - 10 * 3600 * 1000;
+        const wrappedExpiryTs = Date.parse('2026-12-02T00:00:00+01:00') + (14 * 24 * 60 * 60 * 1000);
+        const nowMs = Date.now();
+
+        // Auto-publicar una única vez el aviso de VCV Play Wrapped 2026 disponible durante los primeros 14 días
+        const hasWrappedInVisible = rawRows.some(r => r && String(r.Titulo || '').toLowerCase().includes('wrapped 2026'));
+        if (!hasWrappedInVisible && nowMs < wrappedExpiryTs) {
+            try {
+                const existingAny = await db.prepare('SELECT 1 FROM "Notificaciones" WHERE lower("Titulo") LIKE \'%wrapped 2026%\' LIMIT 1').first().catch(() => null);
+                if (!existingAny) {
+                    const wrTit = '✨ ¡Ya tienes disponible tu VCV Play Wrapped 2026!';
+                    const wrMsg = 'Revive tus mejores pronósticos, tu polideportivo talismán, tu batalla de posiciones y tus premios MVP de la temporada hasta la última jornada. Pulsa en Partidos o entra desde tu Perfil.';
+                    await db.prepare('INSERT INTO "Notificaciones" ("Titulo", "Mensaje", "Tipo", "Importancia", "Visibilidad", "timestamp", "Activa") VALUES (?, ?, ?, ?, ?, ?, 1)')
+                        .bind(wrTit, wrMsg, 'Aviso', 'ALTA', 'MOSTRAR', nowMs).run().catch(() => {});
+                    rawRows = [{ ID: nowMs, Titulo: wrTit, Mensaje: wrMsg, Tipo: 'Aviso', Importancia: 'ALTA', Visibilidad: 'MOSTRAR', timestamp: nowMs, Activa: 1 }, ...rawRows];
+                }
+            } catch (_) {}
+        }
+
         let needsNullFix = false;
         let needsMvpExpire = false;
         let needsUnfreezeExpire = false;
+        let needsWrappedExpire = false;
         let needsRecordatorioExpire = false;
         let needsDeleteDirty = false;
         const cleanRows = [];
@@ -603,10 +622,16 @@ export async function getNotificacionesPublicas(db, env = null, context = null, 
                 needsMvpExpire = true;
                 activaVal = 0;
             }
+
+            // 4. WRAPPED 2026: Activa durante 14 días en la campanita
+            if (rowTitLower.includes('wrapped 2026') && activaVal === 1 && nowMs >= wrappedExpiryTs) {
+                needsWrappedExpire = true;
+                activaVal = 0;
+            }
             cleanRows.push(activaVal !== row.Activa ? { ...row, Activa: activaVal } : row);
         }
 
-        if (needsNullFix || needsMvpExpire || needsUnfreezeExpire || needsRecordatorioExpire || needsDeleteDirty) {
+        if (needsNullFix || needsMvpExpire || needsUnfreezeExpire || needsWrappedExpire || needsRecordatorioExpire || needsDeleteDirty) {
             const bgFixStmts = [];
             if (needsNullFix) {
                 bgFixStmts.push(db.prepare('UPDATE "Notificaciones" SET "Activa" = 1 WHERE "Activa" IS NULL'));
@@ -619,6 +644,9 @@ export async function getNotificacionesPublicas(db, env = null, context = null, 
             }
             if (needsMvpExpire) {
                 bgFixStmts.push(db.prepare('UPDATE "Notificaciones" SET "Activa" = 0 WHERE lower("Titulo") LIKE \'%mvp valcyl%\' AND "Activa" = 1 AND "timestamp" < ?').bind(mvpExpireCutoff));
+            }
+            if (needsWrappedExpire) {
+                bgFixStmts.push(db.prepare('UPDATE "Notificaciones" SET "Activa" = 0 WHERE lower("Titulo") LIKE \'%wrapped 2026%\' AND "Activa" = 1'));
             }
             if (needsDeleteDirty) {
                 bgFixStmts.push(db.prepare('DELETE FROM "Notificaciones" WHERE "Titulo" = \'🔔 ¡Novedad! Recordatorios y Notificaciones\' OR "ID" = 8'));
