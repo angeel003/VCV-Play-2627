@@ -5,7 +5,7 @@
 window.WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-02T00:00:00+01:00');
 window.WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 window.WRAPPED_2026_BANNER_EXPIRY_TS = window.WRAPPED_2026_RELEASE_TS + (14 * 24 * 60 * 60 * 1000);
-window.WRAPPED_2026_CLIENT_SNAP_VERSION = 5;
+window.WRAPPED_2026_CLIENT_SNAP_VERSION = 6;
 
 function wrCleanMvpName(raw, dorsal) {
     let s = String(raw || '').trim();
@@ -348,9 +348,15 @@ function buildClientWrappedFallback(app) {
         reloj: null,
         mvp_jugador: mvpJugador,
         mvp_fan: topFan ? { dorsal: topFan.dorsal, apodo: favCleanName, veces: topFan.veces, total_votos: Object.keys(votes).length, aciertos: mvpHits, bonus_pts: 0 } : null,
-        arquetipo: exactSets >= 3
-            ? { titulo: 'Francotirador VCV', subtitulo: `${exactSets} plenos exactos de sets clavados esta temporada.` }
-            : { titulo: 'Corazón Morado', subtitulo: `${winHits} victorias acertadas en ${totalPorras} pronósticos apoyando al club.` },
+        arquetipo: mvpHits >= 3
+            ? { titulo: 'Ojeador MVP', subtitulo: `Acertaste el ganador del MVP Valcyl en ${mvpHits} partidos esta temporada.` }
+            : (exactSets >= Math.max(5, Math.ceil((closed || 1) * 0.28))
+                ? { titulo: 'Francotirador VCV', subtitulo: `${exactSets} plenos exactos de sets clavados en ${closed} partidos cerrados.` }
+                : (pique && pique.semanas_cerca >= 3
+                    ? { titulo: 'Alma Competitiva', subtitulo: `Pulso jornada a jornada con @${pique.rival} durante ${pique.semanas_cerca} jornadas.` }
+                    : (winHits >= Math.ceil((totalPorras || 1) * 0.65) && totalPorras >= 4
+                        ? { titulo: 'Corazón Morado', subtitulo: `${winHits} victorias acertadas en ${totalPorras} pronósticos apoyando al club.` }
+                        : { titulo: 'Fiel de la Grada', subtitulo: `Participaste con ${totalPorras} pronósticos apoyando cada finde en VCV Play.` }))),
         hitos: hitos.slice(0, 4)
     };
     try { localStorage.setItem(snapKey, JSON.stringify(built)); } catch (_) {}

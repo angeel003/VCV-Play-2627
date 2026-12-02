@@ -59,7 +59,7 @@ function getMadridHourAndDay(ts) {
 const WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-02T00:00:00+01:00');
 const WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 const WRAPPED_2026_BANNER_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
-const WRAPPED_2026_SNAPSHOT_VERSION = 5;
+const WRAPPED_2026_SNAPSHOT_VERSION = 6;
 
 export async function handleWrapped2026(ctx) {
     const { db, usuario, getAuthUser } = ctx;
@@ -263,6 +263,25 @@ export async function handleWrapped2026(ctx) {
     const userPredsByMatch = {}; // { uLow: { id_partido: { sets, uLocalWin } } }
     const userWeekPts = {}; // { uLow: { weekNum: pts } }
     const userTotalPts = {};
+    const allUserStats = {}; // estadísticas comparativas de todo el club para equilibrar arquetipos
+    const ensureUserTrait = (uLow) => {
+        if (!allUserStats[uLow]) {
+            allUserStats[uLow] = {
+                totalPorras: 0,
+                scored: 0,
+                winHits: 0,
+                exactSets: 0,
+                nearExactDiffs: 0,
+                fiveSetHits: 0,
+                fiveSetTotal: 0,
+                vcvFavPicks: 0,
+                vcvClubTotal: 0,
+                mvpHits: 0,
+                mvpVotes: 0
+            };
+        }
+        return allUserStats[uLow];
+    };
     const myMatchLogs = [];
     const setFreq = {};
     const myHourFreq = {};
@@ -324,11 +343,22 @@ export async function handleWrapped2026(ctx) {
             }
         }
 
+        const uTrait = ensureUserTrait(uLow);
+        uTrait.totalPorras++;
+        const locIsClubAll = clubTeamsSet.has(p.equipo_local);
+        const rivIsClubAll = clubTeamsSet.has(p.rival);
+        if (uLocalWinPred !== null && (locIsClubAll !== rivIsClubAll)) {
+            uTrait.vcvClubTotal++;
+            if ((locIsClubAll && uLocalWinPred) || (rivIsClubAll && !uLocalWinPred)) {
+                uTrait.vcvFavPicks++;
+            }
+        }
+
         if (uLow === canonicalLower) {
             myTotalPorras++;
             if (pr.Sets) setFreq[pr.Sets] = (setFreq[pr.Sets] || 0) + 1;
-            const locIsClub = clubTeamsSet.has(p.equipo_local);
-            const rivIsClub = clubTeamsSet.has(p.rival);
+            const locIsClub = locIsClubAll;
+            const rivIsClub = rivIsClubAll;
             if (uLocalWinPred !== null && (locIsClub !== rivIsClub)) {
                 myVcvClubTotal++;
                 if ((locIsClub && uLocalWinPred) || (rivIsClub && !uLocalWinPred)) {
@@ -345,6 +375,19 @@ export async function handleWrapped2026(ctx) {
         userWeekPts[uLow][wk] = (userWeekPts[uLow][wk] || 0) + sc.pts;
         userTotalPts[uLow] = (userTotalPts[uLow] || 0) + sc.pts;
 
+        uTrait.scored++;
+        if (sc.isWinCorrect) uTrait.winHits++;
+        if (sc.isExactSets) uTrait.exactSets++;
+        if (sc.dist <= 2) uTrait.nearExactDiffs++;
+        if (p.oficial_sets === '3-2' || p.oficial_sets === '2-3') {
+            uTrait.fiveSetTotal++;
+            if (sc.isExactSets) uTrait.fiveSetHits++;
+        }
+        const uVoteForMatch = userMvpVotes[`${p.id_partido}_${uLow}`];
+        if (uVoteForMatch && p.mvp_oficial && isSameMvpPlayer(p.mvp_oficial, uVoteForMatch)) {
+            uTrait.mvpHits++;
+        }
+
         if (uLow === canonicalLower) {
             myScoredMatches++;
             if (sc.isWinCorrect) myWinHits++;
@@ -352,7 +395,7 @@ export async function handleWrapped2026(ctx) {
             if (sc.dist <= 2) myNearExactDiffs++;
             if (p.oficial_sets === '3-2' || p.oficial_sets === '2-3') {
                 myFiveSetTotal++;
-                if (sc.isExactSets || sc.isWinCorrect) myFiveSetHits++;
+                if (sc.isExactSets) myFiveSetHits++;
             }
 
             const isVis = String(p.ubicacion || '').toUpperCase() === 'VISITANTE';
@@ -734,15 +777,18 @@ export async function handleWrapped2026(ctx) {
         }
     }
 
-    // Fan MVP favorito de este usuario
+    // Fan MVP favorito de este usuario + conteo de votos en el club
     const myVoteFreq = {};
     let myMvpVotesCount = 0;
     let myMvpHitsCount = 0;
     let myMvpBonusPts = 0;
     for (const v of (mvpVotosRes.results || [])) {
-        if (!v.usuario || String(v.usuario).trim().toLowerCase() !== canonicalLower) continue;
+        if (!v.usuario) continue;
+        const vLow = String(v.usuario).trim().toLowerCase();
         const p = mapPartidos[v.id_partido];
         if (p && !isMatch2026(p)) continue;
+        ensureUserTrait(vLow).mvpVotes++;
+        if (vLow !== canonicalLower) continue;
         myMvpVotesCount++;
         const dNum = extractMvpDorsal(v.jugador);
         const key = dNum !== null ? `#${dNum}` : String(v.jugador || '').trim();
@@ -787,42 +833,147 @@ export async function handleWrapped2026(ctx) {
     const topSet = Object.entries(setFreq).sort((a, b) => b[1] - a[1])[0] || null;
     const winPct = myScoredMatches > 0 ? Math.round((myWinHits / myScoredMatches) * 100) : 0;
 
-    // Arquetipo siempre positivo con explicación concreta del motivo
-    let arquetipo = {
-        titulo: 'Fiel de la Grada',
-        subtitulo: `Participaste con ${myTotalPorras} pronóstico${myTotalPorras === 1 ? '' : 's'} apoyando cada finde en VCV Play.`
+    // Arquetipo siempre positivo y equilibrado: compara el rasgo donde más destacas respecto al club
+    const midPercentile = (val, arr) => {
+        if (!arr || arr.length === 0) return 0.5;
+        let below = 0;
+        let eq = 0;
+        for (const x of arr) {
+            if (x < val) below++;
+            else if (x === val) eq++;
+        }
+        return (below + 0.5 * eq) / arr.length;
     };
+
+    // Semanas máximas de pique por usuario para normalizar Alma Competitiva en todo el club
+    const userMaxCloseWeeks = {};
+    if (allCumSnapshots.length > 0 && ligaUsers.length > 1) {
+        const pairCloseMap = {};
+        for (const snap of allCumSnapshots) {
+            const ord = ligaUsers
+                .map(u => ({ u, pts: snap.map[u] || 0 }))
+                .filter(x => x.pts > 0)
+                .sort((a, b) => b.pts - a.pts);
+            for (let i = 0; i < ord.length; i++) {
+                const a = ord[i];
+                for (let j = i + 1; j < ord.length && j <= i + 6; j++) {
+                    const b = ord[j];
+                    if (Math.abs(a.pts - b.pts) <= 10 || j === i + 1) {
+                        const pk = a.u < b.u ? `${a.u}::${b.u}` : `${b.u}::${a.u}`;
+                        pairCloseMap[pk] = (pairCloseMap[pk] || 0) + 1;
+                    }
+                }
+            }
+        }
+        for (const [pk, cnt] of Object.entries(pairCloseMap)) {
+            const [u1, u2] = pk.split('::');
+            if (cnt > (userMaxCloseWeeks[u1] || 0)) userMaxCloseWeeks[u1] = cnt;
+            if (cnt > (userMaxCloseWeeks[u2] || 0)) userMaxCloseWeeks[u2] = cnt;
+        }
+    }
+
+    const activeTraitList = Object.entries(allUserStats)
+        .filter(([, s]) => s.totalPorras >= 3)
+        .map(([uLow, s]) => ({ uLow, s }));
+    const clubPool = activeTraitList.length >= 4
+        ? activeTraitList
+        : Object.entries(allUserStats).filter(([, s]) => s.totalPorras >= 1).map(([uLow, s]) => ({ uLow, s }));
+
+    const fiveSetPop = clubPool.map(({ s }) => s.fiveSetHits * 10 + (s.fiveSetTotal > 0 ? s.fiveSetHits / s.fiveSetTotal : 0));
+    const precisionMetric = (s) => ((s.exactSets * 1.8) + s.nearExactDiffs) / Math.max(6, s.scored) + Math.min(s.exactSets + s.nearExactDiffs, 30) * 0.012;
+    const precPop = clubPool.filter(({ s }) => s.scored >= 3).map(({ s }) => precisionMetric(s));
+    const moradoMetric = (s) => (s.vcvFavPicks / Math.max(1, s.vcvClubTotal)) * 100 + Math.min(s.vcvFavPicks, 30) * 0.35 + (s.winHits / Math.max(1, s.scored)) * 2;
+    const moradoPop = clubPool.filter(({ s }) => s.vcvClubTotal >= 3).map(({ s }) => moradoMetric(s));
+    const piquePop = clubPool.map(({ uLow }) => userMaxCloseWeeks[uLow] || 0);
+    const mvpMetric = (s) => s.mvpHits * 2 + (s.mvpHits / Math.max(2, s.mvpVotes));
+    const mvpPop = clubPool.filter(({ s }) => s.mvpVotes >= 1).map(({ s }) => mvpMetric(s));
+
+    const myStatsSelf = ensureUserTrait(canonicalLower);
+    const minPiqueWeeks = allWeeks.length >= 5 ? 3 : 2;
+    const candidates = [];
+
     if (myFiveSetHits >= 2) {
-        arquetipo = {
-            titulo: 'El Oráculo de los 5 Sets',
-            subtitulo: `Clavaste ${myFiveSetHits} partido${myFiveSetHits > 1 ? 's' : ''} resuelto${myFiveSetHits > 1 ? 's' : ''} en el 5º set (3-2 / 2-3).`
-        };
-    } else if (myExactSets >= 4 || myNearExactDiffs >= 4) {
-        arquetipo = {
-            titulo: 'Francotirador VCV',
-            subtitulo: `${myExactSets} pleno${myExactSets === 1 ? '' : 's'} exacto${myExactSets === 1 ? '' : 's'} de sets y ${myNearExactDiffs} part. a ±2 pts de diferencia.`
-        };
-    } else if (myVcvClubTotal >= 3 && (myVcvFavPicks / myVcvClubTotal) >= 0.78) {
-        arquetipo = {
-            titulo: 'Corazón Morado',
-            subtitulo: `Elegiste ganar al VCV en el ${Math.round((myVcvFavPicks / myVcvClubTotal) * 100)}% de sus duelos (${myVcvFavPicks} de ${myVcvClubTotal}).`
-        };
-    } else if (reloj && reloj.estilo === 'ultimo_minuto') {
-        arquetipo = {
+        const val = myFiveSetHits * 10 + (myFiveSetTotal > 0 ? myFiveSetHits / myFiveSetTotal : 0);
+        const score = midPercentile(val, fiveSetPop);
+        if (score >= 0.76 || clubPool.length < 5) {
+            candidates.push({
+                score,
+                titulo: 'El Oráculo de los 5 Sets',
+                subtitulo: `Clavaste ${myFiveSetHits} partido${myFiveSetHits > 1 ? 's' : ''} resuelto${myFiveSetHits > 1 ? 's' : ''} en el 5º set (3-2 / 2-3).`
+            });
+        }
+    }
+
+    if (myScoredMatches >= 4 && (myExactSets >= 4 || myNearExactDiffs >= 4)) {
+        const val = precisionMetric(myStatsSelf);
+        const score = midPercentile(val, precPop);
+        const exactRate = myExactSets / Math.max(1, myScoredMatches);
+        if ((precPop.length >= 5 && score >= 0.78) || (precPop.length < 5 && exactRate >= 0.25)) {
+            candidates.push({
+                score,
+                titulo: 'Francotirador VCV',
+                subtitulo: `${myExactSets} pleno${myExactSets === 1 ? '' : 's'} exacto${myExactSets === 1 ? '' : 's'} de sets y ${myNearExactDiffs} part. a ±2 pts de diferencia.`
+            });
+        }
+    }
+
+    if (myVcvClubTotal >= 3 && (myVcvFavPicks / myVcvClubTotal) >= 0.78) {
+        const val = moradoMetric(myStatsSelf);
+        const score = midPercentile(val, moradoPop);
+        if (score >= 0.76 || moradoPop.length < 5) {
+            candidates.push({
+                score,
+                titulo: 'Corazón Morado',
+                subtitulo: `Elegiste ganar al VCV en el ${Math.round((myVcvFavPicks / myVcvClubTotal) * 100)}% de sus duelos (${myVcvFavPicks} de ${myVcvClubTotal}).`
+            });
+        }
+    }
+
+    if (reloj && myLeadCount >= 2 && reloj.pct_mas_al_limite >= 76) {
+        const score = reloj.pct_mas_al_limite / 100;
+        candidates.push({
+            score,
             titulo: 'Rey del Último Minuto',
             subtitulo: `Envías tus pronósticos más cerca del inicio que el ${reloj.pct_mas_al_limite}% del club.`
-        };
-    } else if (pique && pique.semanas_cerca >= 3) {
-        arquetipo = {
-            titulo: 'Alma Competitiva',
-            subtitulo: `Mantuviste un pulso a pocos puntos con @${pique.rival} durante ${pique.semanas_cerca} jornadas.`
-        };
-    } else if (myMvpHitsCount >= 2) {
-        arquetipo = {
-            titulo: 'Ojeador MVP',
-            subtitulo: `Acertaste el ganador del MVP Valcyl en ${myMvpHitsCount} partidos esta temporada.`
-        };
+        });
     }
+
+    if ((pique && pique.semanas_cerca >= minPiqueWeeks) || (comparativaCercanos && comparativaCercanos.adelantamientos >= 6)) {
+        const myCloseW = Math.max(pique ? pique.semanas_cerca : 0, userMaxCloseWeeks[canonicalLower] || 0);
+        const score = midPercentile(myCloseW, piquePop);
+        if (score >= 0.76 || (piquePop.length < 5 && pique && pique.semanas_cerca >= minPiqueWeeks)) {
+            const adelText = comparativaCercanos && comparativaCercanos.adelantamientos >= 3
+                ? `${comparativaCercanos.adelantamientos} adelantamientos y pulso con @${pique ? pique.rival : 'tus rivales'}.`
+                : `Mantuviste un pulso a pocos puntos con @${pique.rival} durante ${pique.semanas_cerca} jornadas.`;
+            candidates.push({
+                score,
+                titulo: 'Alma Competitiva',
+                subtitulo: adelText
+            });
+        }
+    }
+
+    if (myMvpHitsCount >= 2 && myMvpVotesCount >= 1) {
+        const val = mvpMetric(myStatsSelf);
+        const score = midPercentile(val, mvpPop);
+        if (score >= 0.76 || mvpPop.length < 5) {
+            candidates.push({
+                score,
+                titulo: 'Ojeador MVP',
+                subtitulo: `Acertaste el ganador del MVP Valcyl en ${myMvpHitsCount} partidos esta temporada.`
+            });
+        }
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+
+    const fielSubtitle = bestWkStreak >= 2
+        ? `Participaste con ${myTotalPorras} pronósticos (${bestWkStreak} jornadas seguidas, ${winPct}% acierto ganador).`
+        : `Participaste con ${myTotalPorras} pronóstico${myTotalPorras === 1 ? '' : 's'} apoyando cada finde en VCV Play.`;
+
+    const arquetipo = candidates.length > 0
+        ? { titulo: candidates[0].titulo, subtitulo: candidates[0].subtitulo }
+        : { titulo: 'Fiel de la Grada', subtitulo: fielSubtitle };
 
     // Hitos positivos desbloqueados para la vitrina
     const hitos = [];
