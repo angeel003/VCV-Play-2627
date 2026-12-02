@@ -913,7 +913,8 @@ export async function onRequestPost(context) {
             db.prepare('SELECT "ID Partido", "Sets", "Puntos Dif", "a favor o en contra del local" FROM "Porras" WHERE "Usuario" = ?').bind(canonicalUsuario).all(),
             db.prepare('SELECT "Usuario", "Admin Web", "Directiva / Staff", "Entrenador de", "Jugador de", "Exjugador", "Genero", "Avatar", "Avatar_Url", "Lesionado", "Lesion_Desc", "Custom_Badge", "Custom_Emoji", "Custom_Desc", "Permiso_MVP", "Permiso_Resultados", "Verificado", "Equipo_Club", "Aviso_Moderacion" FROM "Insignias"').all(),
             isSharedCacheValid ? Promise.resolve(isolateSharedCache.plantillaRowsRes) : db.prepare('SELECT id, dorsal, nombre, apodo, posicion, usuario FROM Plantilla_Superliga_2_Masc ORDER BY dorsal ASC, id ASC').all()
-                .catch(async () => db.prepare('SELECT dorsal, nombre, apodo, posicion FROM Plantilla_Superliga ORDER BY dorsal ASC').all().catch(() => ({ results: [] }))),
+                .catch(async () => db.prepare('SELECT dorsal, nombre, apodo, posicion, usuario FROM Plantilla_Superliga_2_Masc ORDER BY dorsal ASC').all()
+                    .catch(async () => db.prepare('SELECT dorsal, nombre, apodo, posicion FROM Plantilla_Superliga ORDER BY dorsal ASC').all().catch(() => ({ results: [] })))),
             db.prepare('SELECT * FROM "Permisos_Secreta" WHERE "Usuario" = ?').bind(canonicalUsuario).first(),
             db.prepare('SELECT "Usuario", "Equipo", "Puntos Predichos" FROM "Predicciones_Secretas" WHERE "Usuario" = ?').bind(canonicalUsuario).all(),
             isSharedCacheValid ? Promise.resolve(isolateSharedCache.regRowsRes) : db.prepare('SELECT "Regla", "Puntos" FROM "Reglas_Puntuacion"').all(),

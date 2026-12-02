@@ -2058,7 +2058,12 @@ if(formSaveEmailEl) {
 const btnChangePwdEl = document.getElementById('btnChangePwd');
 if (btnChangePwdEl) btnChangePwdEl.addEventListener('click', function(e) {
     e.preventDefault();
-    const usr = document.getElementById('cpUsuario').value.trim();
+    const cpUsrEl = document.getElementById('cpUsuario');
+    let usr = (cpUsrEl ? cpUsrEl.value : '').trim();
+    if (!usr && typeof currentUser !== 'undefined' && currentUser) {
+        usr = String(currentUser).trim();
+        if (cpUsrEl) cpUsrEl.value = usr;
+    }
     const oldP = document.getElementById('cpOldPwd').value.trim();
     const newP1 = document.getElementById('cpNewPwd').value.trim();
     const newP2 = document.getElementById('cpNewPwd2').value.trim();
@@ -2106,6 +2111,16 @@ if (btnChangePwdEl) btnChangePwdEl.addEventListener('click', function(e) {
                 const bannerTmp = document.getElementById('bannerClaveTemporal');
                 if (bannerTmp) bannerTmp.style.display = 'none';
                 if (window.appData) window.appData.clave_temporal = false;
+                try {
+                    const rawCache = sessionStorage.getItem('vcv_cached_app_data');
+                    if (rawCache) {
+                        const cached = JSON.parse(rawCache);
+                        if (cached && cached.data) {
+                            cached.data.clave_temporal = false;
+                            sessionStorage.setItem('vcv_cached_app_data', JSON.stringify(cached));
+                        }
+                    }
+                } catch(_) {}
             }
         } else {
             msgBox.className = "alert-box alert-danger"; msgBox.innerText = data.message;

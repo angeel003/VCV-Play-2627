@@ -663,7 +663,7 @@ if (btnGuestEl) btnGuestEl.addEventListener('click', function(e) {
             switchTabV2('carteleraSection', firstNavBtn);
             const bannerTmpPwd = document.getElementById('bannerClaveTemporal');
             if (bannerTmpPwd) {
-                bannerTmpPwd.style.display = data.clave_temporal ? 'block' : 'none';
+                bannerTmpPwd.style.display = 'none';
             }
             if (typeof window.ocultarOverlayAutoLogin === 'function') window.ocultarOverlayAutoLogin();
 
@@ -695,7 +695,7 @@ if (btnGuestEl) btnGuestEl.addEventListener('click', function(e) {
         if (typeof updateProgressBar === 'function') updateProgressBar();
     })
     .finally(() => { 
-        btn.innerText = "👀 Entrar como invitado"; 
+        btn.innerHTML = "<span>👀 Invitado</span>"; 
         btn.disabled = false; 
     });
 });
@@ -1040,6 +1040,10 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
             if (bannerTmpPwd) {
                 bannerTmpPwd.style.display = data.clave_temporal ? 'block' : 'none';
             }
+            const cpUsrAuto = document.getElementById('cpUsuario');
+            if (cpUsrAuto && !cpUsrAuto.value && canonicalUser) cpUsrAuto.value = canonicalUser;
+            const rnUsrAuto = document.getElementById('rnUsuario');
+            if (rnUsrAuto && !rnUsrAuto.value && canonicalUser) rnUsrAuto.value = canonicalUser;
             if (typeof window.ocultarOverlayAutoLogin === 'function') window.ocultarOverlayAutoLogin();
 
             const renderPrediccionesTotalesLazy = () => {
@@ -2020,6 +2024,10 @@ window.irACambiarPassword = function() {
         window.switchTab('enlacesRfevbSection');
     }
     setTimeout(() => {
+        const cpUsr = document.getElementById('cpUsuario');
+        if (cpUsr && !cpUsr.value.trim() && typeof currentUser !== 'undefined' && currentUser) {
+            cpUsr.value = String(currentUser).trim();
+        }
         const target = document.getElementById('cpOldPwd') || document.getElementById('cpNewPwd');
         if (target) {
             target.scrollIntoView({ behavior: 'smooth', block: 'center' });

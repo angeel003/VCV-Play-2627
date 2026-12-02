@@ -216,9 +216,7 @@ export async function handleMatches(action, ctx) {
                     COALESCE(u."Nombre Real", p."Usuario") as nombre_real,
                     p."Sets" as sets,
                     p."Puntos Dif" as puntos_dif,
-                    p."a favor o en contra del local" as signo,
-                    p."Equipo_Local" as equipo_local,
-                    p."Equipo_Visitante" as equipo_visitante
+                    p."a favor o en contra del local" as signo
                 FROM "Porras" p
                 LEFT JOIN "Usuarios" u ON p."Usuario" = u."Usuario"
                 WHERE p."ID Partido" = ?

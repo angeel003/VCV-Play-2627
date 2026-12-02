@@ -399,7 +399,8 @@ export async function handleMvp(action, ctx) {
 
         // Evitar duplicar dorsal en otro jugador distinto
         try {
-            const dupRes = await db.prepare('SELECT id, dorsal FROM Plantilla_Superliga_2_Masc WHERE dorsal = ?').bind(newDorsal).all();
+            const dupRes = await db.prepare('SELECT id, dorsal FROM Plantilla_Superliga_2_Masc WHERE dorsal = ?').bind(newDorsal).all()
+                .catch(async () => db.prepare('SELECT dorsal FROM Plantilla_Superliga_2_Masc WHERE dorsal = ?').bind(newDorsal).all());
             const dupRows = dupRes.results || [];
             const hasConflict = dupRows.some(r => {
                 if (!isNaN(pId) && pId > 0 && r.id != null) return Number(r.id) !== pId;
@@ -535,7 +536,8 @@ export async function handleMvp(action, ctx) {
 
         let plantillaActualizada = [];
         try {
-            const pRes = await db.prepare('SELECT id, dorsal, nombre, apodo, posicion, usuario FROM Plantilla_Superliga_2_Masc ORDER BY dorsal ASC, id ASC').all();
+            const pRes = await db.prepare('SELECT id, dorsal, nombre, apodo, posicion, usuario FROM Plantilla_Superliga_2_Masc ORDER BY dorsal ASC, id ASC').all()
+                .catch(async () => db.prepare('SELECT dorsal, nombre, apodo, posicion, usuario FROM Plantilla_Superliga_2_Masc ORDER BY dorsal ASC').all());
             plantillaActualizada = pRes.results || [];
         } catch (_) {}
 
