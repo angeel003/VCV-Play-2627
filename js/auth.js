@@ -661,6 +661,10 @@ if (btnGuestEl) btnGuestEl.addEventListener('click', function(e) {
             document.getElementById('appSection').style.display = "block";
             const firstNavBtn = navItems[0] || null;
             switchTabV2('carteleraSection', firstNavBtn);
+            const bannerTmpPwd = document.getElementById('bannerClaveTemporal');
+            if (bannerTmpPwd) {
+                bannerTmpPwd.style.display = data.clave_temporal ? 'block' : 'none';
+            }
             if (typeof window.ocultarOverlayAutoLogin === 'function') window.ocultarOverlayAutoLogin();
 
             // Diferir notificaciones y calendario al siguiente frame tras pintar Partidos
@@ -1032,6 +1036,10 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
                     }
                 }
             }
+            const bannerTmpPwd = document.getElementById('bannerClaveTemporal');
+            if (bannerTmpPwd) {
+                bannerTmpPwd.style.display = data.clave_temporal ? 'block' : 'none';
+            }
             if (typeof window.ocultarOverlayAutoLogin === 'function') window.ocultarOverlayAutoLogin();
 
             const renderPrediccionesTotalesLazy = () => {
@@ -1303,10 +1311,17 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
                             }
                         }).catch(() => {});
                     }
-                    if (isAdmin && (new URLSearchParams(window.location.search).get('admin_tab') === 'solicitudes')) {
+                    const adminTabParam = new URLSearchParams(window.location.search).get('admin_tab');
+                    if (isAdmin && adminTabParam === 'solicitudes') {
                         setTimeout(() => {
                             if (typeof window.abrirSolicitudesAdmin === 'function') {
                                 window.abrirSolicitudesAdmin();
+                            }
+                        }, 500);
+                    } else if (isAdmin && adminTabParam === 'usuarios') {
+                        setTimeout(() => {
+                            if (typeof window.abrirSolicitudesResetAdmin === 'function') {
+                                window.abrirSolicitudesResetAdmin();
                             }
                         }, 500);
                     }
@@ -1980,6 +1995,37 @@ window.enviarSolicitudRecuperarUsuario = async function(e) {
         showMsg('Error de conexión con el servidor. Inténtalo de nuevo.', false);
         if (btn) { btn.disabled = false; btn.innerHTML = '📩 Solicitar recordatorio de usuario'; }
     }
+};
+
+// -------------------------------------------------------------
+// 👁️ MOSTRAR / OCULTAR CONTRASEÑA Y ACCESO RÁPIDO A CAMBIO DE CLAVE
+// -------------------------------------------------------------
+window.togglePasswordVisibility = function(btn, inputId) {
+    const inp = document.getElementById(inputId);
+    if (!inp || !btn) return;
+    const willShow = inp.type === 'password';
+    inp.type = willShow ? 'text' : 'password';
+    btn.classList.toggle('is-visible', willShow);
+    btn.setAttribute('aria-label', willShow ? 'Ocultar contraseña' : 'Mostrar contraseña');
+    btn.innerHTML = willShow
+        ? '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>'
+        : '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+};
+
+window.irACambiarPassword = function() {
+    if (typeof window.switchTabV2 === 'function') {
+        const navBtn = document.querySelector('.nav-item-v2[onclick*="enlacesRfevbSection"]');
+        window.switchTabV2('enlacesRfevbSection', navBtn);
+    } else if (typeof window.switchTab === 'function') {
+        window.switchTab('enlacesRfevbSection');
+    }
+    setTimeout(() => {
+        const target = document.getElementById('cpOldPwd') || document.getElementById('cpNewPwd');
+        if (target) {
+            target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            target.focus();
+        }
+    }, 180);
 };
 
 // -------------------------------------------------------------

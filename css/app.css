@@ -2887,5 +2887,39 @@ details#adminMainDetails summary::-webkit-details-marker { display: none; }
   color: #f5c542;
 }
 
+/* Botón Ver/Ocultar contraseña compartido */
+.vcv-pwd-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.vcv-pwd-wrap input {
+  padding-right: 40px !important;
+}
+.vcv-pwd-toggle {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  opacity: 0.78;
+  transition: color 0.15s ease, opacity 0.15s ease;
+  z-index: 2;
+}
+.vcv-pwd-toggle:hover,
+.vcv-pwd-toggle.is-visible {
+  color: var(--secondary-color);
+  opacity: 1;
+}
+
 
 

@@ -2090,6 +2090,23 @@ if (btnChangePwdEl) btnChangePwdEl.addEventListener('click', function(e) {
         if(data.status === "success") {
             msgBox.className = "alert-box alert-success"; msgBox.innerText = data.message;
             document.getElementById('cpOldPwd').value = ""; document.getElementById('cpNewPwd').value = ""; document.getElementById('cpNewPwd2').value = "";
+            if (typeof currentUser !== 'undefined' && currentUser && usr.toLowerCase() === String(currentUser).toLowerCase()) {
+                currentPassword = newP1;
+                try {
+                    const rawSes = localStorage.getItem('vcv_saved_session');
+                    if (rawSes) {
+                        const ses = JSON.parse(rawSes);
+                        if (ses && String(ses.usuario || '').toLowerCase() === usr.toLowerCase()) {
+                            ses.password = newP1;
+                            ses.ts = Date.now();
+                            localStorage.setItem('vcv_saved_session', JSON.stringify(ses));
+                        }
+                    }
+                } catch(_) {}
+                const bannerTmp = document.getElementById('bannerClaveTemporal');
+                if (bannerTmp) bannerTmp.style.display = 'none';
+                if (window.appData) window.appData.clave_temporal = false;
+            }
         } else {
             msgBox.className = "alert-box alert-danger"; msgBox.innerText = data.message;
         }

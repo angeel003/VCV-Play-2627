@@ -1,12 +1,74 @@
 // Service Worker de Fantasy VCV
-// Escucha y muestra notificaciones Push nativas (RFC 8291 / RFC 8292)
+// Escucha notificaciones Push nativas (RFC 8291 / RFC 8292) y cachea estáticos en modo stale-while-revalidate
+
+const STATIC_CACHE_NAME = 'vcv-static-v1';
 
 self.addEventListener('install', function(event) {
     self.skipWaiting();
 });
 
 self.addEventListener('activate', function(event) {
-    event.waitUntil(clients.claim());
+    event.waitUntil(
+        caches.keys().then(function(keys) {
+            return Promise.all(
+                keys.filter(k => k.startsWith('vcv-static-') && k !== STATIC_CACHE_NAME)
+                    .map(k => caches.delete(k))
+            );
+        }).then(() => clients.claim())
+    );
+});
+
+self.addEventListener('fetch', function(event) {
+    const req = event.request;
+    if (!req || req.method !== 'GET') return;
+
+    let url;
+    try {
+        url = new URL(req.url);
+    } catch (_) {
+        return;
+    }
+
+    if (url.origin !== self.location.origin) return;
+    if (url.pathname.startsWith('/api/')) return;
+
+    // Documentos HTML: red primero con respaldo en caché si no hay conexión
+    if (req.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
+        event.respondWith(
+            fetch(req).then(function(networkRes) {
+                if (networkRes && networkRes.ok) {
+                    const copy = networkRes.clone();
+                    caches.open(STATIC_CACHE_NAME).then(c => c.put(req, copy)).catch(() => {});
+                }
+                return networkRes;
+            }).catch(function() {
+                return caches.match(req).then(cached => cached || caches.match('/'));
+            })
+        );
+        return;
+    }
+
+    // Estáticos (CSS, JS, imágenes, fuentes): Stale-While-Revalidate
+    const isStaticAsset = url.pathname.startsWith('/css/') ||
+        url.pathname.startsWith('/js/') ||
+        url.pathname.startsWith('/files/images/') ||
+        url.pathname.startsWith('/files/fonts/');
+    if (!isStaticAsset) return;
+
+    event.respondWith(
+        caches.open(STATIC_CACHE_NAME).then(function(cache) {
+            return cache.match(req).then(function(cachedRes) {
+                const fetchPromise = fetch(req).then(function(networkRes) {
+                    if (networkRes && networkRes.ok) {
+                        cache.put(req, networkRes.clone()).catch(() => {});
+                    }
+                    return networkRes;
+                }).catch(() => cachedRes);
+
+                return cachedRes || fetchPromise;
+            });
+        })
+    );
 });
 
 function formatLocalHora(ts) {
@@ -85,6 +147,8 @@ self.addEventListener('notificationclick', function(event) {
                 if ('focus' in client) {
                     if (payloadData.action === 'abrirSolicitudesAdmin' || (payloadData.url && payloadData.url.includes('admin_tab=solicitudes'))) {
                         client.postMessage({ action: 'abrirSolicitudesAdmin' });
+                    } else if (payloadData.action === 'abrirSolicitudesResetAdmin' || (payloadData.url && payloadData.url.includes('admin_tab=usuarios'))) {
+                        client.postMessage({ action: 'abrirSolicitudesResetAdmin' });
                     } else if (payloadData.id_partido) {
                         client.postMessage({ action: 'scrollToPartido', id_partido: payloadData.id_partido });
                     }

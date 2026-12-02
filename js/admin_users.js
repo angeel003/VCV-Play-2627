@@ -753,6 +753,34 @@ window.abrirSolicitudesAdmin = function() {
     }
 };
 
+window.abrirSolicitudesResetAdmin = function() {
+    if (typeof window.switchTabV2 === 'function') {
+        const navBtn = document.querySelector('.nav-item-v2[onclick*="enlacesRfevbSection"]');
+        window.switchTabV2('enlacesRfevbSection', navBtn);
+    } else if (typeof window.switchTab === 'function') {
+        window.switchTab('enlacesRfevbSection');
+    }
+
+    const mainDet = document.getElementById('adminMainDetails');
+    if (mainDet) mainDet.open = true;
+
+    if (typeof window.cambiarAdminCategoria === 'function') {
+        window.cambiarAdminCategoria('usuarios');
+    }
+
+    const sec = document.getElementById('secAdminResetPassword');
+    if (sec) {
+        sec.open = true;
+        setTimeout(() => {
+            sec.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 150);
+    }
+
+    if (typeof window.cargarSolicitudesResetPasswordAdmin === 'function') {
+        window.cargarSolicitudesResetPasswordAdmin();
+    }
+};
+
 window.cargarSolicitudesRegistroAdmin = async function(silent = false) {
     const box = document.getElementById('adminSolicitudesRegistroBox');
     const badge = document.getElementById('badgeAdminSolicitudes');

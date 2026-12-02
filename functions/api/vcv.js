@@ -270,6 +270,7 @@ export async function onRequestPost(context) {
         try { await db.prepare("ALTER TABLE Insignias ADD COLUMN Equipo_Club TEXT").run(); } catch(e) {}
         try { await db.prepare("ALTER TABLE Insignias ADD COLUMN Aviso_Moderacion TEXT").run(); } catch(e) {}
         try { await db.prepare("ALTER TABLE Usuarios ADD COLUMN Correo TEXT").run(); } catch(e) {}
+        try { await db.prepare("ALTER TABLE Usuarios ADD COLUMN Clave_Temporal INTEGER DEFAULT 0").run(); } catch(e) {}
         try { await db.prepare("ALTER TABLE Solicitudes_Registro ADD COLUMN Equipo_Club TEXT").run(); } catch(e) {}
         try { await db.prepare("CREATE TABLE IF NOT EXISTS Plantilla_Superliga (dorsal INTEGER PRIMARY KEY, nombre TEXT, apodo TEXT, posicion TEXT)").run(); } catch(e) {}
         try { await db.prepare("ALTER TABLE Plantilla_Superliga ADD COLUMN apodo TEXT").run(); } catch(e) {}
@@ -627,7 +628,11 @@ export async function onRequestPost(context) {
             return jsonResponse({ status: "error", message: "La nueva contraseña debe tener al menos 3 caracteres." });
         }
         const hashedNew = await hashPassword(newPwd);
-        await db.prepare('UPDATE "Usuarios" SET "Password" = ? WHERE "Usuario" = ?').bind(hashedNew, user.Usuario).run();
+        try {
+            await db.prepare('UPDATE "Usuarios" SET "Password" = ?, "Clave_Temporal" = 0 WHERE "Usuario" = ?').bind(hashedNew, user.Usuario).run();
+        } catch (_) {
+            await db.prepare('UPDATE "Usuarios" SET "Password" = ? WHERE "Usuario" = ?').bind(hashedNew, user.Usuario).run();
+        }
         return jsonResponse({ status: "success", message: "¡Contraseña actualizada con éxito!" });
     }
 
@@ -1693,6 +1698,7 @@ export async function onRequestPost(context) {
             stats_ligas: statsLigas,
             nombre_real: userRow["Nombre Real"] || userRow.Usuario,
             correo: userRow["Correo"] || "",
+            clave_temporal: Boolean(userRow && (userRow.Clave_Temporal === 1 || userRow.Clave_Temporal === '1')),
             insignias: insigniasMap,
             mi_insignia_raw: allInsignias ? allInsignias.find(i => i.Usuario === canonicalUsuario) : null,
             mis_equipos_siguiendo: Object.keys(misPermisos),

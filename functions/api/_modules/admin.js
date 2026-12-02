@@ -949,8 +949,9 @@ export async function handleAdmin(action, ctx) {
                 return jsonResponse({ status: 'error', message: 'La contraseña temporal debe tener al menos 4 caracteres.' });
             }
             const hashedNew = await hashPassword(newPwd);
+            try { await db.prepare('ALTER TABLE "Usuarios" ADD COLUMN "Clave_Temporal" INTEGER DEFAULT 0').run(); } catch(_) {}
             await flushBatch(db, [
-                db.prepare('UPDATE "Usuarios" SET "Password" = ? WHERE lower("Usuario") = lower(?)').bind(hashedNew, sol.Usuario),
+                db.prepare('UPDATE "Usuarios" SET "Password" = ?, "Clave_Temporal" = 1 WHERE lower("Usuario") = lower(?)').bind(hashedNew, sol.Usuario),
                 db.prepare('UPDATE "Solicitudes_Reset_Password" SET "Estado" = \'RESUELTA\', "Fecha_Resolucion" = ?, "Revisado_Por" = ? WHERE id = ?').bind(nowTs, usuario, solId)
             ]);
             return jsonResponse({
@@ -1587,7 +1588,8 @@ export async function handleAdmin(action, ctx) {
         }
 
         const hashedNew = await hashPassword(newPassword);
-        await db.prepare('UPDATE "Usuarios" SET "Password" = ? WHERE "Usuario" = ?').bind(hashedNew, targetUser).run();
+        try { await db.prepare('ALTER TABLE "Usuarios" ADD COLUMN "Clave_Temporal" INTEGER DEFAULT 0').run(); } catch(_) {}
+        await db.prepare('UPDATE "Usuarios" SET "Password" = ?, "Clave_Temporal" = 1 WHERE "Usuario" = ?').bind(hashedNew, targetUser).run();
 
         return jsonResponse({
             status: 'success',

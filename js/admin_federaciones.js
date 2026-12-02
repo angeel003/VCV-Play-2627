@@ -144,6 +144,10 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
             if (typeof window.abrirSolicitudesAdmin === 'function') {
                 window.abrirSolicitudesAdmin();
             }
+        } else if (event.data && event.data.action === 'abrirSolicitudesResetAdmin') {
+            if (typeof window.abrirSolicitudesResetAdmin === 'function') {
+                window.abrirSolicitudesResetAdmin();
+            }
         }
     });
 }
