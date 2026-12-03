@@ -530,7 +530,9 @@ if (btnGuestEl) btnGuestEl.addEventListener('click', function(e) {
                     const esRiv = guestAllowedTeams.includes(p.rival);
                     if (!esLoc && !esRiv) return false;
 
-                    if (esLoc && esRiv) p.es_derby = true;
+                    p.es_derby = (typeof window.isMatchDerbyForUser === 'function')
+                        ? window.isMatchDerbyForUser(p, data)
+                        : Boolean(p.es_derby);
 
                     let noTimestamp = !p.timestamp;
                     let isTooFarFuture = p.timestamp && (p.timestamp - now > 7 * 24 * 60 * 60 * 1000);

@@ -95,6 +95,35 @@ window.getEscudoSlug = function(teamName) {
     return norm.replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
 };
 
+// Detección única de derby: solo si el usuario tiene ambos equipos dentro de una misma liga
+window.isMatchDerbyForUser = function(match, data) {
+    if (!match) return false;
+    const d = data || window.appData || {};
+    if (Array.isArray(d.ligas) && d.ligas.length > 0 && Array.isArray(d.ligas_equipos) && d.ligas_equipos.length > 0) {
+        const l1 = String(match.equipo_local || '').trim().toLowerCase();
+        const l2 = String(match.rival || '').trim().toLowerCase();
+        if (!l1 || !l2) return false;
+        for (const ligaName of d.ligas) {
+            const row = d.ligas_equipos.find(r => r && r.Liga && r.Liga.trim().toLowerCase() === String(ligaName || '').trim().toLowerCase());
+            if (!row) continue;
+            let has1 = false;
+            let has2 = false;
+            for (const col of Object.keys(row)) {
+                if (col === 'Liga' || col === 'id') continue;
+                const v = row[col];
+                if (v && (String(v).toUpperCase() === 'X' || v === true || v === 1)) {
+                    const cLow = col.trim().toLowerCase();
+                    if (cLow === l1) has1 = true;
+                    if (cLow === l2) has2 = true;
+                }
+            }
+            if (has1 && has2) return true;
+        }
+        return false;
+    }
+    return Boolean(match.es_derby);
+};
+
 
 
 // POLYFILL PARA REINTENTOS AUTOMATICOS (Soluciona los errores 500 y timeouts del primer login)

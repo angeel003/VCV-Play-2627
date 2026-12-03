@@ -1256,22 +1256,49 @@ export async function handlePush(action, ctx) {
             });
         }
 
-        const [permRes, insRes, porrasRes, recentLogsRes] = await Promise.all([
+        const [permRes, insRes, porrasRes, recentLogsRes, ligasRes, ligasEqRes] = await Promise.all([
             db.prepare('SELECT * FROM "Permisos_Equipos"').all(),
             db.prepare('SELECT "Usuario", "Admin Web" FROM "Insignias"').all(),
             db.prepare('SELECT "Usuario", "ID Partido", "Sets" FROM "Porras"').all(),
-            db.prepare('SELECT Usuario, Tipo FROM "Log_Notificaciones" WHERE "Estado" = \'ENVIADO\'').all().catch(() => ({ results: [] }))
+            db.prepare('SELECT Usuario, Tipo FROM "Log_Notificaciones" WHERE "Estado" = \'ENVIADO\'').all().catch(() => ({ results: [] })),
+            db.prepare('SELECT * FROM "Ligas"').all().catch(() => ({ results: [] })),
+            db.prepare('SELECT * FROM "Ligas_Equipos"').all().catch(() => ({ results: [] }))
         ]);
 
         const permRows = (permRes && permRes.results) || [];
         const permMap = {};
-        const clubTeams = new Set();
-        if (permRows.length > 0) {
-            Object.keys(permRows[0]).forEach(k => {
-                if (k !== 'Jugador' && k !== 'id') clubTeams.add(k);
-            });
-        }
         for (const pr of permRows) permMap[pr.Jugador] = pr;
+
+        const ligasEqMap = {};
+        for (const row of (ligasEqRes && ligasEqRes.results) || []) {
+            const lName = row.Liga;
+            const s = new Set();
+            for (const col in row) {
+                if (col !== 'Liga' && col !== 'id' && row[col] && row[col].toString().toUpperCase() === 'X') {
+                    s.add(col);
+                }
+            }
+            if (lName) ligasEqMap[lName] = s;
+        }
+        const userLigasMap = {};
+        for (const row of (ligasRes && ligasRes.results) || []) {
+            if (!row.Jugador) continue;
+            const list = [];
+            for (const col in row) {
+                if (col !== 'Jugador' && col !== 'id' && row[col] && row[col].toString().toUpperCase() === 'X') {
+                    list.push(col);
+                }
+            }
+            userLigasMap[String(row.Jugador).trim().toLowerCase()] = list;
+        }
+        const isDerbyInUserLeagues = (userName, eq1, eq2) => {
+            const uLigas = userLigasMap[String(userName || '').trim().toLowerCase()] || [];
+            for (const lName of uLigas) {
+                const eqSet = ligasEqMap[lName];
+                if (eqSet && eqSet.has(eq1) && eqSet.has(eq2)) return true;
+            }
+            return false;
+        };
 
         const insMap = {};
         for (const ir of (insRes && insRes.results) || []) insMap[ir.Usuario] = ir;
@@ -1292,8 +1319,6 @@ export async function handlePush(action, ctx) {
             const loc = p.equipo_local;
             const riv = p.rival;
             const tipoLog = `2HORAS_${p.id_partido}`;
-            const isClubLoc = clubTeams.has(loc);
-            const isClubRiv = clubTeams.has(riv);
 
             for (const subRow of subs) {
                 const u = subRow.Usuario;
@@ -1317,7 +1342,7 @@ export async function handlePush(action, ctx) {
                     continue;
                 }
 
-                const isDerby = Boolean(p.es_derby === true || (isClubLoc && isClubRiv) || (realLocPerm && realRivPerm));
+                const isDerby = isDerbyInUserLeagues(u, loc, riv);
 
                 let userEqCfg = null;
                 if (subRow.Equipos_Permitidos) {

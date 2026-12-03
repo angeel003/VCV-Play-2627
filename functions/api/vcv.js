@@ -492,7 +492,8 @@ export async function onRequestPost(context) {
             rowPerm,
             notifRes,
             cacheGuestRes,
-            regGuestRes
+            regGuestRes,
+            guestGlobalLigaRow
         ] = await Promise.all([
             db.prepare('SELECT * FROM "Ajustes" WHERE "Visibilidad" != \'OCULTAR\' ORDER BY "timestamp" ASC').all(),
             db.prepare('SELECT * FROM "Resultados_Oficiales"').all(),
@@ -503,7 +504,8 @@ export async function onRequestPost(context) {
                 ORDER BY "timestamp" DESC, "ID" DESC
             `).all().catch(() => null),
             db.prepare("SELECT clave, valor FROM Cache_App WHERE clave IN ('FREEZE_OVERRIDE', ?)").bind(autoKeyGuest).all().catch(() => null),
-            db.prepare('SELECT "Regla", "Puntos" FROM "Reglas_Puntuacion"').all().catch(() => null)
+            db.prepare('SELECT "Regla", "Puntos" FROM "Reglas_Puntuacion"').all().catch(() => null),
+            db.prepare('SELECT * FROM "Ligas_Equipos" WHERE lower(trim("Liga")) = \'global\'').first().catch(() => null)
         ]);
 
         const rawPartidos = (rawPartidosRes && rawPartidosRes.results) || [];
@@ -523,6 +525,15 @@ export async function onRequestPost(context) {
             }
         }
 
+        const guestGlobalTeamsSet = new Set();
+        if (guestGlobalLigaRow) {
+            for (const col in guestGlobalLigaRow) {
+                if (col !== 'Liga' && col !== 'id' && guestGlobalLigaRow[col] && guestGlobalLigaRow[col].toString().toUpperCase() === 'X') {
+                    guestGlobalTeamsSet.add(col);
+                }
+            }
+        }
+
         // Cartelera y todos los partidos permitidos para el usuario Invitado
         const cartelera = [];
         const todosPartidos = [];
@@ -537,7 +548,7 @@ export async function onRequestPost(context) {
             if (esLoc || esRiv) {
                 const pCopy = { ...p };
                 pCopy.permitido = true;
-                if (esLoc && esRiv) pCopy.es_derby = true;
+                if (guestGlobalTeamsSet.has(p.equipo_local) && guestGlobalTeamsSet.has(p.rival)) pCopy.es_derby = true;
 
                 todosPartidos.push(pCopy);
 
@@ -612,6 +623,8 @@ export async function onRequestPost(context) {
             equipos: cartelera,
             todos_partidos: todosPartidos,
             mis_equipos_siguiendo: Object.keys(misPermisos),
+            ligas: ['Global'],
+            ligas_equipos: guestGlobalLigaRow ? [guestGlobalLigaRow] : [],
             notificaciones: notificaciones,
             reglas: {
                 sets: guestReglas.ptsSets,
@@ -1247,7 +1260,16 @@ export async function onRequestPost(context) {
             console.error("Error calculando insignias MVP:", e);
         }
 
-        // Cartelera y todos_partidos (preservando derbis)
+        // Cartelera y todos_partidos (solo es derby si el usuario tiene ambos equipos en una misma liga)
+        const isDerbyForUserLeagues = (eq1, eq2) => {
+            if (!eq1 || !eq2) return false;
+            for (const lName of misLigas) {
+                const teamsInL = ligasMap[lName];
+                if (teamsInL && teamsInL.includes(eq1) && teamsInL.includes(eq2)) return true;
+            }
+            return false;
+        };
+
         const cartelera = [];
         const todosPartidos = [];
         const idsEnCartelera = {};
@@ -1265,7 +1287,7 @@ export async function onRequestPost(context) {
             if (esLoc || esRiv || isUserAdmin || (isUserGestorMvp && isSm2)) {
                 const pCopy = { ...p };
                 pCopy.permitido = true;
-                if (esLoc && esRiv) pCopy.es_derby = true;
+                if (isDerbyForUserLeagues(p.equipo_local, p.rival)) pCopy.es_derby = true;
 
                 // 1. Calendario: Entran todos los permitidos
                 todosPartidos.push(pCopy);

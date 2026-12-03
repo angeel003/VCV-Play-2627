@@ -130,12 +130,9 @@ async function dibujarTarjetaPartidoCanvas(ctx, W, H, uName, nReal, data) {
         }
     }
 
-    let isDerbyMatch = Boolean(match.es_derby);
-    if (!isDerbyMatch && Array.isArray(data.mis_equipos_siguiendo)) {
-        const hasLoc = data.mis_equipos_siguiendo.includes(match.equipo_local);
-        const hasRiv = data.mis_equipos_siguiendo.includes(match.rival);
-        if (hasLoc && hasRiv) isDerbyMatch = true;
-    }
+    let isDerbyMatch = (typeof window.isMatchDerbyForUser === 'function')
+        ? window.isMatchDerbyForUser(match, data)
+        : Boolean(match.es_derby);
 
     const metaFontPx = isStory ? 20 : 17.5;
     ctx.font = `800 ${metaFontPx}px "Space Grotesk", sans-serif`;

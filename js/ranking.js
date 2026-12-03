@@ -86,12 +86,9 @@ function drawHistorialUI(selectedJornada = 'todas', selectedEquipo = 'todos') {
         let localName = match.ubicacion === 'LOCAL' ? match.equipo_local : match.rival;
         let visitName = match.ubicacion === 'LOCAL' ? match.rival : match.equipo_local;
 
-        let isDerbyMatch = Boolean(match.es_derby);
-        if (!isDerbyMatch && data.mis_equipos_siguiendo && Array.isArray(data.mis_equipos_siguiendo)) {
-            let hasLoc = data.mis_equipos_siguiendo.includes(match.equipo_local);
-            let hasRiv = data.mis_equipos_siguiendo.includes(match.rival);
-            if (hasLoc && hasRiv) isDerbyMatch = true;
-        }
+        let isDerbyMatch = (typeof window.isMatchDerbyForUser === 'function')
+            ? window.isMatchDerbyForUser(match, data)
+            : Boolean(match.es_derby);
 
         const safeShareId = match.id_partido ? String(match.id_partido).replace(/'/g, "\\'") : '';
         const btnShareHistHtml = safeShareId ? `

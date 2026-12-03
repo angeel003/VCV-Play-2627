@@ -310,7 +310,10 @@ function renderMatchCardHtml(eq) {
             </div>`;
     }
         
-    let borderColor = eq.es_derby ? 'border-color: var(--secondary-color); box-shadow: 0 0 20px rgba(212, 175, 55, 0.4);' : '';
+    const isDerbyCard = (typeof window.isMatchDerbyForUser === 'function')
+        ? window.isMatchDerbyForUser(eq, window.appData)
+        : Boolean(eq.es_derby);
+    let borderColor = isDerbyCard ? 'border-color: var(--secondary-color); box-shadow: 0 0 20px rgba(212, 175, 55, 0.4);' : '';
     
     let localRoleHtml = `<span class="team-role-v2" style="color: var(--success); font-weight:800; display:flex; align-items:center; gap:4px;">🏠 LOCAL</span>`;
     let visitRoleHtml = `<span class="team-role-v2" style="color: var(--text-muted); font-weight:800; display:flex; align-items:center; gap:4px;">✈️ VISITANTE</span>`;
@@ -343,10 +346,10 @@ function renderMatchCardHtml(eq) {
                 <i data-lucide="calendar" style="width: 12px; height: 12px; display: inline-block; vertical-align: middle; margin-top:-2px;"></i> ${fechaFormateada}
             </div>
         </div>
-        ${(eq.es_derby || cleanPab) ? `
+        ${(isDerbyCard || cleanPab) ? `
         <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:8px; font-size:0.73rem;">
             <div style="display:flex; align-items:center; gap:6px; flex-shrink:0; flex-wrap:wrap;">
-                ${eq.es_derby ? `<div style="background:linear-gradient(90deg, #b06000, #d4af37); color:#fff; padding:2px 7px; border-radius:6px; font-size:0.68rem; font-weight:900; display:inline-flex; align-items:center; gap:4px; box-shadow: 0 2px 6px rgba(212, 175, 55, 0.4);">⚡ DERBY</div>` : ''}
+                ${isDerbyCard ? `<div style="background:linear-gradient(90deg, #b06000, #d4af37); color:#fff; padding:2px 7px; border-radius:6px; font-size:0.68rem; font-weight:900; display:inline-flex; align-items:center; gap:4px; box-shadow: 0 2px 6px rgba(212, 175, 55, 0.4);">⚡ DERBY</div>` : ''}
             </div>
             ${cleanPab ? `
             <div style="color:var(--text-muted); text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; margin-left:auto;" title="${cleanPab}">
@@ -457,12 +460,10 @@ function renderMatchResultCardHtml(eq) {
     let localGana = setsL > setsV;
     let visitGana = setsV > setsL;
 
-    let misEquipos = (window.appData && Array.isArray(window.appData.mis_equipos_siguiendo) && window.appData.mis_equipos_siguiendo.length > 0)
-        ? window.appData.mis_equipos_siguiendo
-        : ['Universidad de Valladolid VCV', 'VALCYL VCV', 'Valladolid CV Vacceas', 'VCV Maria Molina', 'VCV Meseta'];
-
-    // Detección rigurosa de Derby (partido entre dos equipos seguidos del club o flag es_derby)
-    let isDerby = Boolean(eq.es_derby || (misEquipos.includes(eq.equipo_local) && misEquipos.includes(eq.rival)));
+    // Detección de Derby (solo si el usuario tiene ambos equipos en una misma liga)
+    let isDerby = (typeof window.isMatchDerbyForUser === 'function')
+        ? window.isMatchDerbyForUser(eq, window.appData)
+        : Boolean(eq.es_derby);
 
     let isVcvLocal = (eq.ubicacion === 'LOCAL');
     let isVcvWin = (isVcvLocal && localGana) || (!isVcvLocal && visitGana);
@@ -640,7 +641,7 @@ function renderMatchResultCardHtml(eq) {
         <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:8px; font-size:0.73rem;">
             <div style="display:flex; align-items:center; gap:6px; flex-shrink:0; flex-wrap:wrap;">
                 ${outcomeBadge}
-                ${eq.es_derby ? `<div style="background:linear-gradient(90deg, #b06000, #d4af37); color:#fff; padding:2px 7px; border-radius:6px; font-size:0.68rem; font-weight:900; display:inline-flex; align-items:center; gap:4px; box-shadow: 0 2px 6px rgba(212, 175, 55, 0.4);">⚡ DERBY</div>` : ''}
+                ${isDerby ? `<div style="background:linear-gradient(90deg, #b06000, #d4af37); color:#fff; padding:2px 7px; border-radius:6px; font-size:0.68rem; font-weight:900; display:inline-flex; align-items:center; gap:4px; box-shadow: 0 2px 6px rgba(212, 175, 55, 0.4);">⚡ DERBY</div>` : ''}
             </div>
             ${cleanPab ? `
             <div style="color:var(--text-muted); text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; margin-left:auto;" title="${cleanPab}">
