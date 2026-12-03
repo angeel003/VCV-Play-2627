@@ -2,7 +2,7 @@
 // CONFIGURACIÓN GLOBAL, ESTADO Y UTILIDADES
 // ==================================================================
 
-window._imgCacheBust = '20261130_v6';
+window._imgCacheBust = '20261203_v1';
 
 // Helper global para renderizar iconos Lucide de forma acotada a un contenedor
 window.renderLucideIcons = function(root) {
@@ -89,6 +89,21 @@ window.getEscudoSlug = function(teamName) {
     // 12. Cisneros Alter / Cisneros La Laguna (Superliga 2)
     if (norm.includes('cisnero')) {
         return 'cisneros_la_laguna';
+    }
+
+    // 13. CV Muralla de Ávila (2ª Femenina)
+    if (norm.includes('muralla') || norm.includes('avila')) {
+        return 'cv_muralla_de_avila';
+    }
+
+    // 14. AULE (Universidad de León)
+    if (norm === 'aule' || norm.includes('aule')) {
+        return 'aule';
+    }
+
+    // 15. Rivas
+    if (norm.includes('rivas')) {
+        return 'rivas_ciudad_del_deporte';
     }
     
     // Por defecto: slug estándar sin tildes ni símbolos

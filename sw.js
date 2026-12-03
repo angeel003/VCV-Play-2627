@@ -1,7 +1,7 @@
 // Service Worker de Fantasy VCV
 // Escucha notificaciones Push nativas (RFC 8291 / RFC 8292) y cachea estáticos en modo stale-while-revalidate
 
-const STATIC_CACHE_NAME = 'vcv-static-v1';
+const STATIC_CACHE_NAME = 'vcv-static-v2';
 
 self.addEventListener('install', function(event) {
     self.skipWaiting();
