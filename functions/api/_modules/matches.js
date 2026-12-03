@@ -1732,8 +1732,8 @@ let _maristas2FEnsured = false;
 let _maristas2FPromise = null;
 
 /**
- * Añade de forma idempotente la columna "Maristas Inmaculada" (vacía para todas las ligas y usuarios)
- * y sus 12 partidos propios de FVCyL 2ª Femenina en Ajustes, sin duplicar derbis vs VCV Maria Molina.
+ * Añade de forma idempotente la columna "Maristas Inmaculada", sus 12 partidos propios
+ * de FVCyL 2ª Femenina en Ajustes y su asignación únicamente a las ligas Monumental y Machos Alfa.
  */
 export async function ensureMaristas2FSetup(db, invalidateCacheFn = null) {
     if (_maristas2FEnsured) return;
@@ -1745,13 +1745,14 @@ export async function ensureMaristas2FSetup(db, invalidateCacheFn = null) {
                 const info = await db.prepare(`PRAGMA table_info("${table}")`).all().catch(() => ({ results: [] }));
                 return (info.results || []).some(c => c && c.name === col);
             };
-            const [cLE, cPE, cPS, cLast] = await Promise.all([
+            const [cLE, cPE, cPS, cLast, cMonMa] = await Promise.all([
                 hasColumn('Ligas_Equipos', 'Maristas Inmaculada'),
                 hasColumn('Permisos_Equipos', 'Maristas Inmaculada'),
                 hasColumn('Permisos_Secreta', 'Maristas Inmaculada'),
-                db.prepare('SELECT 1 FROM "Ajustes" WHERE "ID_Partido" = \'FVCL_2F014_MAR\' LIMIT 1').first().then(r => Boolean(r)).catch(() => false)
+                db.prepare('SELECT 1 FROM "Ajustes" WHERE "ID_Partido" = \'FVCL_2F014_MAR\' LIMIT 1').first().then(r => Boolean(r)).catch(() => false),
+                db.prepare('SELECT 1 FROM "Cache_App" WHERE "clave" = \'MARISTAS_2F_ASSIGN_MON_MA_V1\' LIMIT 1').first().then(r => Boolean(r)).catch(() => false)
             ]);
-            if (cLE && cPE && cPS && cLast) {
+            if (cLE && cPE && cPS && cLast && cMonMa) {
                 _maristas2FEnsured = true;
                 return;
             }
@@ -1793,6 +1794,17 @@ export async function ensureMaristas2FSetup(db, invalidateCacheFn = null) {
                             .bind(m.id, m.sets, m.parc)
                     );
                 }
+            }
+
+            if (!cMonMa) {
+                await db.prepare('CREATE TABLE IF NOT EXISTS "Cache_App" ("clave" TEXT PRIMARY KEY, "valor" TEXT, "timestamp" INTEGER)').run().catch(() => {});
+                stmts.push(
+                    db.prepare(`UPDATE "Ligas_Equipos" SET "Maristas Inmaculada" = 'X' WHERE lower(trim("Liga")) IN ('monumental', 'machos alfa')`),
+                    db.prepare(`UPDATE "Permisos_Equipos" SET "Maristas Inmaculada" = 'X' WHERE lower(trim("Jugador")) IN (SELECT lower(trim("Jugador")) FROM "Ligas" WHERE upper(trim(coalesce("Monumental", ''))) = 'X' OR upper(trim(coalesce("Machos Alfa", ''))) = 'X')`),
+                    db.prepare(`UPDATE "Permisos_Secreta" SET "Maristas Inmaculada" = 'X' WHERE lower(trim("Usuario")) IN (SELECT lower(trim("Jugador")) FROM "Ligas" WHERE upper(trim(coalesce("Monumental", ''))) = 'X' OR upper(trim(coalesce("Machos Alfa", ''))) = 'X')`),
+                    db.prepare(`DELETE FROM "Cache_App" WHERE "clave" LIKE 'userPointsInLiga%' OR "clave" LIKE 'statsLigas%'`),
+                    db.prepare(`INSERT OR REPLACE INTO "Cache_App" ("clave", "valor", "timestamp") VALUES ('MARISTAS_2F_ASSIGN_MON_MA_V1', '1', ?)`).bind(Date.now())
+                );
             }
 
             if (stmts.length > 0) {
