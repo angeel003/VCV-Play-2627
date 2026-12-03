@@ -1709,3 +1709,106 @@ export async function handleMatches(action, ctx) {
 
     return null;
 }
+
+// ============================================================================
+// REGISTRO IDEMPOTENTE DE MARISTAS INMACULADA (2ª FEM.) SIN VISIBILIDAD NI LIGA
+// ============================================================================
+const MARISTAS_2F_SEED_MATCHES = [
+    { id: 'FVCL_2F001_MAR', round: '2', rival: 'Club Voleibol Burgos - Universidad de Burgos', ubi: 'VISITANTE', ts: 1792857600000, pab: 'POLIDEPORTIVO UNIVERSITARIO UBU, BURGOS', estado: 'CERRADO', sets: '3-0', parc: '25-23, 25-16, 25-17' },
+    { id: 'FVCL_2F002_MAR', round: '3', rival: 'Río Duero Soria', ubi: 'LOCAL', ts: 1794155400000, pab: 'COLEGIO MARISTA LA INMACULADA, VALLADOLID', estado: 'CERRADO', sets: '2-3', parc: '25-18, 19-25, 18-25, 25-22, 18-20' },
+    { id: 'FVCL_2F003_MAR', round: '4', rival: 'CV Muralla de Ávila', ubi: 'VISITANTE', ts: 1794742200000, pab: 'P. SAN ANTONIO, ÁVILA', estado: 'CERRADO', sets: '1-3', parc: '26-24, 26-28, 17-25, 22-25' },
+    { id: 'FVCL_2F005_MAR', round: '6', rival: 'AULE', ubi: 'VISITANTE', ts: 1804338000000, pab: 'FCAFD, LEÓN', estado: 'ABIERTO', sets: '', parc: '' },
+    { id: 'FVCL_2F006_MAR', round: '7', rival: 'C.V. Palencia', ubi: 'LOCAL', ts: 1797183000000, pab: 'COLEGIO MARISTA LA INMACULADA, VALLADOLID', estado: 'ABIERTO', sets: '', parc: '' },
+    { id: 'FVCL_2F007_MAR', round: '8', rival: 'Cañada Real Sporting Santo Domingo', ubi: 'VISITANTE', ts: 1795890600000, pab: 'P. PAJARITOS NORTE, SORIA', estado: 'CERRADO', sets: '1-3', parc: '16-25, 25-18, 17-25, 18-25' },
+    { id: 'FVCL_2F008_MAR', round: '11', rival: 'Club Voleibol Burgos - Universidad de Burgos', ubi: 'LOCAL', ts: 1801393200000, pab: 'COLEGIO MARISTA LA INMACULADA, VALLADOLID', estado: 'ABIERTO', sets: '', parc: '' },
+    { id: 'FVCL_2F009_MAR', round: '12', rival: 'Río Duero Soria', ubi: 'VISITANTE', ts: 1802538000000, pab: 'P. PAJARITOS SUR, SORIA', estado: 'ABIERTO', sets: '', parc: '' },
+    { id: 'FVCL_2F010_MAR', round: '13', rival: 'CV Muralla de Ávila', ubi: 'LOCAL', ts: 1803207600000, pab: 'COLEGIO MARISTA LA INMACULADA, VALLADOLID', estado: 'ABIERTO', sets: '', parc: '' },
+    { id: 'FVCL_2F012_MAR', round: '15', rival: 'AULE', ubi: 'LOCAL', ts: 1795960800000, pab: 'COLEGIO MARISTA LA INMACULADA, VALLADOLID', estado: 'CERRADO', sets: '3-0', parc: '27-25, 26-24, 25-19' },
+    { id: 'FVCL_2F013_MAR', round: '16', rival: 'C.V. Palencia', ubi: 'VISITANTE', ts: 1804953600000, pab: 'CAMPO DE LA JUVENTUD, PALENCIA', estado: 'ABIERTO', sets: '', parc: '' },
+    { id: 'FVCL_2F014_MAR', round: '17', rival: 'Cañada Real Sporting Santo Domingo', ubi: 'LOCAL', ts: 1805626800000, pab: 'COLEGIO MARISTA LA INMACULADA, VALLADOLID', estado: 'ABIERTO', sets: '', parc: '' }
+];
+
+let _maristas2FEnsured = false;
+let _maristas2FPromise = null;
+
+/**
+ * Añade de forma idempotente la columna "Maristas Inmaculada" (vacía para todas las ligas y usuarios)
+ * y sus 12 partidos propios de FVCyL 2ª Femenina en Ajustes, sin duplicar derbis vs VCV Maria Molina.
+ */
+export async function ensureMaristas2FSetup(db, invalidateCacheFn = null) {
+    if (_maristas2FEnsured) return;
+    if (_maristas2FPromise) return _maristas2FPromise;
+
+    _maristas2FPromise = (async () => {
+        try {
+            const hasColumn = async (table, col) => {
+                const info = await db.prepare(`PRAGMA table_info("${table}")`).all().catch(() => ({ results: [] }));
+                return (info.results || []).some(c => c && c.name === col);
+            };
+            const [cLE, cPE, cPS, cLast] = await Promise.all([
+                hasColumn('Ligas_Equipos', 'Maristas Inmaculada'),
+                hasColumn('Permisos_Equipos', 'Maristas Inmaculada'),
+                hasColumn('Permisos_Secreta', 'Maristas Inmaculada'),
+                db.prepare('SELECT 1 FROM "Ajustes" WHERE "ID_Partido" = \'FVCL_2F014_MAR\' LIMIT 1').first().then(r => Boolean(r)).catch(() => false)
+            ]);
+            if (cLE && cPE && cPS && cLast) {
+                _maristas2FEnsured = true;
+                return;
+            }
+
+            let mutated = false;
+            if (!cLE) {
+                await db.prepare('ALTER TABLE "Ligas_Equipos" ADD COLUMN "Maristas Inmaculada" TEXT DEFAULT \'\'').run().catch(() => {});
+                mutated = true;
+            }
+            if (!cPE) {
+                await db.prepare('ALTER TABLE "Permisos_Equipos" ADD COLUMN "Maristas Inmaculada" TEXT').run().catch(() => {});
+                mutated = true;
+            }
+            if (!cPS) {
+                await db.prepare('ALTER TABLE "Permisos_Secreta" ADD COLUMN "Maristas Inmaculada" TEXT').run().catch(() => {});
+                mutated = true;
+            }
+
+            const existingRowsRes = await db.prepare(
+                'SELECT "ID_Partido", "Equipo_Local", "Rival", "Ubicacion", "Ronda_Global" FROM "Ajustes" WHERE lower("Equipo_Local") LIKE \'%marista%\' OR lower("Rival") LIKE \'%marista%\''
+            ).all().catch(() => ({ results: [] }));
+            const existingRows = existingRowsRes.results || [];
+            const existingIds = new Set(existingRows.map(r => r.ID_Partido));
+
+            const stmts = [];
+            for (const m of MARISTAS_2F_SEED_MATCHES) {
+                if (existingIds.has(m.id)) continue;
+                const alreadyRound = existingRows.some(r => String(r.Ronda_Global || '') === m.round);
+                if (alreadyRound) continue;
+
+                const fechaStr = formatTsToMadridStr(m.ts);
+                stmts.push(
+                    db.prepare(`INSERT OR IGNORE INTO "Ajustes" ("ID_Partido", "Ronda_Global", "Equipo_Local", "Rival", "Jornada_Eq", "Fecha", "timestamp", "Ubicacion", "Estado", "Visibilidad", "Categoria", "Pabellon", "Abrev_izq", "Abrev_der") VALUES (?, ?, 'Maristas Inmaculada', ?, ?, ?, ?, ?, ?, 'MOSTRAR', '2ª Fem.', ?, '', '')`)
+                        .bind(m.id, m.round, m.rival, m.round, fechaStr, m.ts, m.ubi, m.estado, m.pab)
+                );
+                if (m.sets) {
+                    stmts.push(
+                        db.prepare(`INSERT OR IGNORE INTO "Resultados_Oficiales" ("ID Partido", "Sets Oficial", "Parciales Oficial") VALUES (?, ?, ?)`)
+                            .bind(m.id, m.sets, m.parc)
+                    );
+                }
+            }
+
+            if (stmts.length > 0) {
+                await flushBatch(db, stmts);
+                mutated = true;
+            }
+            if (mutated && typeof invalidateCacheFn === 'function') {
+                invalidateCacheFn();
+            }
+            _maristas2FEnsured = true;
+        } catch (err) {
+            console.error('ensureMaristas2FSetup error:', err);
+        } finally {
+            _maristas2FPromise = null;
+        }
+    })();
+
+    return _maristas2FPromise;
+}

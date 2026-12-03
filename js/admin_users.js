@@ -309,7 +309,8 @@ window.adminInicializarSeccionPredicciones = function() {
         { team: 'CD San José', label: 'CD San José (1ª Nac. Fem.)' },
         { team: 'VCV Meseta', label: 'VCV Meseta (2ª Masc.)' },
         { team: 'Pegamo Abanto', label: 'Pegamo Abanto (2ª Masc.)' },
-        { team: 'VCV Maria Molina', label: 'VCV Maria Molina (2ª Fem.)' }
+        { team: 'VCV Maria Molina', label: 'VCV Maria Molina (2ª Fem.)' },
+        { team: 'Maristas Inmaculada', label: 'Maristas Inmaculada (2ª Fem.)' }
     ];
 
     // Detectar si hay más equipos en appData (equipos_totales_publicos o partidos)
@@ -371,7 +372,8 @@ window.adminOnPredEquipoChange = function(eq, autoLoad = true) {
 
     const jornadasSet = new Set();
     matchesEq.forEach(p => {
-        const j = String(p.jornada_eq || p.ronda_global || '').trim();
+        const isAwayDerby = adminNormString(p.rival) === normEq && adminNormString(p.equipo_local) !== normEq && p.ronda_global;
+        const j = isAwayDerby ? String(p.ronda_global).trim() : String(p.jornada_eq || p.ronda_global || '').trim();
         if (j) jornadasSet.add(j);
     });
 
@@ -384,7 +386,7 @@ window.adminOnPredEquipoChange = function(eq, autoLoad = true) {
     // Si por cualquier motivo no hay jornadas en memoria (ej. appData aún cargando o equipo con partidos solo en BD),
     // generar jornadas estándar de la liga (1..22 para SM2/1ª Nac, 1..14 para 2ª Div) para que el admin NUNCA vea "Sin jornadas"
     if (sortedJornadas.length === 0) {
-        const isSegunda = normEq.includes('2a') || normEq.includes('segunda') || normEq.includes('meseta') || normEq.includes('abanto') || normEq.includes('molina');
+        const isSegunda = normEq.includes('2a') || normEq.includes('segunda') || normEq.includes('meseta') || normEq.includes('abanto') || normEq.includes('molina') || normEq.includes('marista');
         const totalJor = isSegunda ? 14 : 22;
         for (let i = 1; i <= totalJor; i++) {
             sortedJornadas.push(String(i));
@@ -454,7 +456,8 @@ window.adminCargarPrediccionesPartido = async function() {
         const loc = adminNormString(p.equipo_local);
         const riv = adminNormString(p.rival);
         const cat = adminNormString(p.categoria);
-        const j = String(p.jornada_eq || p.ronda_global || '').trim();
+        const isAwayDerby = riv === normEq && loc !== normEq && p.ronda_global;
+        const j = isAwayDerby ? String(p.ronda_global).trim() : String(p.jornada_eq || p.ronda_global || '').trim();
         return (loc === normEq || riv === normEq || cat === normEq || loc.includes(normEq) || normEq.includes(loc)) && j === jor;
     });
 
