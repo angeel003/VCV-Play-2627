@@ -5,7 +5,7 @@
 window.WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-03T10:00:00+01:00');
 window.WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 window.WRAPPED_2026_BANNER_EXPIRY_TS = window.WRAPPED_2026_RELEASE_TS + (14 * 24 * 60 * 60 * 1000);
-window.WRAPPED_2026_CLIENT_SNAP_VERSION = 10;
+window.WRAPPED_2026_CLIENT_SNAP_VERSION = 11;
 
 function wrCleanMvpName(raw, dorsal) {
     let s = String(raw || '').trim();
@@ -708,7 +708,7 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
         if (isElite) {
             ctx.fillStyle = '#f3ce5e';
             ctx.font = '900 27px "Space Grotesk", sans-serif';
-            ctx.fillText('TU NIVEL EN LAS LIGAS', 76, 295);
+            ctx.fillText(`TU NIVEL EN ${(gRank.liga || 'GLOBAL').toUpperCase()}`, 76, 295);
 
             // "TOP " blanco + "8%" dorado al estilo Spotify Wrapped
             ctx.font = '900 170px "Space Grotesk", sans-serif';
@@ -741,7 +741,7 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
         } else {
             ctx.fillStyle = '#2ecc71';
             ctx.font = '900 27px "Space Grotesk", sans-serif';
-            ctx.fillText('TU GRAN EXPLOSIÓN', 76, 295);
+            drawTextFitted(ctx, `TU GRAN EXPLOSIÓN · ${(gRank.liga || 'GLOBAL').toUpperCase()}`, 76, 295, W - 152, 27, '900 "Space Grotesk", sans-serif', 18);
 
             const heroVal = w.mejor_jornada ? `+${w.mejor_jornada.pts} PTS` : `${w.total_porras} PRONÓSTICOS`;
             ctx.fillStyle = '#ffffff';
@@ -864,8 +864,27 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
     // ------------------------------------------------------------------
     // SLIDE 2: BATALLA DE POSICIONES (BUMP CHART 6 CARRILES, MUY CLARO EN MÓVIL)
     // ------------------------------------------------------------------
-    if (slide.type === 'evolucion' && w.comparativa_cercanos) {
+    if (slide.type === 'evolucion') {
         const comp = w.comparativa_cercanos;
+        if (!comp || !Array.isArray(comp.rivales) || comp.rivales.length === 0) {
+            const lName = (w.global_rank && w.global_rank.liga) ? w.global_rank.liga : 'esta liga';
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#c084fc';
+            ctx.font = '900 26px "Space Grotesk", sans-serif';
+            ctx.fillText(`BATALLA EN ${String(lName).toUpperCase()}`, 76, 288);
+
+            ctx.fillStyle = '#ffffff';
+            drawTextFitted(ctx, 'SIN RIVALES SUFICIENTES AÚN', 76, 372, W - 152, 54, '900 "Space Grotesk", sans-serif', 32);
+
+            drawCard(76, 520, W - 152, 420, '#c084fc');
+            ctx.fillStyle = '#ffffff';
+            drawTextFitted(ctx, `Todavía no hay suficientes participantes con puntos en ${lName}`, 116, 690, W - 232, 32, '800 "Plus Jakarta Sans", sans-serif', 22);
+            ctx.fillStyle = 'rgba(255,255,255,0.72)';
+            drawTextFitted(ctx, 'Cambia de liga abajo a la izquierda para comparar tus rivales en otra liga.', 116, 770, W - 232, 26, '600 "Plus Jakarta Sans", sans-serif', 18);
+
+            wrDrawChrome(ctx, W, H, logoImg, 'POSICIONES', slideIdx, totalSlides, false);
+            return;
+        }
         const rivalColors = ['#c084fc', '#38bdf8', '#2ecc71', '#fb7185', '#fb923c'];
         const players = [
             {
@@ -1735,12 +1754,259 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
     wrDrawChrome(ctx, W, H, logoImg, '2026', slideIdx, totalSlides, false);
 }
 
+function ensureWrappedLeagueDetails(wrapped, app) {
+    if (!wrapped) return wrapped;
+    if (wrapped.ligas_detalle && Object.keys(wrapped.ligas_detalle).length > 0) {
+        const avail = Array.isArray(wrapped.ligas_disponibles) && wrapped.ligas_disponibles.length > 0
+            ? wrapped.ligas_disponibles
+            : Object.keys(wrapped.ligas_detalle);
+        wrapped.ligas_disponibles = avail;
+        if (!wrapped.liga_default || !wrapped.ligas_detalle[wrapped.liga_default]) {
+            wrapped.liga_default = avail.includes('Global') ? 'Global' : avail[0];
+        }
+        return wrapped;
+    }
+
+    const a = app || {};
+    const usrLow = String(wrapped.usuario || a.usuario || '').trim().toLowerCase();
+    const clasifs = a.clasificaciones || {};
+    const statsLigas = a.stats_ligas || {};
+    const userAllowList = Array.isArray(a.ligas) && a.ligas.length > 0 ? a.ligas : null;
+
+    const avail = [];
+    for (const [lName, arr] of Object.entries(clasifs)) {
+        if (!Array.isArray(arr) || arr.length === 0) continue;
+        if (userAllowList && !userAllowList.includes(lName)) continue;
+        const inLiga = arr.some(r => String(r.jugador || '').trim().toLowerCase() === usrLow);
+        if (inLiga && !avail.includes(lName)) avail.push(lName);
+    }
+    if (Array.isArray(wrapped.ligas_rank)) {
+        for (const lr of wrapped.ligas_rank) {
+            const lName = lr && lr.liga ? String(lr.liga).trim() : '';
+            if (!lName) continue;
+            if (userAllowList && !userAllowList.includes(lName)) continue;
+            if (!avail.includes(lName)) avail.push(lName);
+        }
+    }
+    if (avail.length === 0 && userAllowList) {
+        for (const lName of userAllowList) {
+            if (lName && !avail.includes(lName)) avail.push(lName);
+        }
+    }
+    if (avail.length === 0 && wrapped.global_rank && wrapped.global_rank.liga) {
+        avail.push(wrapped.global_rank.liga);
+    }
+    if (avail.length === 0) avail.push('Global');
+    const globalIdx = avail.indexOf('Global');
+    if (globalIdx > 0) {
+        avail.splice(globalIdx, 1);
+        avail.unshift('Global');
+    }
+
+    const detailMap = {};
+    const statsKeysByLower = {};
+    for (const k of Object.keys(statsLigas)) {
+        statsKeysByLower[k.trim().toLowerCase()] = k;
+    }
+
+    for (const lName of avail) {
+        const arr = Array.isArray(clasifs[lName]) ? clasifs[lName] : [];
+        const posFromClasif = arr.findIndex(r => String(r.jugador || '').trim().toLowerCase() === usrLow) + 1;
+        const memberLowers = arr.map(r => String(r.jugador || '').trim().toLowerCase()).filter(Boolean);
+        if (usrLow && !memberLowers.includes(usrLow)) memberLowers.push(usrLow);
+
+        const weeksSet = new Set();
+        for (const uL of memberLowers) {
+            const sk = statsKeysByLower[uL];
+            const pj = sk && statsLigas[sk] && statsLigas[sk][lName] && statsLigas[sk][lName].porJornada;
+            if (pj) Object.keys(pj).forEach(w => weeksSet.add(Number(w)));
+        }
+        const weeks = Array.from(weeksSet).sort((a, b) => a - b);
+        const cumByU = {};
+        for (const uL of memberLowers) cumByU[uL] = 0;
+
+        let lJornadasLider = 0;
+        let lMejorJornada = null;
+        let lSubidaRecord = null;
+        let prevPos = null;
+        const prox = {};
+        const myCurve = [];
+        const snap = [];
+
+        for (const w of weeks) {
+            let wMax = -1;
+            for (const uL of memberLowers) {
+                const sk = statsKeysByLower[uL];
+                const wp = Number((sk && statsLigas[sk]?.[lName]?.porJornada?.[w]) || 0);
+                if (wp > wMax) wMax = wp;
+                cumByU[uL] = (cumByU[uL] || 0) + wp;
+            }
+            const mySk = statsKeysByLower[usrLow];
+            const myW = Number((mySk && statsLigas[mySk]?.[lName]?.porJornada?.[w]) || 0);
+            if (wMax > 0 && myW === wMax) lJornadasLider++;
+
+            const wSorted = memberLowers
+                .map(uL => ({ uL, pts: Number((statsKeysByLower[uL] && statsLigas[statsKeysByLower[uL]]?.[lName]?.porJornada?.[w]) || 0) }))
+                .sort((a, b) => (b.pts - a.pts) || (a.uL === usrLow ? -1 : 1));
+            const myWPos = wSorted.findIndex(x => x.uL === usrLow) + 1;
+            const myWPct = Math.max(1, Math.round((myWPos / (wSorted.length || 1)) * 100));
+            if (myW > 0 && (!lMejorJornada || myW > lMejorJornada.pts)) {
+                lMejorJornada = { jornada: w, pts: myW, top_pct: myWPct };
+            }
+
+            const cumSorted = memberLowers
+                .map(uL => ({ uL, pts: cumByU[uL] || 0 }))
+                .sort((a, b) => (b.pts - a.pts) || (a.uL === usrLow ? -1 : 1));
+            const myCumPos = cumSorted.findIndex(x => x.uL === usrLow) + 1;
+            const myC = cumByU[usrLow] || 0;
+            myCurve.push({ jornada: w, pts: myC });
+            snap.push({ ...cumByU });
+
+            if (prevPos !== null && myCumPos < prevPos) {
+                const gain = prevPos - myCumPos;
+                if (!lSubidaRecord || gain > lSubidaRecord.puestos) {
+                    lSubidaRecord = { jornada: w, puestos: gain, de: prevPos, a: myCumPos };
+                }
+            }
+            prevPos = myCumPos;
+
+            for (let idx = 0; idx < cumSorted.length; idx++) {
+                const other = cumSorted[idx];
+                if (other.uL === usrLow || other.pts === 0) continue;
+                const diff = Math.abs(other.pts - myC);
+                if (!prox[other.uL]) prox[other.uL] = { close: 0, sumDiff: 0, cnt: 0 };
+                prox[other.uL].cnt++;
+                prox[other.uL].sumDiff += diff;
+                if (diff <= 10 || Math.abs((idx + 1) - myCumPos) === 1) prox[other.uL].close++;
+            }
+        }
+
+        let lPique = null;
+        let bestP = -1;
+        for (const [uL, st] of Object.entries(prox)) {
+            const sc = st.close * 100 - st.sumDiff / Math.max(1, st.cnt);
+            if (sc > bestP) {
+                bestP = sc;
+                const dispName = statsKeysByLower[uL] || uL;
+                lPique = {
+                    rival: dispName,
+                    rival_nombre: dispName,
+                    semanas_cerca: st.close,
+                    diff_final: (cumByU[usrLow] || 0) - (cumByU[uL] || 0),
+                    pts_tu: cumByU[usrLow] || 0,
+                    pts_rival: cumByU[uL] || 0,
+                    curva_tu: myCurve,
+                    curva_rival: weeks.map((w, i) => ({ jornada: w, pts: snap[i][uL] || 0 }))
+                };
+            }
+        }
+
+        let lComparativa = null;
+        if (weeks.length >= 2) {
+            const fStandings = memberLowers
+                .map(uL => ({ uL, pts: cumByU[uL] || 0 }))
+                .filter(x => x.uL === usrLow || x.pts > 0)
+                .sort((a, b) => (b.pts - a.pts) || (a.uL === usrLow ? -1 : 1));
+            const myFIdx = fStandings.findIndex(x => x.uL === usrLow);
+            const myFPts = cumByU[usrLow] || 0;
+            const top5Near = fStandings
+                .map((x, idx) => ({ ...x, pos: idx + 1, dist: Math.abs(x.pts - myFPts) + Math.abs(idx - myFIdx) * 0.01 }))
+                .filter(x => x.uL !== usrLow)
+                .sort((a, b) => a.dist - b.dist)
+                .slice(0, 5)
+                .sort((a, b) => a.pos - b.pos);
+            if (top5Near.length > 0) {
+                let adelantamientos = 0;
+                for (let i = 1; i < snap.length; i++) {
+                    for (const r of top5Near) {
+                        const pD = (snap[i - 1][usrLow] || 0) - (snap[i - 1][r.uL] || 0);
+                        const cD = (snap[i][usrLow] || 0) - (snap[i][r.uL] || 0);
+                        if ((pD < 0 && cD >= 0) || (pD > 0 && cD <= 0)) adelantamientos++;
+                    }
+                }
+                lComparativa = {
+                    liga: lName,
+                    jornadas: weeks,
+                    adelantamientos,
+                    tu: { usuario: wrapped.usuario || usrLow, pos: myFIdx + 1, pts: myFPts, curva: myCurve },
+                    rivales: top5Near.map(r => {
+                        const dispName = statsKeysByLower[r.uL] || r.uL;
+                        return {
+                            usuario: dispName,
+                            nombre_real: dispName,
+                            pos: r.pos,
+                            pts: r.pts,
+                            curva: weeks.map((w, i) => ({ jornada: w, pts: snap[i][r.uL] || 0 }))
+                        };
+                    })
+                };
+            }
+        }
+
+        const existingLRank = Array.isArray(wrapped.ligas_rank)
+            ? wrapped.ligas_rank.find(lr => lr && lr.liga === lName)
+            : null;
+        const myPts = (posFromClasif > 0 && arr[posFromClasif - 1].puntos !== undefined)
+            ? Number(arr[posFromClasif - 1].puntos || 0)
+            : (cumByU[usrLow] !== undefined ? cumByU[usrLow] : ((existingLRank && existingLRank.pts) || wrapped.total_puntos || 0));
+        const finalPos = posFromClasif > 0 ? posFromClasif : ((existingLRank && existingLRank.pos) || 1);
+        const finalTotal = arr.length > 0 ? arr.length : ((existingLRank && existingLRank.total) || 1);
+        const finalTopPct = Math.max(1, Math.round((finalPos / finalTotal) * 100));
+
+        detailMap[lName] = {
+            liga: lName,
+            rank: { liga: lName, pos: finalPos, total: finalTotal, top_pct: finalTopPct, pts: myPts },
+            total_puntos: myPts,
+            jornadas_lider: weeks.length > 0 ? lJornadasLider : (wrapped.jornadas_lider || 0),
+            mejor_jornada: lMejorJornada || (lName === (wrapped.global_rank && wrapped.global_rank.liga) ? wrapped.mejor_jornada : null),
+            subida_record: lSubidaRecord || (lName === (wrapped.global_rank && wrapped.global_rank.liga) ? wrapped.subida_record : null),
+            pique: lPique || (lName === (wrapped.global_rank && wrapped.global_rank.liga) ? wrapped.pique : null),
+            comparativa_cercanos: lComparativa || (lName === (wrapped.global_rank && wrapped.global_rank.liga) ? wrapped.comparativa_cercanos : null)
+        };
+    }
+
+    const mainLiga = avail.includes('Global') ? 'Global' : avail[0];
+    wrapped.ligas_disponibles = avail;
+    wrapped.liga_default = mainLiga;
+    wrapped.ligas_detalle = detailMap;
+    if (detailMap[mainLiga]) {
+        const b = detailMap[mainLiga];
+        wrapped.global_rank = b.rank;
+        wrapped.total_puntos = b.total_puntos;
+        wrapped.jornadas_lider = b.jornadas_lider;
+        wrapped.mejor_jornada = b.mejor_jornada;
+        wrapped.subida_record = b.subida_record;
+        wrapped.pique = b.pique;
+        wrapped.comparativa_cercanos = b.comparativa_cercanos;
+    }
+    return wrapped;
+}
+
+function getWrappedViewForLeague(w, selectedLiga) {
+    if (!w || !selectedLiga || !w.ligas_detalle || !w.ligas_detalle[selectedLiga]) return w;
+    const b = w.ligas_detalle[selectedLiga];
+    return {
+        ...w,
+        global_rank: b.rank || w.global_rank,
+        total_puntos: b.total_puntos !== undefined ? b.total_puntos : w.total_puntos,
+        jornadas_lider: b.jornadas_lider !== undefined ? b.jornadas_lider : w.jornadas_lider,
+        mejor_jornada: b.mejor_jornada !== undefined ? b.mejor_jornada : w.mejor_jornada,
+        subida_record: b.subida_record !== undefined ? b.subida_record : w.subida_record,
+        pique: b.pique !== undefined ? b.pique : w.pique,
+        comparativa_cercanos: b.comparativa_cercanos !== undefined ? b.comparativa_cercanos : w.comparativa_cercanos
+    };
+}
+
 function buildWrappedSlidesList(w) {
     const slides = [
         { type: 'intro', accent: '#f3ce5e' },
         { type: 'ranking', accent: '#f3ce5e', bgTop: '#27073c' }
     ];
-    if (w.comparativa_cercanos && Array.isArray(w.comparativa_cercanos.rivales) && w.comparativa_cercanos.rivales.length > 0) {
+    const hasAnyEvo = Boolean(
+        (w.comparativa_cercanos && Array.isArray(w.comparativa_cercanos.rivales) && w.comparativa_cercanos.rivales.length > 0) ||
+        (w.ligas_detalle && Object.values(w.ligas_detalle).some(b => b && b.comparativa_cercanos && Array.isArray(b.comparativa_cercanos.rivales) && b.comparativa_cercanos.rivales.length > 0))
+    );
+    if (hasAnyEvo) {
         slides.push({ type: 'evolucion', accent: '#c084fc', bgTop: '#1e0836' });
     }
     slides.push({ type: 'factor_cancha', accent: '#5dade2', bgTop: '#0b2438' });
@@ -1765,11 +2031,13 @@ window.abrirWrapped2026 = async function() {
     if (!window.isWrapped2026Released()) return;
     const modal = document.getElementById('wrapped2026Modal');
     const loading = document.getElementById('wrapped2026Loading');
+    const shell = document.getElementById('wrapped2026Shell');
     const stage = document.getElementById('wrapped2026Stage');
     if (!modal) return;
 
     modal.style.display = 'flex';
     if (loading) loading.style.display = 'flex';
+    if (shell) shell.style.display = 'none';
     if (stage) stage.style.display = 'none';
     if (typeof window.vcvHaptic === 'function') window.vcvHaptic('light');
 
@@ -1803,6 +2071,26 @@ window.abrirWrapped2026 = async function() {
         return;
     }
 
+    ensureWrappedLeagueDetails(wrapped, window.appData);
+    const ligasDisponibles = Array.isArray(wrapped.ligas_disponibles) && wrapped.ligas_disponibles.length > 0
+        ? wrapped.ligas_disponibles
+        : Object.keys(wrapped.ligas_detalle || {});
+    const selectedLiga = (wrapped.liga_default && ligasDisponibles.includes(wrapped.liga_default))
+        ? wrapped.liga_default
+        : (ligasDisponibles[0] || 'Global');
+
+    const ligaSelect = document.getElementById('wrapped2026LigaSelect');
+    if (ligaSelect) {
+        ligaSelect.innerHTML = '';
+        ligasDisponibles.forEach(lName => {
+            const opt = document.createElement('option');
+            opt.value = lName;
+            opt.textContent = lName;
+            ligaSelect.appendChild(opt);
+        });
+        ligaSelect.value = selectedLiga;
+    }
+
     const logoImg = await cargarImagenCanvas('files/images/logo_vcv_circle.png');
     const jugImg = (wrapped.mvp_jugador && wrapped.mvp_jugador.dorsal)
         ? await cargarImagenCanvas(`files/images/jugadores/dorsal_${wrapped.mvp_jugador.dorsal}.png`)
@@ -1815,11 +2103,14 @@ window.abrirWrapped2026 = async function() {
         data: wrapped,
         slides: buildWrappedSlidesList(wrapped),
         index: 0,
+        selectedLiga,
+        ligasDisponibles,
         canvases: {},
         images: { logoImg, jugadorImg: jugImg, fanMvpImg: fanImg }
     };
 
     if (loading) loading.style.display = 'none';
+    if (shell) shell.style.display = 'flex';
     if (stage) stage.style.display = 'flex';
     await window.renderCurrentWrappedSlide();
 };
@@ -1838,6 +2129,25 @@ window.renderCurrentWrappedSlide = async function() {
     if (!st || !canvas || !st.slides.length) return;
 
     const myIdx = st.index;
+    const slide = st.slides[myIdx];
+    const isLeagueSlide = Boolean(slide && (slide.type === 'ranking' || slide.type === 'evolucion' || slide.type === 'resumen'));
+    const ligaBar = document.getElementById('wrapped2026LigaBar');
+    const ligaSelect = document.getElementById('wrapped2026LigaSelect');
+    const hasMultiLeagues = Array.isArray(st.ligasDisponibles) && st.ligasDisponibles.length > 1;
+    if (ligaBar) {
+        if (!hasMultiLeagues) {
+            ligaBar.style.display = 'none';
+        } else {
+            ligaBar.style.display = 'inline-flex';
+            ligaBar.style.visibility = isLeagueSlide ? 'visible' : 'hidden';
+            ligaBar.style.opacity = isLeagueSlide ? '1' : '0';
+            ligaBar.style.pointerEvents = isLeagueSlide ? 'auto' : 'none';
+        }
+    }
+    if (ligaSelect && st.selectedLiga) {
+        ligaSelect.value = st.selectedLiga;
+    }
+
     window._wrappedRenderToken = (window._wrappedRenderToken || 0) + 1;
     const myToken = window._wrappedRenderToken;
 
@@ -1855,24 +2165,36 @@ window.renderCurrentWrappedSlide = async function() {
         nextBtn.style.pointerEvents = myIdx < st.slides.length - 1 ? 'auto' : 'none';
     }
 
+    const cacheKey = isLeagueSlide ? `${myIdx}::${st.selectedLiga || ''}` : String(myIdx);
+
     // Si ya se renderizó este slide, pintarlo al instante desde caché offscreen
-    if (st.canvases && st.canvases[myIdx]) {
+    if (st.canvases && st.canvases[cacheKey]) {
         canvas.width = 1080;
         canvas.height = 1920;
-        canvas.getContext('2d').drawImage(st.canvases[myIdx], 0, 0);
+        canvas.getContext('2d').drawImage(st.canvases[cacheKey], 0, 0);
         return;
     }
 
+    const slideData = isLeagueSlide ? getWrappedViewForLeague(st.data, st.selectedLiga) : st.data;
+
     // Renderizar en canvas offscreen para evitar condiciones de carrera si el usuario pulsa rápido
     const offCanvas = document.createElement('canvas');
-    await renderWrappedSlideToCanvas(offCanvas, st.slides[myIdx], st.data, myIdx, st.slides.length, st.images);
+    await renderWrappedSlideToCanvas(offCanvas, slide, slideData, myIdx, st.slides.length, st.images);
     if (!st.canvases) st.canvases = {};
-    st.canvases[myIdx] = offCanvas;
+    st.canvases[cacheKey] = offCanvas;
     if (myToken !== window._wrappedRenderToken || st.index !== myIdx) return;
 
     canvas.width = 1080;
     canvas.height = 1920;
     canvas.getContext('2d').drawImage(offCanvas, 0, 0);
+};
+
+window.cambiarLigaWrapped = function(ligaName) {
+    const st = window._wrappedState;
+    if (!st || !Array.isArray(st.ligasDisponibles) || !st.ligasDisponibles.includes(ligaName)) return;
+    st.selectedLiga = ligaName;
+    if (typeof window.vcvHaptic === 'function') window.vcvHaptic('light');
+    void window.renderCurrentWrappedSlide();
 };
 
 window.irASlideWrapped = function(idx) {

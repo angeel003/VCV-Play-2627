@@ -59,7 +59,7 @@ function getMadridHourAndDay(ts) {
 const WRAPPED_2026_RELEASE_TS = Date.parse('2026-12-03T10:00:00+01:00');
 const WRAPPED_2026_FREEZE_TS = Date.parse('2026-12-02T23:59:59+01:00');
 const WRAPPED_2026_BANNER_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
-const WRAPPED_2026_SNAPSHOT_VERSION = 10;
+const WRAPPED_2026_SNAPSHOT_VERSION = 11;
 
 export async function handleWrapped2026(ctx) {
     const { db, usuario, getAuthUser } = ctx;
@@ -200,10 +200,21 @@ export async function handleWrapped2026(ctx) {
 
     const ligasMap = {};
     for (const row of (ligasEqRes.results || [])) {
-        if (!row.Liga || !row.Equipo) continue;
-        if (!ligasMap[row.Liga]) ligasMap[row.Liga] = [];
-        ligasMap[row.Liga].push(row.Equipo);
+        const lName = row.Liga;
+        if (!lName) continue;
+        const eqSet = new Set();
+        for (const col in row) {
+            if (col !== 'Liga' && col !== 'id' && row[col] && String(row[col]).trim().toUpperCase() === 'X') {
+                eqSet.add(col);
+            }
+        }
+        ligasMap[lName] = eqSet;
     }
+    const matchBelongsToLiga = (p, lName) => {
+        const eqSet = ligasMap[lName];
+        if (!eqSet || eqSet.size === 0) return true;
+        return eqSet.has(p.equipo_local) || eqSet.has(p.rival);
+    };
 
     // MVP votes lookup
     const userMvpVotes = {};
@@ -269,6 +280,12 @@ export async function handleWrapped2026(ctx) {
     const userPredsByMatch = {}; // { uLow: { id_partido: { sets, uLocalWin } } }
     const userWeekPts = {}; // { uLow: { weekNum: pts } }
     const userTotalPts = {};
+    const ligaUserWeekPts = {};
+    const ligaUserTotalPts = {};
+    for (const lName of myLigas) {
+        ligaUserWeekPts[lName] = {};
+        ligaUserTotalPts[lName] = {};
+    }
     const allUserStats = {}; // estadísticas comparativas de todo el club para equilibrar arquetipos
     const ensureUserTrait = (uLow) => {
         if (!allUserStats[uLow]) {
@@ -392,6 +409,14 @@ export async function handleWrapped2026(ctx) {
         userWeekPts[uLow][wk] = (userWeekPts[uLow][wk] || 0) + sc.pts;
         userTotalPts[uLow] = (userTotalPts[uLow] || 0) + sc.pts;
 
+        for (const lName of myLigas) {
+            if (matchBelongsToLiga(p, lName)) {
+                ligaUserTotalPts[lName][uLow] = (ligaUserTotalPts[lName][uLow] || 0) + sc.pts;
+                if (!ligaUserWeekPts[lName][uLow]) ligaUserWeekPts[lName][uLow] = {};
+                ligaUserWeekPts[lName][uLow][wk] = (ligaUserWeekPts[lName][uLow][wk] || 0) + sc.pts;
+            }
+        }
+
         uTrait.scored++;
         if (sc.isWinCorrect) uTrait.winHits++;
         if (sc.isExactSets) uTrait.exactSets++;
@@ -499,159 +524,196 @@ export async function handleWrapped2026(ctx) {
         if (wkStreak > bestWkStreak) bestWkStreak = wkStreak;
     }
 
-    // Ranking en Global y ligas del usuario + Top % + Jornadas siendo Nº1 + Subida récord + Tu Pique
-    const mainLiga = myLigas.includes('Global') ? 'Global' : myLigas[0];
-    const ligaUsers = Array.from(ligaUsersMap[mainLiga] || new Set([canonicalLower]));
-    if (!ligaUsers.includes(canonicalLower)) ligaUsers.push(canonicalLower);
+    // Ranking y comparativas por liga filtrados estrictamente por los equipos de cada liga
+    const computeLeagueWrappedBundle = (lName) => {
+        const lUsers = Array.from(ligaUsersMap[lName] || new Set([canonicalLower]));
+        if (!lUsers.includes(canonicalLower)) lUsers.push(canonicalLower);
+        const ptsByUser = ligaUserTotalPts[lName] || {};
+        const wkPtsByUser = ligaUserWeekPts[lName] || {};
 
-    const ligaRankings = [];
-    for (const lName of myLigas) {
-        const uSet = Array.from(ligaUsersMap[lName] || []);
-        if (!uSet.includes(canonicalLower)) uSet.push(canonicalLower);
-        const sorted = uSet.map(u => ({ u, pts: userTotalPts[u] || 0 })).sort((a, b) => b.pts - a.pts);
+        const sorted = lUsers
+            .map(u => ({ u, pts: ptsByUser[u] || 0 }))
+            .sort((a, b) => (b.pts - a.pts) || (a.u === canonicalLower ? -1 : 1));
         const pos = sorted.findIndex(x => x.u === canonicalLower) + 1;
         const total = sorted.length || 1;
         const topPct = Math.max(1, Math.round((pos / total) * 100));
-        ligaRankings.push({ liga: lName, pos, total, top_pct: topPct, pts: userTotalPts[canonicalLower] || 0 });
-    }
-    const globalRank = ligaRankings.find(r => r.liga === 'Global') || ligaRankings[0];
-    const bestLigaRank = [...ligaRankings].sort((a, b) => a.top_pct - b.top_pct)[0];
+        const myLigaTotalPts = ptsByUser[canonicalLower] || 0;
+        const rank = { liga: lName, pos, total, top_pct: topPct, pts: myLigaTotalPts };
 
-    // Semanas de la liga
-    const allWeeksSet = new Set();
-    for (const u of ligaUsers) {
-        for (const w of Object.keys(userWeekPts[u] || {})) allWeeksSet.add(Number(w));
-    }
-    const allWeeks = Array.from(allWeeksSet).sort((a, b) => a - b);
-
-    let jornadasLider = 0;
-    let mejorJornada = null;
-    let subidaRecord = null;
-    const cumPtsByUser = {};
-    for (const u of ligaUsers) cumPtsByUser[u] = 0;
-
-    let prevPos = null;
-    const proximityCounts = {};
-    const myCumCurve = [];
-    const allCumSnapshots = [];
-
-    for (const w of allWeeks) {
-        let weekMax = -1;
-        for (const u of ligaUsers) {
-            const wPts = (userWeekPts[u] && userWeekPts[u][w]) || 0;
-            if (wPts > weekMax) weekMax = wPts;
-            cumPtsByUser[u] = (cumPtsByUser[u] || 0) + wPts;
+        const allWeeksSet = new Set();
+        for (const u of lUsers) {
+            for (const w of Object.keys(wkPtsByUser[u] || {})) allWeeksSet.add(Number(w));
         }
-        const myW = (userWeekPts[canonicalLower] && userWeekPts[canonicalLower][w]) || 0;
-        if (weekMax > 0 && myW === weekMax) jornadasLider++;
+        const allWeeks = Array.from(allWeeksSet).sort((a, b) => a - b);
 
-        // Ranking semanal de esta jornada
-        const wSorted = ligaUsers.map(u => ({ u, pts: (userWeekPts[u] && userWeekPts[u][w]) || 0 })).sort((a, b) => b.pts - a.pts);
-        const myWPos = wSorted.findIndex(x => x.u === canonicalLower) + 1;
-        const myWPct = Math.max(1, Math.round((myWPos / (wSorted.length || 1)) * 100));
-        if (myW > 0 && (!mejorJornada || myW > mejorJornada.pts)) {
-            mejorJornada = { jornada: w, pts: myW, top_pct: myWPct };
-        }
+        let lJornadasLider = 0;
+        let lMejorJornada = null;
+        let lSubidaRecord = null;
+        const cumPtsByUser = {};
+        for (const u of lUsers) cumPtsByUser[u] = 0;
 
-        // Ranking acumulado tras semana w
-        const cumSorted = ligaUsers.map(u => ({ u, pts: cumPtsByUser[u] || 0 })).sort((a, b) => b.pts - a.pts);
-        const myCumPos = cumSorted.findIndex(x => x.u === canonicalLower) + 1;
-        const myCumPts = cumPtsByUser[canonicalLower] || 0;
-        myCumCurve.push({ jornada: w, pts: myCumPts });
-        allCumSnapshots.push({ jornada: w, map: { ...cumPtsByUser } });
+        let prevPos = null;
+        const proximityCounts = {};
+        const myCumCurve = [];
+        const allCumSnapshots = [];
 
-        if (prevPos !== null && myCumPos < prevPos) {
-            const gain = prevPos - myCumPos;
-            if (!subidaRecord || gain > subidaRecord.puestos) {
-                subidaRecord = { jornada: w, puestos: gain, de: prevPos, a: myCumPos };
+        for (const w of allWeeks) {
+            let weekMax = -1;
+            for (const u of lUsers) {
+                const wPts = (wkPtsByUser[u] && wkPtsByUser[u][w]) || 0;
+                if (wPts > weekMax) weekMax = wPts;
+                cumPtsByUser[u] = (cumPtsByUser[u] || 0) + wPts;
             }
-        }
-        prevPos = myCumPos;
+            const myW = (wkPtsByUser[canonicalLower] && wkPtsByUser[canonicalLower][w]) || 0;
+            if (weekMax > 0 && myW === weekMax) lJornadasLider++;
 
-        // Proximidad para "Tu Pique del Año"
-        for (let idx = 0; idx < cumSorted.length; idx++) {
-            const other = cumSorted[idx];
-            if (other.u === canonicalLower || other.pts === 0) continue;
-            const diff = Math.abs(other.pts - myCumPts);
-            if (!proximityCounts[other.u]) proximityCounts[other.u] = { closeWeeks: 0, totalDiff: 0, weeks: 0 };
-            proximityCounts[other.u].weeks++;
-            proximityCounts[other.u].totalDiff += diff;
-            if (diff <= 10 || Math.abs((idx + 1) - myCumPos) === 1) {
-                proximityCounts[other.u].closeWeeks++;
+            const wSorted = lUsers
+                .map(u => ({ u, pts: (wkPtsByUser[u] && wkPtsByUser[u][w]) || 0 }))
+                .sort((a, b) => (b.pts - a.pts) || (a.u === canonicalLower ? -1 : 1));
+            const myWPos = wSorted.findIndex(x => x.u === canonicalLower) + 1;
+            const myWPct = Math.max(1, Math.round((myWPos / (wSorted.length || 1)) * 100));
+            if (myW > 0 && (!lMejorJornada || myW > lMejorJornada.pts)) {
+                lMejorJornada = { jornada: w, pts: myW, top_pct: myWPct };
             }
-        }
-    }
 
-    let pique = null;
-    let bestPiqueScore = -1;
-    for (const [otherU, st] of Object.entries(proximityCounts)) {
-        const avgDiff = st.totalDiff / Math.max(1, st.weeks);
-        const score = st.closeWeeks * 100 - avgDiff;
-        if (score > bestPiqueScore) {
-            bestPiqueScore = score;
-            const curvaRival = allCumSnapshots.map(s => ({ jornada: s.jornada, pts: s.map[otherU] || 0 }));
-            pique = {
-                rival: otherU,
-                rival_nombre: userNombreMap[otherU] || otherU,
-                semanas_cerca: st.closeWeeks,
-                diff_final: (cumPtsByUser[canonicalLower] || 0) - (cumPtsByUser[otherU] || 0),
-                pts_tu: cumPtsByUser[canonicalLower] || 0,
-                pts_rival: cumPtsByUser[otherU] || 0,
-                curva_tu: myCumCurve,
-                curva_rival: curvaRival
-            };
-        }
-    }
+            const cumSorted = lUsers
+                .map(u => ({ u, pts: cumPtsByUser[u] || 0 }))
+                .sort((a, b) => (b.pts - a.pts) || (a.u === canonicalLower ? -1 : 1));
+            const myCumPos = cumSorted.findIndex(x => x.u === canonicalLower) + 1;
+            const myCumPts = cumPtsByUser[canonicalLower] || 0;
+            myCumCurve.push({ jornada: w, pts: myCumPts });
+            allCumSnapshots.push({ jornada: w, map: { ...cumPtsByUser } });
 
-    // Comparativa con los 5 rivales más cercanos en puntuación para ver adelantamientos jornada a jornada
-    let comparativaCercanos = null;
-    if (allWeeks.length >= 2) {
-        const finalStandings = ligaUsers
-            .map(u => ({ u, pts: cumPtsByUser[u] || 0 }))
-            .filter(x => x.u === canonicalLower || x.pts > 0)
-            .sort((a, b) => (b.pts - a.pts) || (a.u === canonicalLower ? -1 : 1));
-        const myFinalIdx = finalStandings.findIndex(x => x.u === canonicalLower);
-        const myFinalPts = cumPtsByUser[canonicalLower] || 0;
-        const rivalsSortedByDist = finalStandings
-            .map((x, idx) => ({ ...x, pos: idx + 1, dist: Math.abs(x.pts - myFinalPts) + Math.abs(idx - myFinalIdx) * 0.01 }))
-            .filter(x => x.u !== canonicalLower)
-            .sort((a, b) => a.dist - b.dist)
-            .slice(0, 5)
-            .sort((a, b) => a.pos - b.pos);
-
-        if (rivalsSortedByDist.length > 0) {
-            let adelantamientos = 0;
-            for (let i = 1; i < allCumSnapshots.length; i++) {
-                const prevMap = allCumSnapshots[i - 1].map;
-                const curMap = allCumSnapshots[i].map;
-                for (const r of rivalsSortedByDist) {
-                    const prevDiff = (prevMap[canonicalLower] || 0) - (prevMap[r.u] || 0);
-                    const curDiff = (curMap[canonicalLower] || 0) - (curMap[r.u] || 0);
-                    if ((prevDiff < 0 && curDiff >= 0) || (prevDiff > 0 && curDiff <= 0)) {
-                        adelantamientos++;
-                    }
+            if (prevPos !== null && myCumPos < prevPos) {
+                const gain = prevPos - myCumPos;
+                if (!lSubidaRecord || gain > lSubidaRecord.puestos) {
+                    lSubidaRecord = { jornada: w, puestos: gain, de: prevPos, a: myCumPos };
                 }
             }
-            comparativaCercanos = {
-                liga: mainLiga,
-                jornadas: allWeeks,
-                adelantamientos,
-                tu: {
-                    usuario: canonicalLower,
-                    pos: myFinalIdx + 1,
-                    pts: myFinalPts,
-                    curva: myCumCurve
-                },
-                rivales: rivalsSortedByDist.map(r => ({
-                    usuario: r.u,
-                    nombre_real: userNombreMap[r.u] || r.u,
-                    pos: r.pos,
-                    pts: r.pts,
-                    curva: allCumSnapshots.map(s => ({ jornada: s.jornada, pts: s.map[r.u] || 0 }))
-                }))
-            };
+            prevPos = myCumPos;
+
+            for (let idx = 0; idx < cumSorted.length; idx++) {
+                const other = cumSorted[idx];
+                if (other.u === canonicalLower || other.pts === 0) continue;
+                const diff = Math.abs(other.pts - myCumPts);
+                if (!proximityCounts[other.u]) proximityCounts[other.u] = { closeWeeks: 0, totalDiff: 0, weeks: 0 };
+                proximityCounts[other.u].weeks++;
+                proximityCounts[other.u].totalDiff += diff;
+                if (diff <= 10 || Math.abs((idx + 1) - myCumPos) === 1) {
+                    proximityCounts[other.u].closeWeeks++;
+                }
+            }
         }
+
+        let lPique = null;
+        let bestPiqueScore = -1;
+        for (const [otherU, st] of Object.entries(proximityCounts)) {
+            const avgDiff = st.totalDiff / Math.max(1, st.weeks);
+            const score = st.closeWeeks * 100 - avgDiff;
+            if (score > bestPiqueScore) {
+                bestPiqueScore = score;
+                const curvaRival = allCumSnapshots.map(s => ({ jornada: s.jornada, pts: s.map[otherU] || 0 }));
+                lPique = {
+                    rival: otherU,
+                    rival_nombre: userNombreMap[otherU] || otherU,
+                    semanas_cerca: st.closeWeeks,
+                    diff_final: (cumPtsByUser[canonicalLower] || 0) - (cumPtsByUser[otherU] || 0),
+                    pts_tu: cumPtsByUser[canonicalLower] || 0,
+                    pts_rival: cumPtsByUser[otherU] || 0,
+                    curva_tu: myCumCurve,
+                    curva_rival: curvaRival
+                };
+            }
+        }
+
+        let lComparativa = null;
+        if (allWeeks.length >= 2) {
+            const finalStandings = lUsers
+                .map(u => ({ u, pts: cumPtsByUser[u] || 0 }))
+                .filter(x => x.u === canonicalLower || x.pts > 0)
+                .sort((a, b) => (b.pts - a.pts) || (a.u === canonicalLower ? -1 : 1));
+            const myFinalIdx = finalStandings.findIndex(x => x.u === canonicalLower);
+            const myFinalPts = cumPtsByUser[canonicalLower] || 0;
+            const rivalsSortedByDist = finalStandings
+                .map((x, idx) => ({ ...x, pos: idx + 1, dist: Math.abs(x.pts - myFinalPts) + Math.abs(idx - myFinalIdx) * 0.01 }))
+                .filter(x => x.u !== canonicalLower)
+                .sort((a, b) => a.dist - b.dist)
+                .slice(0, 5)
+                .sort((a, b) => a.pos - b.pos);
+
+            if (rivalsSortedByDist.length > 0) {
+                let adelantamientos = 0;
+                for (let i = 1; i < allCumSnapshots.length; i++) {
+                    const prevMap = allCumSnapshots[i - 1].map;
+                    const curMap = allCumSnapshots[i].map;
+                    for (const r of rivalsSortedByDist) {
+                        const prevDiff = (prevMap[canonicalLower] || 0) - (prevMap[r.u] || 0);
+                        const curDiff = (curMap[canonicalLower] || 0) - (curMap[r.u] || 0);
+                        if ((prevDiff < 0 && curDiff >= 0) || (prevDiff > 0 && curDiff <= 0)) {
+                            adelantamientos++;
+                        }
+                    }
+                }
+                lComparativa = {
+                    liga: lName,
+                    jornadas: allWeeks,
+                    adelantamientos,
+                    tu: {
+                        usuario: canonicalLower,
+                        pos: myFinalIdx + 1,
+                        pts: myFinalPts,
+                        curva: myCumCurve
+                    },
+                    rivales: rivalsSortedByDist.map(r => ({
+                        usuario: r.u,
+                        nombre_real: userNombreMap[r.u] || r.u,
+                        pos: r.pos,
+                        pts: r.pts,
+                        curva: allCumSnapshots.map(s => ({ jornada: s.jornada, pts: s.map[r.u] || 0 }))
+                    }))
+                };
+            }
+        }
+
+        return {
+            bundle: {
+                liga: lName,
+                rank,
+                total_puntos: myLigaTotalPts,
+                jornadas_lider: lJornadasLider,
+                mejor_jornada: lMejorJornada,
+                subida_record: lSubidaRecord,
+                pique: lPique,
+                comparativa_cercanos: lComparativa
+            },
+            ligaUsers: lUsers,
+            allWeeks,
+            allCumSnapshots
+        };
+    };
+
+    const ligasDetalle = {};
+    const ligasMeta = {};
+    const ligaRankings = [];
+    for (const lName of myLigas) {
+        const res = computeLeagueWrappedBundle(lName);
+        ligasDetalle[lName] = res.bundle;
+        ligasMeta[lName] = res;
+        ligaRankings.push(res.bundle.rank);
     }
+
+    const mainLiga = myLigas.includes('Global') ? 'Global' : myLigas[0];
+    const mainBundle = ligasDetalle[mainLiga];
+    const ligaUsers = ligasMeta[mainLiga].ligaUsers;
+    const allWeeks = ligasMeta[mainLiga].allWeeks;
+    const allCumSnapshots = ligasMeta[mainLiga].allCumSnapshots;
+    const globalRank = mainBundle.rank;
+    const bestLigaRank = [...ligaRankings].sort((a, b) => a.top_pct - b.top_pct)[0];
+    const jornadasLider = mainBundle.jornadas_lider;
+    const mejorJornada = mainBundle.mejor_jornada;
+    const subidaRecord = mainBundle.subida_record;
+    const pique = mainBundle.pique;
+    const comparativaCercanos = mainBundle.comparativa_cercanos;
 
     // Alma Gemela: quien en promedio más se ha acercado uno a uno en marcadores (sets y diferencia de puntos)
     let almaGemela = null;
@@ -1091,8 +1153,12 @@ export async function handleWrapped2026(ctx) {
         plenos_sets: myExactSets,
         mejor_racha: bestStreak,
         racha_jornadas: bestWkStreak,
-        total_puntos: userTotalPts[canonicalLower] || 0,
+        total_puntos: mainBundle.total_puntos,
+        total_puntos_personal: userTotalPts[canonicalLower] || 0,
         resultado_fetiche: topSet ? { sets: topSet[0], veces: topSet[1] } : null,
+        liga_default: mainLiga,
+        ligas_disponibles: myLigas,
+        ligas_detalle: ligasDetalle,
         global_rank: globalRank,
         mejor_liga_rank: bestLigaRank,
         ligas_rank: ligaRankings,
