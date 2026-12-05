@@ -7,7 +7,11 @@
         mode: null, // 'inline' | 'floating' | 'docpip'
         inlineSlot: null,
         pipWindow: null,
-        minimized: false
+        minimized: false,
+        muted: false,
+        autoStarted: false,
+        dismissedAutoPlayIds: new Set(),
+        autoPlayInFlight: false
     };
 
     function findMatchById(matchId) {
@@ -21,6 +25,37 @@
         return null;
     }
 
+    const LIVE_MATCH_WINDOW_MS = 3 * 60 * 60 * 1000;
+
+    function isMatchLiveNow(match, nowMs = Date.now()) {
+        if (!match) return false;
+        const hasOfficial = Boolean(match.oficial_sets && String(match.oficial_sets).trim() !== '');
+        if (hasOfficial || match.estado === 'FINALIZADO') return false;
+        const ts = Number(match.timestamp) || 0;
+        if (ts <= 0) return false;
+        const elapsed = nowMs - ts;
+        return elapsed >= 0 && elapsed <= LIVE_MATCH_WINDOW_MS;
+    }
+    window.isMatchLiveNow = isMatchLiveNow;
+
+    function isMatchFinishedForVod(match, nowMs = Date.now()) {
+        if (!match) return false;
+        const hasOfficial = Boolean(match.oficial_sets && String(match.oficial_sets).trim() !== '');
+        if (hasOfficial || match.estado === 'FINALIZADO') return true;
+        const ts = Number(match.timestamp) || 0;
+        return ts > 0 && (nowMs - ts) > LIVE_MATCH_WINDOW_MS;
+    }
+
+    function shouldOpenDirectExternal(match, srcInfo) {
+        if (!srcInfo) return true;
+        if (srcInfo.canEmbed) return false;
+        if (srcInfo.needsResolve) {
+            // Siroko TV solo tiene reproductor embebible cuando el partido ya terminó y está grabado
+            return !isMatchFinishedForVod(match);
+        }
+        return true;
+    }
+
     function escapeHtml(str) {
         return String(str || '')
             .replace(/&/g, '&amp;')
@@ -30,9 +65,10 @@
             .replace(/'/g, '&#39;');
     }
 
-    window.resolveStreamSource = function(rawUrl) {
+    window.resolveStreamSource = function(rawUrl, opts = {}) {
         const cleanUrl = String(rawUrl || '').trim();
         if (!cleanUrl) return { canEmbed: false, kind: 'external', provider: 'Streaming', embedUrl: '', rawUrl: '' };
+        const muted = Boolean(opts && opts.muted);
 
         let parsed;
         try {
@@ -64,7 +100,7 @@
                 canEmbed: true,
                 kind: 'iframe',
                 provider: 'YouTube',
-                embedUrl: `https://www.youtube.com/embed/${safeYtId}?autoplay=1&rel=0&playsinline=1&modestbranding=1`,
+                embedUrl: `https://www.youtube.com/embed/${safeYtId}?autoplay=1${muted ? '&mute=1' : ''}&rel=0&playsinline=1&modestbranding=1`,
                 rawUrl: cleanUrl
             };
         }
@@ -78,7 +114,7 @@
                     canEmbed: true,
                     kind: 'iframe',
                     provider: 'Twitch',
-                    embedUrl: `https://player.twitch.tv/?video=${encodeURIComponent(segs[1])}&parent=${encodeURIComponent(parentHost)}&autoplay=true`,
+                    embedUrl: `https://player.twitch.tv/?video=${encodeURIComponent(segs[1])}&parent=${encodeURIComponent(parentHost)}&autoplay=true${muted ? '&muted=true' : ''}`,
                     rawUrl: cleanUrl
                 };
             }
@@ -87,7 +123,7 @@
                     canEmbed: true,
                     kind: 'iframe',
                     provider: 'Twitch',
-                    embedUrl: `https://player.twitch.tv/?channel=${encodeURIComponent(segs[0])}&parent=${encodeURIComponent(parentHost)}&autoplay=true`,
+                    embedUrl: `https://player.twitch.tv/?channel=${encodeURIComponent(segs[0])}&parent=${encodeURIComponent(parentHost)}&autoplay=true${muted ? '&muted=true' : ''}`,
                     rawUrl: cleanUrl
                 };
             }
@@ -101,7 +137,7 @@
                     canEmbed: true,
                     kind: 'iframe',
                     provider: 'Vimeo',
-                    embedUrl: `https://player.vimeo.com/video/${vid}?autoplay=1`,
+                    embedUrl: `https://player.vimeo.com/video/${vid}?autoplay=1${muted ? '&muted=1' : ''}`,
                     rawUrl: cleanUrl
                 };
             }
@@ -180,8 +216,8 @@
     };
     const resolvedSirokoCache = new Map();
 
-    async function resolveStreamSourceAsync(rawUrl) {
-        const base = window.resolveStreamSource(rawUrl);
+    async function resolveStreamSourceAsync(rawUrl, opts = {}) {
+        const base = window.resolveStreamSource(rawUrl, opts);
         if (!base.needsResolve) return base;
         if (resolvedSirokoCache.has(base.rawUrl)) {
             const cached = resolvedSirokoCache.get(base.rawUrl);
@@ -235,6 +271,10 @@
                 ? `<button type="button" class="btn-streaming-v2 disabled" disabled style="${extraStyle}"><i data-lucide="play-square" style="width:13px;height:13px;"></i> Sin enlace</button>`
                 : '';
         }
+        const srcInfo = window.resolveStreamSource(eq.streaming);
+        if (shouldOpenDirectExternal(eq, srcInfo)) {
+            return `<a href="${escapeHtml(srcInfo.rawUrl)}" target="_blank" rel="noopener noreferrer" class="btn-streaming-v2 active" style="${extraStyle}" title="Ver en ${escapeHtml(srcInfo.provider)}"><i data-lucide="external-link" style="width:12px;height:12px;"></i> Streaming</a>`;
+        }
         const rawId = String(eq.id_partido || '');
         const attrId = escapeHtml(rawId);
         const jsId = rawId.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -266,7 +306,7 @@
         return `${loc || ''} vs ${vis || ''}`.trim();
     }
 
-    function buildMediaMarkup(srcInfo, titleStr, mediaBoxId) {
+    function buildMediaMarkup(srcInfo, titleStr, mediaBoxId, opts = {}) {
         if (srcInfo.kind === 'iframe') {
             return `
             <div class="stream-media-stage" id="${mediaBoxId}">
@@ -281,9 +321,10 @@
             </div>`;
         }
         if (srcInfo.kind === 'video') {
+            const mutedAttr = (opts && opts.muted) ? ' muted' : '';
             return `
             <div class="stream-media-stage" id="${mediaBoxId}">
-                <video src="${escapeHtml(srcInfo.embedUrl)}" controls autoplay playsinline></video>
+                <video src="${escapeHtml(srcInfo.embedUrl)}" controls autoplay${mutedAttr} playsinline></video>
             </div>`;
         }
         const isMobile = /Android|iPhone|iPad|iPod/i.test((navigator && navigator.userAgent) || '');
@@ -347,7 +388,7 @@
         return hasDocPip || !isMobile;
     }
 
-    function buildPlayerCardHtml(match, srcInfo, contextMode) {
+    function buildPlayerCardHtml(match, srcInfo, contextMode, opts = {}) {
         const titleStr = getMatchTitle(match);
         const mediaId = contextMode === 'floating' ? 'vcv-stream-media-floating' : `vcv-stream-media-${escapeHtml(match.id_partido)}`;
         const isFloating = contextMode === 'floating';
@@ -364,7 +405,7 @@
             : '';
 
         const hasOfficial = Boolean(match.oficial_sets && String(match.oficial_sets).trim() !== '');
-        const isPlayingNow = Boolean(!hasOfficial && match.estado !== 'CERRADO' && match.estado !== 'FINALIZADO' && match.timestamp && Date.now() >= Number(match.timestamp));
+        const isPlayingNow = isMatchLiveNow(match);
         const inlineLabel = isPlayingNow
             ? `En directo · ${srcInfo.provider}`
             : (hasOfficial ? `Diferido · ${srcInfo.provider}` : `Streaming · ${srcInfo.provider}`);
@@ -391,7 +432,7 @@
                 </div>
             </div>
             <div class="stream-player-body">
-                ${buildMediaMarkup(srcInfo, titleStr, mediaId)}
+                ${buildMediaMarkup(srcInfo, titleStr, mediaId, opts)}
             </div>
         </div>`;
     }
@@ -416,7 +457,10 @@
         state.pipWindow = null;
     }
 
-    window.closeStreamPlayer = function() {
+    window.closeStreamPlayer = function(opts = {}) {
+        if (state.activeMatchId && !(opts && opts.skipDismiss)) {
+            state.dismissedAutoPlayIds.add(String(state.activeMatchId));
+        }
         clearInlineSlot();
         removeFloatingShell();
         closeDocPipIfOpen();
@@ -426,20 +470,59 @@
         state.activeMatchId = null;
         state.mode = null;
         state.minimized = false;
+        state.muted = false;
+        state.autoStarted = false;
         refreshAllStreamButtons();
     };
 
-    window.toggleInlineStream = async function(matchId, btnEl) {
+    window.toggleInlineStream = async function(matchId, btnEl, opts = {}) {
         const match = findMatchById(matchId);
         if (!match || !match.streaming) return;
+
+        const isAutoPlay = Boolean(opts && opts.autoPlay);
+        const isMuted = Boolean(opts && opts.muted);
+        const skipScroll = Boolean((opts && opts.skipScroll) || isAutoPlay);
 
         const card = btnEl ? btnEl.closest('.vcv-card-v2') : document.getElementById(`card-v2-${matchId}`);
         let slot = card ? card.querySelector('.stream-inline-slot') : null;
 
-        // Si ya está abierto inline en esta misma tarjeta -> cerrar
-        if (state.activeMatchId === String(matchId) && state.mode === 'inline' && slot && slot === state.inlineSlot) {
+        // Si ya está abierto inline en esta misma tarjeta -> cerrar solo si es clic manual
+        if (state.activeMatchId === String(matchId) && state.mode === 'inline' && slot && slot === state.inlineSlot && slot.isConnected) {
+            if (isAutoPlay) return;
             window.closeStreamPlayer();
             return;
+        }
+
+        if (!isAutoPlay) {
+            state.dismissedAutoPlayIds.delete(String(matchId));
+        }
+
+        const initialInfo = window.resolveStreamSource(match.streaming, { muted: isMuted });
+        let srcInfo = initialInfo;
+
+        if (isAutoPlay) {
+            if (!initialInfo.canEmbed && !initialInfo.needsResolve) {
+                return;
+            }
+            if (initialInfo.needsResolve) {
+                if (shouldOpenDirectExternal(match, initialInfo)) {
+                    return;
+                }
+                srcInfo = await resolveStreamSourceAsync(match.streaming, { muted: isMuted });
+                if (!srcInfo || !srcInfo.canEmbed) return;
+                if (state.dismissedAutoPlayIds.has(String(matchId))) return;
+                if (state.activeMatchId && (String(state.activeMatchId) !== String(matchId) || (state.inlineSlot && state.inlineSlot.isConnected))) {
+                    return;
+                }
+            }
+        } else if (shouldOpenDirectExternal(match, initialInfo)) {
+            const pop = (typeof window.open === 'function')
+                ? window.open(initialInfo.rawUrl, '_blank', 'noopener,noreferrer')
+                : null;
+            if (pop) return;
+            if (initialInfo.provider === 'Siroko TV') {
+                srcInfo = { ...initialInfo, isLive: true, isProcessing: false };
+            }
         }
 
         // Cerrar cualquier reproductor previo
@@ -454,6 +537,7 @@
         }
 
         if (!slot) {
+            if (isAutoPlay) return;
             window.dockStreamFloating(matchId);
             return;
         }
@@ -462,25 +546,116 @@
         state.mode = 'inline';
         state.inlineSlot = slot;
         state.minimized = false;
+        state.muted = isMuted;
+        state.autoStarted = isAutoPlay;
 
-        const initialInfo = window.resolveStreamSource(match.streaming);
-        let srcInfo = initialInfo;
-        if (initialInfo.needsResolve) {
+        if (!isAutoPlay && initialInfo.needsResolve && !shouldOpenDirectExternal(match, initialInfo)) {
             if (!initialInfo.canEmbed) {
                 slot.innerHTML = `<div class="stream-player-shell is-inline"><div class="stream-external-stage"><div class="stream-ext-badge">📺 ${escapeHtml(initialInfo.provider)}</div><p class="stream-ext-desc">Cargando reproductor del partido...</p></div></div>`;
                 slot.style.display = 'block';
             }
-            srcInfo = await resolveStreamSourceAsync(match.streaming);
+            srcInfo = await resolveStreamSourceAsync(match.streaming, { muted: isMuted });
             if (state.activeMatchId !== String(matchId) || state.mode !== 'inline') return;
+            if (!srcInfo || !srcInfo.canEmbed) {
+                const extUrl = (srcInfo && srcInfo.rawUrl) || match.streaming;
+                const pop = (typeof window.open === 'function')
+                    ? window.open(extUrl, '_blank', 'noopener,noreferrer')
+                    : null;
+                if (pop) {
+                    window.closeStreamPlayer({ skipDismiss: true });
+                    return;
+                }
+                if (srcInfo && srcInfo.provider === 'Siroko TV' && !isMatchFinishedForVod(match)) {
+                    srcInfo = { ...srcInfo, isLive: true, isProcessing: false };
+                }
+            }
         }
 
-        slot.innerHTML = buildPlayerCardHtml(match, srcInfo, 'inline');
+        slot.innerHTML = buildPlayerCardHtml(match, srcInfo, 'inline', { muted: isMuted });
         slot.style.display = 'block';
         refreshAllStreamButtons();
 
-        setTimeout(() => {
-            try { slot.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
-        }, 60);
+        if (!skipScroll) {
+            setTimeout(() => {
+                try { slot.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+            }, 60);
+        }
+    };
+
+    window.autoPlayLiveStreamsIfNeeded = async function() {
+        if (state.autoPlayInFlight) return;
+        state.autoPlayInFlight = true;
+        try {
+            const appSec = document.getElementById('appSection');
+            const cartSec = document.getElementById('carteleraSection');
+            if (!appSec || appSec.style.display === 'none' || !cartSec || !cartSec.classList.contains('active-tab')) {
+                return;
+            }
+
+            if (state.mode === 'floating' || state.mode === 'docpip') {
+                return;
+            }
+
+            if (state.activeMatchId && state.mode === 'inline') {
+                if (state.inlineSlot && state.inlineSlot.isConnected) {
+                    return;
+                }
+                const existingCard = document.getElementById(`card-v2-${state.activeMatchId}`);
+                const isCardVisible = Boolean(
+                    existingCard &&
+                    existingCard.closest('#contenedorPartidos') &&
+                    !existingCard.classList.contains('is-hidden') &&
+                    existingCard.style.display !== 'none'
+                );
+                if (isCardVisible) {
+                    const prevId = state.activeMatchId;
+                    const prevMuted = state.muted;
+                    const prevAuto = state.autoStarted;
+                    state.inlineSlot = null;
+                    state.activeMatchId = null;
+                    state.mode = null;
+                    await window.toggleInlineStream(prevId, null, {
+                        muted: prevMuted,
+                        autoPlay: prevAuto,
+                        skipScroll: true
+                    });
+                    return;
+                }
+                state.activeMatchId = null;
+                state.mode = null;
+                state.inlineSlot = null;
+                state.muted = false;
+                state.autoStarted = false;
+            }
+
+            const cards = document.querySelectorAll('#contenedorPartidos .vcv-card-v2[id^="card-v2-"]');
+            for (let i = 0; i < cards.length; i++) {
+                const card = cards[i];
+                if (!card || card.classList.contains('is-hidden') || card.style.display === 'none') continue;
+                const matchId = card.id.slice('card-v2-'.length);
+                if (!matchId || state.dismissedAutoPlayIds.has(matchId)) continue;
+
+                const match = findMatchById(matchId);
+                if (!match || !match.streaming || !String(match.streaming).trim()) continue;
+                if (!isMatchLiveNow(match)) continue;
+
+                const initial = window.resolveStreamSource(match.streaming, { muted: true });
+                if (initial.canEmbed) {
+                    await window.toggleInlineStream(matchId, null, { muted: true, autoPlay: true, skipScroll: true });
+                    return;
+                }
+                if (initial.needsResolve && !shouldOpenDirectExternal(match, initial)) {
+                    const resolved = await resolveStreamSourceAsync(match.streaming, { muted: true });
+                    if (state.activeMatchId || state.dismissedAutoPlayIds.has(matchId)) return;
+                    if (resolved && resolved.canEmbed) {
+                        await window.toggleInlineStream(matchId, null, { muted: true, autoPlay: true, skipScroll: true });
+                        return;
+                    }
+                }
+            }
+        } finally {
+            state.autoPlayInFlight = false;
+        }
     };
 
     function attachDragToFloating(containerEl) {

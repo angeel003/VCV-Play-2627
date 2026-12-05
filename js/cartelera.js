@@ -841,6 +841,9 @@ window.renderCarteleraHTML = function(data) {
     if(typeof iniciarRelojes === 'function') iniciarRelojes();
     if(window.renderLucideIcons) window.renderLucideIcons('carteleraSection');
     else if(window.lucide) lucide.createIcons();
+    if (typeof window.autoPlayLiveStreamsIfNeeded === 'function') {
+        requestAnimationFrame(() => window.autoPlayLiveStreamsIfNeeded());
+    }
 };
 
 
@@ -909,6 +912,12 @@ function iniciarRelojes() {
             if (isGuestMode) {
                 if (diff <= 0 && diff > -14400000) {
                     applyStyle('rgba(231,76,60,0.1)', red, " Partido en curso");
+                    if (diff > -10800000 && !el.getAttribute('data-live-stream-checked')) {
+                        el.setAttribute('data-live-stream-checked', '1');
+                        if (typeof window.autoPlayLiveStreamsIfNeeded === 'function') {
+                            window.autoPlayLiveStreamsIfNeeded();
+                        }
+                    }
                 } else if (diff <= -14400000) {
                     const inputs = document.getElementById('inputs_eq_' + eqId);
                     if(inputs) {
@@ -938,6 +947,12 @@ function iniciarRelojes() {
                     const btnSave = document.getElementById('btn-save-' + eqId);
                     if (btnSave) btnSave.style.display = 'none';
                     applyStyle('rgba(231,76,60,0.1)', red, " PREDICCIONES CERRADAS");
+                    if (diff > -10800000 && !el.getAttribute('data-live-stream-checked')) {
+                        el.setAttribute('data-live-stream-checked', '1');
+                        if (typeof window.autoPlayLiveStreamsIfNeeded === 'function') {
+                            window.autoPlayLiveStreamsIfNeeded();
+                        }
+                    }
                 } else if (diff <= -14400000) {
                     const inputs = document.getElementById('inputs_eq_' + eqId);
                     if(inputs) {

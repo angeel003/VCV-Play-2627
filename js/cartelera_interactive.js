@@ -183,6 +183,9 @@
                 }
             }
         }
+        if (sectionId === 'carteleraSection' && typeof window.autoPlayLiveStreamsIfNeeded === 'function') {
+            requestAnimationFrame(() => window.autoPlayLiveStreamsIfNeeded());
+        }
         if (sectionId === 'calendarioSection' || sectionId === 'calendario') {
             if (!didRunDeferred && typeof window.initCalendar === 'function') window.initCalendar();
         }
