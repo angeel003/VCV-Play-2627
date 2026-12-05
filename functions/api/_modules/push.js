@@ -1501,6 +1501,33 @@ export async function handlePush(action, ctx) {
             erroresCron.push('actas: ' + (actasErr && actasErr.message ? actasErr.message : String(actasErr)));
         }
 
+        // Comprobación automática diaria a medianoche (00:00-00:59 Europe/Madrid) si falta algún resultado
+        let resultadosSyncRes = null;
+        try {
+            const dMadridNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Madrid" }));
+            const horaMadridNow = dMadridNow.getHours();
+            const forzarResultados = Boolean(body.forzar_resultados_sync);
+            if ((horaMadridNow === 0 && !body.forzar_partido_id) || forzarResultados) {
+                const fechaResClave = `${dMadridNow.getFullYear()}_${String(dMadridNow.getMonth() + 1).padStart(2, '0')}_${String(dMadridNow.getDate()).padStart(2, '0')}`;
+                const claveResSync = 'AUTO_RESULTS_SYNC_' + fechaResClave;
+                const yaSyncRes = !forzarResultados
+                    ? await db.prepare("SELECT valor FROM Cache_App WHERE clave = ?").bind(claveResSync).first().catch(() => null)
+                    : null;
+                if (!yaSyncRes) {
+                    const resSyncResp = await handleMatches('cron_sync_resultados', ctx);
+                    if (resSyncResp) {
+                        resultadosSyncRes = await resSyncResp.json().catch(() => null);
+                        if (resultadosSyncRes && resultadosSyncRes.status === 'success' && (!resultadosSyncRes.errors || resultadosSyncRes.errors.length === 0)) {
+                            await db.prepare("INSERT OR REPLACE INTO Cache_App (clave, valor, timestamp) VALUES (?, ?, ?)")
+                                .bind(claveResSync, String(resultadosSyncRes.applied_count || 0), Date.now()).run().catch(() => {});
+                        }
+                    }
+                }
+            }
+        } catch (resSyncErr) {
+            erroresCron.push('resultados: ' + (resSyncErr && resSyncErr.message ? resSyncErr.message : String(resSyncErr)));
+        }
+
         let finalMsg = totalEnviados > 0
             ? `¡Éxito! Se han enviado ${totalEnviados} notificaciones push (partidos y/o MVP 1h).`
             : (motivosOmision.length > 0
@@ -1515,6 +1542,7 @@ export async function handlePush(action, ctx) {
             enviados_mvp: mvpRes.totalEnviadosMvp,
             enviados_viernes: resumenViernesRes.totalEnviadosViernes,
             actas_sync: actasRes ? { checked: actasRes.checked, actas_added: actasRes.actas_added } : 'skipped_recently',
+            resultados_sync: resultadosSyncRes ? { checked: resultadosSyncRes.checked, applied_count: resultadosSyncRes.applied_count, applied_ids: resultadosSyncRes.applied_ids } : 'skipped',
             solo_admin: soloAdmin,
             errores: erroresCron,
             detalles: detalleEnvios

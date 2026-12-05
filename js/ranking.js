@@ -335,7 +335,8 @@ function drawHistorialUI(selectedJornada = 'todas', selectedEquipo = 'todos') {
         let summaryText = "";
         let colorClass = "var(--text-muted)";
         let iconType = "award";
-        if (matchPts > (ptsGanador + ptsSets)) { summaryText = "¡Partidazo! Clavaste la predicción casi perfecta."; colorClass = "var(--success)"; }
+        if (acertoGanador && acertoSets && hasOficialParciales && dist === 0) { summaryText = "🎯 ¡PLENO PERFECTO! Clavaste el resultado y la diferencia exacta de puntos."; colorClass = "var(--success)"; }
+        else if (matchPts > (ptsGanador + ptsSets)) { summaryText = "¡Partidazo! Clavaste la predicción casi perfecta."; colorClass = "var(--success)"; }
         else if (acertoGanador) { summaryText = "Acertaste el ganador del partido."; colorClass = "var(--text-gold)"; }
         else { summaryText = "No hubo suerte en este partido."; colorClass = "var(--vcv-rojo)"; iconType = "x-circle"; }
         if (acertoMvp && mvpBonusPts > 0) {

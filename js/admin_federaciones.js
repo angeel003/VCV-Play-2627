@@ -558,10 +558,18 @@ window._renderListaResultadosOficiales = function() {
     _actualizarBadgeYBotonResultados();
 
     if (items.length === 0) {
-        lista.innerHTML = `
-            <div style="background: rgba(46, 204, 113, 0.12); border: 1px solid rgba(46, 204, 113, 0.4); border-radius: 10px; padding: 14px; text-align: center; color: #2ecc71; font-size: 0.82rem; font-weight: 700;">
-                ✅ Todos los resultados coinciden o no hay partidos finalizados pendientes de anotar.
-            </div>`;
+        const errs = Array.isArray(window._adminResultadosErrors) ? window._adminResultadosErrors : [];
+        if (errs.length > 0) {
+            lista.innerHTML = `
+                <div style="background: rgba(243, 156, 18, 0.14); border: 1px solid rgba(243, 156, 18, 0.5); border-radius: 10px; padding: 14px; text-align: center; color: #f8c471; font-size: 0.82rem; font-weight: 700;">
+                    ⚠️ No se pudieron obtener resultados nuevos porque alguna federación no respondió a tiempo. Inténtalo de nuevo en unos segundos.
+                </div>`;
+        } else {
+            lista.innerHTML = `
+                <div style="background: rgba(46, 204, 113, 0.12); border: 1px solid rgba(46, 204, 113, 0.4); border-radius: 10px; padding: 14px; text-align: center; color: #2ecc71; font-size: 0.82rem; font-weight: 700;">
+                    ✅ Todos los resultados coinciden o no hay partidos finalizados pendientes de anotar.
+                </div>`;
+        }
         return;
     }
 
@@ -678,6 +686,7 @@ window.adminComprobarResultadosOficiales = async function() {
 
         window._adminResultadosCache = Array.isArray(data.results) ? data.results : [];
         const s = data.summary || {};
+        window._adminResultadosErrors = Array.isArray(s.errors) ? s.errors : [];
 
         if (resumen) {
             resumen.style.display = 'block';

@@ -48,15 +48,14 @@ export     function formatMatch(r, resOficialMap = {}, mvpVotesMap = null, inclu
             'RFEVB_1376': 'https://rfevb-web.dataproject.com/MatchStatistics.aspx?mID=14178&ID=167',
             'RFEVB_1383': 'https://rfevb-web.dataproject.com/MatchStatistics.aspx?mID=14238&ID=167',
             'RFEVB_1386': 'https://rfevb-web.dataproject.com/MatchStatistics.aspx?mID=14277&ID=167',
-            'RFEVB_1396': 'https://rfevb-web.dataproject.com/MatchStatistics.aspx?mID=14335&ID=167'
+            'RFEVB_1396': 'https://rfevb-web.dataproject.com/MatchStatistics.aspx?mID=14335&ID=167',
+            'RFEVB_1397': 'https://rfevb-web.dataproject.com/MatchStatistics.aspx?mID=14401&ID=167'
         };
-        const catUpper = String(r.Categoria || '').toUpperCase();
-        const isSm2 = catUpper.includes('SM2') || catUpper.includes('SUPERLIGA 2') || catUpper.includes('SUPERLIGA MASCULINA 2');
-        let statsUrl = oRes.Stats || r.Stats || '';
+        const isGenericStatsUrl = (u) => /CompetitionMatches\.aspx/i.test(String(u || '').trim());
+        const rawSavedStats = String(oRes.Stats || r.Stats || '').trim();
+        let statsUrl = (rawSavedStats && !isGenericStatsUrl(rawSavedStats)) ? rawSavedStats : '';
         if (!statsUrl && sm2DataProjectMap[idPart]) {
             statsUrl = sm2DataProjectMap[idPart];
-        } else if (!statsUrl && isSm2) {
-            statsUrl = 'https://rfevb-web.dataproject.com/CompetitionMatches.aspx?ID=167&PID=203';
         }
 
         return {
@@ -94,6 +93,531 @@ export     function formatMatch(r, resOficialMap = {}, mvpVotesMap = null, inclu
     }
 
 const sirokoEmbedIsolateCache = new Map();
+
+const SM2_GENERIC_WORDS = new Set(['club', 'voleibol', 'voley', 'universidad', 'ciudad', 'deporte', 'atletico', 'deportivo', 'grupo']);
+
+function normSm2Team(s) {
+    return String(s || '')
+        .toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function parseSm2DateDmY(ddmmyyyy) {
+    const m = String(ddmmyyyy || '').match(/(\d{2})\/(\d{2})\/(\d{4})/);
+    if (!m) return 0;
+    return Date.UTC(parseInt(m[3], 10), parseInt(m[2], 10) - 1, parseInt(m[1], 10));
+}
+
+export function parseDataProjectSm2Matches(html) {
+    const out = [];
+    const seenMids = new Set();
+    const parts = String(html || '').split('<div id="DIV_Match_Main"');
+    for (let i = 1; i < parts.length; i++) {
+        let seg = parts[i];
+        const endLi = seg.indexOf('</li>');
+        if (endLi > 0) seg = seg.slice(0, endLi);
+
+        const midMatch = seg.match(/MatchStatistics\.aspx\?mID=(\d+)&(?:amp;)?ID=167/i);
+        if (!midMatch || !midMatch[1]) continue;
+        const mID = midMatch[1];
+        if (seenMids.has(mID)) continue;
+
+        const homeMatch = seg.match(/id="IMG_Home"[^>]*title="([^"]+)"/i);
+        const guestMatch = seg.match(/id="IMG_Guest"[^>]*title="([^"]+)"/i);
+        const homeTeam = homeMatch ? homeMatch[1].trim() : '';
+        const guestTeam = guestMatch ? guestMatch[1].trim() : '';
+        const homeNorm = normSm2Team(homeTeam);
+        const guestNorm = normSm2Team(guestTeam);
+        if (!homeNorm.includes('valladolid') && !guestNorm.includes('valladolid')) continue;
+
+        const dtMatch = seg.match(/id="LB_DataOra"[^>]*>(\d{2}\/\d{2}\/\d{4})/i);
+        const dateStr = dtMatch ? dtMatch[1] : '';
+        seenMids.add(mID);
+        out.push({
+            mID,
+            homeTeam,
+            guestTeam,
+            homeNorm,
+            guestNorm,
+            dateStr,
+            dateMs: parseSm2DateDmY(dateStr)
+        });
+    }
+    return out;
+}
+
+export function matchSm2CandidateWithDataProject(dbMatch, dpMatches) {
+    if (!dbMatch || !Array.isArray(dpMatches) || dpMatches.length === 0) return null;
+    const isDbHome = String(dbMatch.Ubicacion || '').toUpperCase() === 'LOCAL';
+    const dbRival = normSm2Team(dbMatch.Rival);
+    if (!dbRival) return null;
+    const dbWords = dbRival.split(' ').filter(w => w.length >= 4 && !SM2_GENERIC_WORDS.has(w));
+
+    const dbDateStr = (dbMatch.Fecha && /\d{2}\/\d{2}\/\d{4}/.test(dbMatch.Fecha))
+        ? dbMatch.Fecha
+        : (dbMatch.timestamp ? formatTsToMadridStr(dbMatch.timestamp) : '');
+    const dbDateMs = parseSm2DateDmY(dbDateStr);
+
+    for (const dp of dpMatches) {
+        const dpIsHome = dp.homeNorm.includes('valladolid');
+        if (dpIsHome !== isDbHome) continue;
+
+        const dpRival = dpIsHome ? dp.guestNorm : dp.homeNorm;
+        if (!dpRival) continue;
+
+        let rivalMatches = dpRival.includes(dbRival) || dbRival.includes(dpRival);
+        if (!rivalMatches && dbWords.length > 0) {
+            const dpWords = dpRival.split(' ').filter(w => w.length >= 4 && !SM2_GENERIC_WORDS.has(w));
+            rivalMatches = dbWords.some(dw => dpWords.some(pw => pw === dw || pw.includes(dw) || dw.includes(pw)));
+        }
+        if (!rivalMatches) continue;
+
+        if (dbDateMs > 0 && dp.dateMs > 0 && Math.abs(dp.dateMs - dbDateMs) > 10 * 86400000) {
+            continue;
+        }
+        return dp;
+    }
+    return null;
+}
+
+async function syncSm2DataProjectStats(db, nowMs, nowFechaHora) {
+    const [sm2Res, roRes] = await Promise.all([
+        db.prepare('SELECT "ID_Partido", "Equipo_Local", "Rival", "Ubicacion", "Fecha", "timestamp", "Categoria" FROM "Ajustes" WHERE UPPER("Categoria") LIKE \'%SM2%\' OR UPPER("Categoria") LIKE \'%SUPERLIGA%\'').all(),
+        db.prepare('SELECT "ID Partido", "Stats" FROM "Resultados_Oficiales"').all()
+    ]);
+
+    const sm2Rows = (sm2Res && sm2Res.results) || [];
+    const roMap = {};
+    for (const ro of ((roRes && roRes.results) || [])) {
+        roMap[ro["ID Partido"]] = ro;
+    }
+
+    const minTs = nowMs - 30 * 86400000;
+    const maxTs = nowMs + 14 * 86400000;
+    const candidates = [];
+    for (const m of sm2Rows) {
+        const id = m.ID_Partido || '';
+        const ts = Number(m.timestamp || 0);
+        if (ts > 0 && (ts < minTs || ts > maxTs)) continue;
+        const existRo = roMap[id];
+        const existingStats = String((existRo && existRo.Stats) || '').trim();
+        if (/MatchStatistics\.aspx\?mID=/i.test(existingStats)) continue;
+        candidates.push({ ...m, hasRoRow: Boolean(existRo) });
+    }
+
+    if (candidates.length === 0) {
+        return { checked: 0, stats_added: 0, updated: [] };
+    }
+
+    const html = await fetchText('https://rfevb-web.dataproject.com/CompetitionHome.aspx?ID=167', { timeoutMs: 15000 });
+    const dpMatches = parseDataProjectSm2Matches(html);
+    if (dpMatches.length === 0) {
+        return { checked: candidates.length, stats_added: 0, updated: [] };
+    }
+
+    const stmts = [];
+    const updated = [];
+    for (const c of candidates) {
+        const dp = matchSm2CandidateWithDataProject(c, dpMatches);
+        if (!dp) continue;
+        const statsUrl = `https://rfevb-web.dataproject.com/MatchStatistics.aspx?mID=${dp.mID}&ID=167`;
+        if (c.hasRoRow) {
+            stmts.push(
+                db.prepare('UPDATE "Resultados_Oficiales" SET "Stats" = ?, "actualizado_por" = \'Auto DataProject SM2\', "actualizado_ts" = ?, "actualizado_fecha" = ? WHERE "ID Partido" = ?')
+                    .bind(statsUrl, nowMs, nowFechaHora, c.ID_Partido)
+            );
+        } else {
+            stmts.push(
+                db.prepare('INSERT INTO "Resultados_Oficiales" ("ID Partido", "Stats", "actualizado_por", "actualizado_ts", "actualizado_fecha") VALUES (?, ?, \'Auto DataProject SM2\', ?, ?)')
+                    .bind(c.ID_Partido, statsUrl, nowMs, nowFechaHora)
+            );
+        }
+        updated.push({
+            id_partido: c.ID_Partido,
+            partido: `${c.Equipo_Local || ''} vs ${c.Rival || ''}`,
+            stats_url: statsUrl
+        });
+    }
+
+    if (stmts.length > 0) {
+        await flushBatch(db, stmts);
+    }
+
+    return { checked: candidates.length, stats_added: updated.length, updated };
+}
+
+async function checkOfficialResultsCore(db, { soloPendientes = true, onlyPlayed = false } = {}) {
+    const normText = (s) => String(s || '')
+        .toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const normParciales = (s) => String(s || '').replace(/\s+/g, '').replace(/;/g, ',');
+
+    const getFvclTeamKey = (name) => {
+        const n = normText(name);
+        if (!n) return '';
+        if (n.includes('molina') || (n.includes('vcv') && n.includes('maria'))) return 'vcv_maria_molina';
+        if (n.includes('meseta')) return 'vcv_meseta';
+        if (n.includes('abanto') || n.includes('pegamo')) return 'pegamo_abanto';
+        if (n.includes('santo domingo') || n.includes('canada') || n.includes('sporting')) return 'sporting_soria';
+        if (n.includes('duero') || n.includes('soria')) return 'rio_duero';
+        if (n.includes('palencia')) return 'palencia';
+        if (n.includes('maristas') || n.includes('inmaculada')) return 'maristas';
+        if (n.includes('avila') || n.includes('muralla')) return 'avila';
+        if (n.includes('burgos') || n.includes('ubu')) return 'burgos';
+        if (n.includes('aule')) return 'aule';
+        if (n.includes('segovoley') || n.includes('segovia')) return 'segovoley';
+        if (n.includes('salamanca')) return 'salamanca';
+        return n.replace(/\s+/g, '');
+    };
+
+    try {
+        await ensureResultadosMvpSchema(db);
+    } catch (migErr) {}
+
+    const [dbRowsRes, resOfRes] = await Promise.all([
+        db.prepare('SELECT * FROM "Ajustes" ORDER BY "timestamp" ASC').all(),
+        db.prepare('SELECT "ID Partido", "Sets Oficial", "Parciales Oficial", "Streaming", "Acta" FROM "Resultados_Oficiales"').all()
+    ]);
+    const dbRows = (dbRowsRes && dbRowsRes.results) || [];
+    const resOfMap = {};
+    for (const ro of ((resOfRes && resOfRes.results) || [])) {
+        resOfMap[ro["ID Partido"]] = ro;
+    }
+
+    const fetchFedJson = (url, timeoutMs = 12000) => fetchJson(url, {
+        timeoutMs,
+        headers: { 'Accept': 'application/json', 'User-Agent': 'VCVPlay-ResultsCheck/1.0' }
+    });
+
+    const sourceErrors = [];
+    const nowMs = Date.now();
+    const shouldSkipByTime = (dbTs) => onlyPlayed ? (dbTs <= 0 || dbTs >= nowMs) : (dbTs > nowMs + 2 * 3600 * 1000);
+
+    // 1. Pre-filtrar candidatos directamente desde BD (evita descargar calendarios completos de EsVoley)
+    const formattedMatches = dbRows.map(rawRow => formatMatch(rawRow, resOfMap, null, false));
+    const rfevbCandidates = [];
+    let hasFvcl2F = false;
+    let hasFvcl2M = false;
+
+    for (const m of formattedMatches) {
+        const id = m.id_partido || '';
+        const dbSets = String(m.oficial_sets || '').trim();
+        const dbTs = Number(m.timestamp || 0);
+
+        if (shouldSkipByTime(dbTs)) continue;
+        if (soloPendientes && dbSets !== '') continue;
+
+        if (id.startsWith('RFEVB_')) {
+            const pId = id.replace('RFEVB_', '').trim();
+            if (pId && !isNaN(Number(pId))) {
+                rfevbCandidates.push({ pId, mId: id, jornada: m.jornada_eq || '' });
+            }
+        } else if (id.startsWith('FVCL_')) {
+            const cat = (m.categoria || '').toLowerCase();
+            if (cat.includes('fem')) hasFvcl2F = true;
+            else hasFvcl2M = true;
+        }
+    }
+
+    if (rfevbCandidates.length === 0 && !hasFvcl2F && !hasFvcl2M) {
+        return { resultsDiff: [], rfevbChecked: 0, fvclChecked: 0, sourceErrors: [], resOfMap };
+    }
+
+    // 2. Consultar en paralelo solo las fuentes necesarias (con timeout por petición)
+    const skippedPromise = Promise.resolve({ status: 'skipped' });
+    const rfevbTimeoutMs = rfevbCandidates.length <= 12 ? 28000 : 20000;
+    const [
+        rfevbSettled,
+        leveradeRes
+    ] = await Promise.all([
+        rfevbCandidates.length > 0
+            ? runInChunks(rfevbCandidates, 6, async (c) => {
+                const data = await fetchFedJson(`https://intranet.esvoley.es/api/competiciones/getPartido?partidoId=${c.pId}`, rfevbTimeoutMs);
+                return { ...c, data: data?.content || null };
+            })
+            : Promise.resolve([]),
+        Promise.allSettled([
+            hasFvcl2F ? fetchFedJson('https://api.leverade.com/tournaments/1340439?include=teams') : skippedPromise,
+            hasFvcl2F ? fetchFedJson('https://api.leverade.com/groups/3714977?include=rounds.matches.results,rounds.matches.periods.results') : skippedPromise,
+            hasFvcl2M ? fetchFedJson('https://api.leverade.com/tournaments/1340440?include=teams') : skippedPromise,
+            hasFvcl2M ? fetchFedJson('https://api.leverade.com/groups/3706780?include=rounds.matches.results,rounds.matches.periods.results') : skippedPromise
+        ])
+    ]);
+
+    const [rF2Teams, rF2Group, rM2Teams, rM2Group] = leveradeRes;
+
+    // 3. Parsear Leverade (2F y 2M) solo si había candidatos
+    const parseLeveradeGroup = (tRes, gRes, label, needed) => {
+        if (!needed) return [];
+        if (tRes.status !== 'fulfilled' || gRes.status !== 'fulfilled') {
+            const err = tRes.status !== 'fulfilled' ? tRes.reason?.message : gRes.reason?.message;
+            sourceErrors.push(`${label}: ${err || 'Error de red'}`);
+            return [];
+        }
+        const teamsMap = {};
+        for (const inc of ((tRes.value && tRes.value.included) || [])) {
+            if (inc.type === 'team') teamsMap[inc.id] = (inc.attributes && inc.attributes.name) || '';
+        }
+        const gInc = (gRes.value && gRes.value.included) || [];
+        const roundsMap = {};
+        for (const inc of gInc) {
+            if (inc.type === 'round' && inc.attributes) {
+                roundsMap[inc.id] = { order: inc.attributes.order, name: inc.attributes.name };
+            }
+        }
+        const matches = gInc.filter(x => x.type === 'match' && x.attributes && x.attributes.finished);
+        const results = gInc.filter(x => x.type === 'result');
+        const periods = gInc.filter(x => x.type === 'period');
+
+        return matches.map(m => {
+            const homeId = m.meta && m.meta.home_team;
+            const awayId = m.meta && m.meta.away_team;
+            const roundId = m.relationships && m.relationships.round && m.relationships.round.data && m.relationships.round.data.id;
+            const roundInfo = roundsMap[roundId] || {};
+            const rawDt = m.attributes.datetime || m.attributes.date || '';
+            let fedTs = 0;
+            if (rawDt) {
+                const parsed = Date.parse(String(rawDt).replace(' ', 'T') + 'Z');
+                if (!isNaN(parsed)) fedTs = parsed;
+            }
+            const mRes = results.filter(r => r.relationships?.match?.data?.id === m.id && !r.relationships?.period?.data);
+            const hRes = mRes.find(r => r.relationships?.team?.data?.id === homeId);
+            const aRes = mRes.find(r => r.relationships?.team?.data?.id === awayId);
+            const mPeriods = periods.filter(p => p.relationships?.periodable?.data?.id === m.id)
+                .sort((a, b) => (a.attributes?.order || 0) - (b.attributes?.order || 0));
+            const parcs = [];
+            for (const p of mPeriods) {
+                const pRes = results.filter(r => r.relationships?.parent?.data?.id === p.id);
+                const pH = pRes.find(r => r.relationships?.team?.data?.id === homeId);
+                const pA = pRes.find(r => r.relationships?.team?.data?.id === awayId);
+                const valH = Number(pH?.attributes?.value || 0);
+                const valA = Number(pA?.attributes?.value || 0);
+                if (valH > 0 || valA > 0) {
+                    parcs.push(`${valH}-${valA}`);
+                }
+            }
+            const valSetsH = hRes?.attributes?.value;
+            const valSetsA = aRes?.attributes?.value;
+            const hasValidSets = valSetsH != null && valSetsA != null && (Number(valSetsH) + Number(valSetsA) >= 3);
+            return {
+                id: m.id,
+                homeTeam: teamsMap[homeId] || '',
+                awayTeam: teamsMap[awayId] || '',
+                homeKey: getFvclTeamKey(teamsMap[homeId]),
+                awayKey: getFvclTeamKey(teamsMap[awayId]),
+                roundOrder: roundInfo.order || 0,
+                fed_ts: fedTs,
+                sets: hasValidSets ? `${valSetsH}-${valSetsA}` : '',
+                parciales: parcs.join(', '),
+                updated_at: m.attributes.updated_at || ''
+            };
+        }).filter(x => Boolean(x.sets));
+    };
+
+    const fvcl2F = parseLeveradeGroup(rF2Teams, rF2Group, 'FVCyL 2ª Fem.', hasFvcl2F);
+    const fvcl2M = parseLeveradeGroup(rM2Teams, rM2Group, 'FVCyL 2ª Masc.', hasFvcl2M);
+
+    // 4. Parsear resultados de RFEVB obtenidos por getPartido
+    const rfevbResultsMap = new Map();
+    let rfevbFailedCount = 0;
+    for (const settled of rfevbSettled) {
+        if (settled.status !== 'fulfilled') {
+            rfevbFailedCount++;
+            continue;
+        }
+        const item = settled.value;
+        if (!item || !item.data) continue;
+        const d = item.data;
+        const sL = Number(d.sets_local || 0);
+        const sV = Number(d.sets_visitante || 0);
+        const p1L = Number(d.puntos_local_juego_1 || 0);
+        const p1V = Number(d.puntos_visitante_juego_1 || 0);
+        if (sL + sV >= 3 && (p1L > 0 || p1V > 0)) {
+            const parcs = [];
+            for (let k = 1; k <= 5; k++) {
+                const l = Number(d['puntos_local_juego_' + k] || 0);
+                const v = Number(d['puntos_visitante_juego_' + k] || 0);
+                if (l > 0 || v > 0) parcs.push(`${l}-${v}`);
+            }
+            let actaUrl = null;
+            if (d.imagenActa) {
+                const rawActa = String(d.imagenActa).trim();
+                const hrefMatch = rawActa.match(/href=['"]([^'"]+)['"]/i);
+                if (hrefMatch && hrefMatch[1]) {
+                    actaUrl = hrefMatch[1];
+                } else if (rawActa.startsWith('http://') || rawActa.startsWith('https://')) {
+                    actaUrl = rawActa;
+                }
+            }
+            rfevbResultsMap.set(item.mId, {
+                mId: item.mId,
+                sets: `${sL}-${sV}`,
+                parciales: parcs.join(', '),
+                acta_url: actaUrl,
+                streaming: d.linkStreaming || null,
+                local: d.equipo_local || '',
+                visitante: d.equipo_visitante || ''
+            });
+        }
+    }
+    if (rfevbFailedCount > 0) {
+        sourceErrors.push(`RFEVB EsVoley: ${rfevbFailedCount} partido(s) no respondieron a tiempo`);
+    }
+
+    // 5. Comparar resultados con la BD
+    const resultsDiff = [];
+    let rfevbChecked = 0;
+    let fvclChecked = 0;
+
+    for (const m of formattedMatches) {
+        const id = m.id_partido || '';
+        const dbSets = String(m.oficial_sets || '').trim();
+        const dbParc = String(m.oficial_parciales || '').trim();
+        const dbTs = Number(m.timestamp || 0);
+
+        if (shouldSkipByTime(dbTs)) continue;
+        if (soloPendientes && dbSets !== '') continue;
+
+        const cat = m.categoria || '';
+        const dbUbicacion = String(m.ubicacion || '').toUpperCase() === 'LOCAL' ? 'LOCAL' : 'VISITANTE';
+        const isLocalDb = dbUbicacion === 'LOCAL';
+        const dbHomeName = isLocalDb ? (m.equipo_local || '') : (m.rival || '');
+        const dbAwayName = isLocalDb ? (m.rival || '') : (m.equipo_local || '');
+        const partidoLabel = `${dbHomeName} vs ${dbAwayName}`;
+
+        if (id.startsWith('RFEVB_')) {
+            rfevbChecked++;
+            const fed = rfevbResultsMap.get(id);
+            if (!fed) continue;
+
+            let fedSets = fed.sets;
+            let fedParc = fed.parciales;
+            let campoInvertido = false;
+
+            const nDbHome = normText(dbHomeName);
+            const nFedHome = normText(fed.local);
+            const nDbAway = normText(dbAwayName);
+            const nFedAway = normText(fed.visitante);
+            const sameSide = (nDbHome && nFedHome && (nDbHome.includes(nFedHome) || nFedHome.includes(nDbHome))) ||
+                             (nDbAway && nFedAway && (nDbAway.includes(nFedAway) || nFedAway.includes(nDbAway)));
+            const swappedSide = (nDbHome && nFedAway && (nDbHome.includes(nFedAway) || nFedAway.includes(nDbHome))) &&
+                                (nDbAway && nFedHome && (nDbAway.includes(nFedHome) || nFedHome.includes(nDbAway)));
+            if (!sameSide && swappedSide) {
+                campoInvertido = true;
+            }
+
+            const dbActa = String(m.acta || '').trim();
+            const fedActa = String(fed.acta_url || '').trim();
+            const actaDiff = fedActa !== '' && dbActa === '';
+
+            const setsDiff = dbSets !== fedSets;
+            const parcDiff = normParciales(dbParc) !== normParciales(fedParc);
+
+            if (dbSets === '' || setsDiff || parcDiff || actaDiff) {
+                resultsDiff.push({
+                    id_partido: id,
+                    federacion: 'RFEVB',
+                    categoria: cat,
+                    jornada: m.jornada_eq || '',
+                    partido: partidoLabel,
+                    db_home: dbHomeName,
+                    db_away: dbAwayName,
+                    db_sets: dbSets,
+                    fed_sets: fedSets,
+                    db_parciales: dbParc,
+                    fed_parciales: fedParc,
+                    db_estado: m.estado || 'ABIERTO',
+                    tipo_diferencia: dbSets === '' ? 'NUEVO' : (actaDiff && !setsDiff && !parcDiff ? 'ACTA' : 'CORRECCION'),
+                    sets_diferentes: setsDiff,
+                    parciales_diferentes: parcDiff,
+                    acta_url: fed.acta_url || null,
+                    db_acta: dbActa || null,
+                    streaming: fed.streaming || null,
+                    campo_invertido: campoInvertido
+                });
+            }
+        } else if (id.startsWith('FVCL_')) {
+            fvclChecked++;
+            const code = cat.toLowerCase().includes('fem') ? '2F' : '2M';
+            const candidates = code === '2F' ? fvcl2F : fvcl2M;
+            if (candidates.length === 0) continue;
+
+            const dbHomeKey = getFvclTeamKey(dbHomeName);
+            const dbAwayKey = getFvclTeamKey(dbAwayName);
+            const dbJornada = parseInt(m.jornada_eq || m.ronda_global, 10) || 0;
+
+            const sameOrderCandidates = candidates.filter(f => f.homeKey === dbHomeKey && f.awayKey === dbAwayKey);
+            const swappedOrderCandidates = candidates.filter(f => f.homeKey === dbAwayKey && f.awayKey === dbHomeKey);
+
+            let fMatch = sameOrderCandidates.find(f =>
+                (dbJornada > 0 && f.roundOrder === dbJornada) ||
+                (dbTs > 0 && f.fed_ts > 0 && Math.abs(f.fed_ts - dbTs) <= 15 * 86400000)
+            ) || (sameOrderCandidates.length === 1 && !sameOrderCandidates[0].roundOrder ? sameOrderCandidates[0] : null);
+
+            let campoInvertido = false;
+
+            if (!fMatch && swappedOrderCandidates.length > 0) {
+                const swapClose = swappedOrderCandidates.find(f =>
+                    (dbJornada > 0 && f.roundOrder === dbJornada) ||
+                    (dbTs > 0 && f.fed_ts > 0 && Math.abs(f.fed_ts - dbTs) <= 15 * 86400000)
+                );
+                if (swapClose) {
+                    fMatch = swapClose;
+                    campoInvertido = true;
+                }
+            }
+
+            if (!fMatch) continue;
+
+            let fedSets = fMatch.sets;
+            let fedParc = fMatch.parciales;
+
+            if (campoInvertido) {
+                const [sH, sA] = fedSets.split('-').map(Number);
+                fedSets = `${sA}-${sH}`;
+                fedParc = fedParc.split(',').map(chip => {
+                    const [pH, pA] = chip.trim().split('-').map(Number);
+                    return `${pA}-${pH}`;
+                }).join(', ');
+            }
+
+            const setsDiff = dbSets !== fedSets;
+            const parcDiff = normParciales(dbParc) !== normParciales(fedParc);
+
+            if (dbSets === '' || setsDiff || parcDiff) {
+                resultsDiff.push({
+                    id_partido: id,
+                    federacion: 'FVCyL',
+                    categoria: cat,
+                    jornada: m.jornada_eq || '',
+                    partido: partidoLabel,
+                    db_home: dbHomeName,
+                    db_away: dbAwayName,
+                    db_sets: dbSets,
+                    fed_sets: fedSets,
+                    db_parciales: dbParc,
+                    fed_parciales: fedParc,
+                    db_estado: m.estado || 'ABIERTO',
+                    tipo_diferencia: dbSets === '' ? 'NUEVO' : 'CORRECCION',
+                    sets_diferentes: setsDiff,
+                    parciales_diferentes: parcDiff,
+                    acta_url: null,
+                    streaming: null,
+                    campo_invertido: campoInvertido
+                });
+            }
+        }
+    }
+
+    return { resultsDiff, rfevbChecked, fvclChecked, sourceErrors, resOfMap };
+}
 
 export async function handleMatches(action, ctx) {
     const { db, env, body, usuario, password, getAuthUser, context, crearNotificacion, broadcastPushToAll } = ctx;
@@ -592,7 +1116,7 @@ export async function handleMatches(action, ctx) {
             };
 
             // 7 peticiones en paralelo con timeout para evitar bloqueos si EsVoley tarda
-            const fetchScheduleJson = (url, timeoutMs = 13500) => fetchJson(url, {
+            const fetchScheduleJson = (url, timeoutMs = 25000) => fetchJson(url, {
                 timeoutMs,
                 headers: { 'Accept': 'application/json', 'User-Agent': 'VCVPlay-ScheduleCheck/1.0' }
             });
@@ -671,7 +1195,7 @@ export async function handleMatches(action, ctx) {
                 const limitedFallback = fallbackCandidates.slice(0, 24);
                 if (limitedFallback.length > 0) {
                     const fbSettled = await runInChunks(limitedFallback, 6, async (c) => {
-                        const data = await fetchScheduleJson(`https://intranet.esvoley.es/api/competiciones/getPartido?partidoId=${c.pId}`, 7500);
+                        const data = await fetchScheduleJson(`https://intranet.esvoley.es/api/competiciones/getPartido?partidoId=${c.pId}`, 22000);
                         return { ...c, data: data?.content || null };
                     });
                     for (const s of fbSettled) {
@@ -1034,384 +1558,18 @@ export async function handleMatches(action, ctx) {
         }
 
         const soloPendientes = body.solo_pendientes !== false;
-
-        const formatTsToMadridStr = (ts) => {
-            if (!ts || isNaN(ts)) return 'Sin fecha';
-            const d = new Date(Number(ts));
-            const parts = new Intl.DateTimeFormat('en-GB', {
-                timeZone: 'Europe/Madrid',
-                year: 'numeric', month: '2-digit', day: '2-digit',
-                hour: '2-digit', minute: '2-digit', hour12: false
-            }).formatToParts(d);
-            const get = (t) => (parts.find(p => p.type === t) || {}).value || '';
-            const hh = get('hour') === '24' ? '00' : get('hour');
-            return `${get('day')}/${get('month')}/${get('year')} ${hh}:${get('minute')}`;
-        };
-
-        const normText = (s) => String(s || '')
-            .toLowerCase()
-            .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-            .replace(/[^a-z0-9\s]/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
-
-        const normParciales = (s) => String(s || '').replace(/\s+/g, '').replace(/;/g, ',');
-
-        const getFvclTeamKey = (name) => {
-            const n = normText(name);
-            if (!n) return '';
-            if (n.includes('molina') || (n.includes('vcv') && n.includes('maria'))) return 'vcv_maria_molina';
-            if (n.includes('meseta')) return 'vcv_meseta';
-            if (n.includes('abanto') || n.includes('pegamo')) return 'pegamo_abanto';
-            if (n.includes('santo domingo') || n.includes('canada') || n.includes('sporting')) return 'sporting_soria';
-            if (n.includes('duero') || n.includes('soria')) return 'rio_duero';
-            if (n.includes('palencia')) return 'palencia';
-            if (n.includes('maristas') || n.includes('inmaculada')) return 'maristas';
-            if (n.includes('avila') || n.includes('muralla')) return 'avila';
-            if (n.includes('burgos') || n.includes('ubu')) return 'burgos';
-            if (n.includes('aule')) return 'aule';
-            if (n.includes('segovoley') || n.includes('segovia')) return 'segovoley';
-            if (n.includes('salamanca')) return 'salamanca';
-            return n.replace(/\s+/g, '');
-        };
+        const nowMs = Date.now();
 
         try {
-            await ensureResultadosMvpSchema(db);
-        } catch (migErr) {}
-
-        try {
-            const [dbRowsRes, resOfRes] = await Promise.all([
-                db.prepare('SELECT * FROM "Ajustes" ORDER BY "timestamp" ASC').all(),
-                db.prepare('SELECT "ID Partido", "Sets Oficial", "Parciales Oficial", "Streaming", "Acta" FROM "Resultados_Oficiales"').all()
-            ]);
-            const dbRows = (dbRowsRes && dbRowsRes.results) || [];
-            const resOfMap = {};
-            for (const ro of ((resOfRes && resOfRes.results) || [])) {
-                resOfMap[ro["ID Partido"]] = ro;
-            }
-
-            const fetchFedJson = (url) => fetchJson(url, {
-                timeoutMs: 9000,
-                headers: { 'Accept': 'application/json', 'User-Agent': 'VCVPlay-ResultsCheck/1.0' }
+            const sm2StatsPromise = syncSm2DataProjectStats(db, nowMs, formatTsToMadridStr(nowMs)).catch(() => null);
+            const { resultsDiff, rfevbChecked, fvclChecked, sourceErrors } = await checkOfficialResultsCore(db, {
+                soloPendientes,
+                onlyPlayed: false
             });
 
-            const sourceErrors = [];
-            const nowMs = Date.now();
-
-            // 1. Pre-filtrar candidatos directamente desde BD (evita descargar calendarios completos de EsVoley)
-            const formattedMatches = dbRows.map(rawRow => formatMatch(rawRow, resOfMap, null, false));
-            const rfevbCandidates = [];
-            let hasFvcl2F = false;
-            let hasFvcl2M = false;
-
-            for (const m of formattedMatches) {
-                const id = m.id_partido || '';
-                const dbSets = String(m.oficial_sets || '').trim();
-                const dbTs = Number(m.timestamp || 0);
-
-                // Un partido futuro (más de 2 horas tras la hora actual) aún no se ha jugado
-                if (dbTs > nowMs + 2 * 3600 * 1000) continue;
-                if (soloPendientes && dbSets !== '') continue;
-
-                if (id.startsWith('RFEVB_')) {
-                    const pId = id.replace('RFEVB_', '').trim();
-                    if (pId && !isNaN(Number(pId))) {
-                        rfevbCandidates.push({ pId, mId: id, jornada: m.jornada_eq || '' });
-                    }
-                } else if (id.startsWith('FVCL_')) {
-                    const cat = (m.categoria || '').toLowerCase();
-                    if (cat.includes('fem')) hasFvcl2F = true;
-                    else hasFvcl2M = true;
-                }
-            }
-
-            // 2. Consultar en paralelo solo las fuentes necesarias (con timeout por petición)
-            const skippedPromise = Promise.resolve({ status: 'skipped' });
-            const [
-                rfevbSettled,
-                leveradeRes
-            ] = await Promise.all([
-                rfevbCandidates.length > 0
-                    ? runInChunks(rfevbCandidates, 6, async (c) => {
-                        const data = await fetchFedJson(`https://intranet.esvoley.es/api/competiciones/getPartido?partidoId=${c.pId}`);
-                        return { ...c, data: data?.content || null };
-                    })
-                    : Promise.resolve([]),
-                Promise.allSettled([
-                    hasFvcl2F ? fetchFedJson('https://api.leverade.com/tournaments/1340439?include=teams') : skippedPromise,
-                    hasFvcl2F ? fetchFedJson('https://api.leverade.com/groups/3714977?include=rounds.matches.results,rounds.matches.periods.results') : skippedPromise,
-                    hasFvcl2M ? fetchFedJson('https://api.leverade.com/tournaments/1340440?include=teams') : skippedPromise,
-                    hasFvcl2M ? fetchFedJson('https://api.leverade.com/groups/3706780?include=rounds.matches.results,rounds.matches.periods.results') : skippedPromise
-                ])
-            ]);
-
-            const [rF2Teams, rF2Group, rM2Teams, rM2Group] = leveradeRes;
-
-            // 3. Parsear Leverade (2F y 2M) solo si había candidatos
-            const parseLeveradeGroup = (tRes, gRes, label, needed) => {
-                if (!needed) return [];
-                if (tRes.status !== 'fulfilled' || gRes.status !== 'fulfilled') {
-                    const err = tRes.status !== 'fulfilled' ? tRes.reason?.message : gRes.reason?.message;
-                    sourceErrors.push(`${label}: ${err || 'Error de red'}`);
-                    return [];
-                }
-                const teamsMap = {};
-                for (const inc of ((tRes.value && tRes.value.included) || [])) {
-                    if (inc.type === 'team') teamsMap[inc.id] = (inc.attributes && inc.attributes.name) || '';
-                }
-                const gInc = (gRes.value && gRes.value.included) || [];
-                const roundsMap = {};
-                for (const inc of gInc) {
-                    if (inc.type === 'round' && inc.attributes) {
-                        roundsMap[inc.id] = { order: inc.attributes.order, name: inc.attributes.name };
-                    }
-                }
-                const matches = gInc.filter(x => x.type === 'match' && x.attributes && x.attributes.finished);
-                const results = gInc.filter(x => x.type === 'result');
-                const periods = gInc.filter(x => x.type === 'period');
-
-                return matches.map(m => {
-                    const homeId = m.meta && m.meta.home_team;
-                    const awayId = m.meta && m.meta.away_team;
-                    const roundId = m.relationships && m.relationships.round && m.relationships.round.data && m.relationships.round.data.id;
-                    const roundInfo = roundsMap[roundId] || {};
-                    const rawDt = m.attributes.datetime || m.attributes.date || '';
-                    let fedTs = 0;
-                    if (rawDt) {
-                        const parsed = Date.parse(String(rawDt).replace(' ', 'T') + 'Z');
-                        if (!isNaN(parsed)) fedTs = parsed;
-                    }
-                    const mRes = results.filter(r => r.relationships?.match?.data?.id === m.id && !r.relationships?.period?.data);
-                    const hRes = mRes.find(r => r.relationships?.team?.data?.id === homeId);
-                    const aRes = mRes.find(r => r.relationships?.team?.data?.id === awayId);
-                    const mPeriods = periods.filter(p => p.relationships?.periodable?.data?.id === m.id)
-                        .sort((a, b) => (a.attributes?.order || 0) - (b.attributes?.order || 0));
-                    const parcs = [];
-                    for (const p of mPeriods) {
-                        const pRes = results.filter(r => r.relationships?.parent?.data?.id === p.id);
-                        const pH = pRes.find(r => r.relationships?.team?.data?.id === homeId);
-                        const pA = pRes.find(r => r.relationships?.team?.data?.id === awayId);
-                        const valH = Number(pH?.attributes?.value || 0);
-                        const valA = Number(pA?.attributes?.value || 0);
-                        if (valH > 0 || valA > 0) {
-                            parcs.push(`${valH}-${valA}`);
-                        }
-                    }
-                    const valSetsH = hRes?.attributes?.value;
-                    const valSetsA = aRes?.attributes?.value;
-                    const hasValidSets = valSetsH != null && valSetsA != null && (Number(valSetsH) + Number(valSetsA) >= 3);
-                    return {
-                        id: m.id,
-                        homeTeam: teamsMap[homeId] || '',
-                        awayTeam: teamsMap[awayId] || '',
-                        homeKey: getFvclTeamKey(teamsMap[homeId]),
-                        awayKey: getFvclTeamKey(teamsMap[awayId]),
-                        roundOrder: roundInfo.order || 0,
-                        fed_ts: fedTs,
-                        sets: hasValidSets ? `${valSetsH}-${valSetsA}` : '',
-                        parciales: parcs.join(', '),
-                        updated_at: m.attributes.updated_at || ''
-                    };
-                }).filter(x => Boolean(x.sets));
-            };
-
-            const fvcl2F = parseLeveradeGroup(rF2Teams, rF2Group, 'FVCyL 2ª Fem.', hasFvcl2F);
-            const fvcl2M = parseLeveradeGroup(rM2Teams, rM2Group, 'FVCyL 2ª Masc.', hasFvcl2M);
-
-            // 4. Parsear resultados de RFEVB obtenidos por getPartido
-            const rfevbResultsMap = new Map();
-            let rfevbFailedCount = 0;
-            for (const settled of rfevbSettled) {
-                if (settled.status !== 'fulfilled') {
-                    rfevbFailedCount++;
-                    continue;
-                }
-                const item = settled.value;
-                if (!item || !item.data) continue;
-                const d = item.data;
-                const sL = Number(d.sets_local || 0);
-                const sV = Number(d.sets_visitante || 0);
-                const p1L = Number(d.puntos_local_juego_1 || 0);
-                const p1V = Number(d.puntos_visitante_juego_1 || 0);
-                if (sL + sV >= 3 && (p1L > 0 || p1V > 0)) {
-                    const parcs = [];
-                    for (let k = 1; k <= 5; k++) {
-                        const l = Number(d['puntos_local_juego_' + k] || 0);
-                        const v = Number(d['puntos_visitante_juego_' + k] || 0);
-                        if (l > 0 || v > 0) parcs.push(`${l}-${v}`);
-                    }
-                    let actaUrl = null;
-                    if (d.imagenActa) {
-                        const rawActa = String(d.imagenActa).trim();
-                        const hrefMatch = rawActa.match(/href=['"]([^'"]+)['"]/i);
-                        if (hrefMatch && hrefMatch[1]) {
-                            actaUrl = hrefMatch[1];
-                        } else if (rawActa.startsWith('http://') || rawActa.startsWith('https://')) {
-                            actaUrl = rawActa;
-                        }
-                    }
-                    rfevbResultsMap.set(item.mId, {
-                        mId: item.mId,
-                        sets: `${sL}-${sV}`,
-                        parciales: parcs.join(', '),
-                        acta_url: actaUrl,
-                        streaming: d.linkStreaming || null,
-                        local: d.equipo_local || '',
-                        visitante: d.equipo_visitante || ''
-                    });
-                }
-            }
-            if (rfevbFailedCount > 0) {
-                sourceErrors.push(`RFEVB EsVoley: ${rfevbFailedCount} partido(s) no respondieron a tiempo`);
-            }
-
-            // 5. Comparar resultados con la BD
-            const resultsDiff = [];
-            let rfevbChecked = 0;
-            let fvclChecked = 0;
-
-            for (const m of formattedMatches) {
-                const id = m.id_partido || '';
-                const dbSets = String(m.oficial_sets || '').trim();
-                const dbParc = String(m.oficial_parciales || '').trim();
-                const dbTs = Number(m.timestamp || 0);
-
-                // Un partido en el futuro (más de 2 horas tras el inicio esperado) aún no se ha jugado
-                if (dbTs > nowMs + 2 * 3600 * 1000) continue;
-
-                if (soloPendientes && dbSets !== '') continue;
-
-                const cat = m.categoria || '';
-                const dbUbicacion = String(m.ubicacion || '').toUpperCase() === 'LOCAL' ? 'LOCAL' : 'VISITANTE';
-                const isLocalDb = dbUbicacion === 'LOCAL';
-                const dbHomeName = isLocalDb ? (m.equipo_local || '') : (m.rival || '');
-                const dbAwayName = isLocalDb ? (m.rival || '') : (m.equipo_local || '');
-                const partidoLabel = `${dbHomeName} vs ${dbAwayName}`;
-
-                if (id.startsWith('RFEVB_')) {
-                    rfevbChecked++;
-                    const fed = rfevbResultsMap.get(id);
-                    if (!fed) continue;
-
-                    let fedSets = fed.sets;
-                    let fedParc = fed.parciales;
-                    let campoInvertido = false;
-
-                    const nDbHome = normText(dbHomeName);
-                    const nFedHome = normText(fed.local);
-                    const nDbAway = normText(dbAwayName);
-                    const nFedAway = normText(fed.visitante);
-                    const sameSide = (nDbHome && nFedHome && (nDbHome.includes(nFedHome) || nFedHome.includes(nDbHome))) ||
-                                     (nDbAway && nFedAway && (nDbAway.includes(nFedAway) || nFedAway.includes(nDbAway)));
-                    const swappedSide = (nDbHome && nFedAway && (nDbHome.includes(nFedAway) || nFedAway.includes(nDbHome))) &&
-                                        (nDbAway && nFedHome && (nDbAway.includes(nFedHome) || nFedHome.includes(nDbAway)));
-                    if (!sameSide && swappedSide) {
-                        campoInvertido = true;
-                    }
-
-                    const dbActa = String(m.acta || '').trim();
-                    const fedActa = String(fed.acta_url || '').trim();
-                    const actaDiff = fedActa !== '' && dbActa === '';
-
-                    const setsDiff = dbSets !== fedSets;
-                    const parcDiff = normParciales(dbParc) !== normParciales(fedParc);
-
-                    if (dbSets === '' || setsDiff || parcDiff || actaDiff) {
-                        resultsDiff.push({
-                            id_partido: id,
-                            federacion: 'RFEVB',
-                            categoria: cat,
-                            jornada: m.jornada_eq || '',
-                            partido: partidoLabel,
-                            db_home: dbHomeName,
-                            db_away: dbAwayName,
-                            db_sets: dbSets,
-                            fed_sets: fedSets,
-                            db_parciales: dbParc,
-                            fed_parciales: fedParc,
-                            db_estado: m.estado || 'ABIERTO',
-                            tipo_diferencia: dbSets === '' ? 'NUEVO' : (actaDiff && !setsDiff && !parcDiff ? 'ACTA' : 'CORRECCION'),
-                            sets_diferentes: setsDiff,
-                            parciales_diferentes: parcDiff,
-                            acta_url: fed.acta_url || null,
-                            db_acta: dbActa || null,
-                            streaming: fed.streaming || null,
-                            campo_invertido: campoInvertido
-                        });
-                    }
-                } else if (id.startsWith('FVCL_')) {
-                    fvclChecked++;
-                    const code = cat.toLowerCase().includes('fem') ? '2F' : '2M';
-                    const candidates = code === '2F' ? fvcl2F : fvcl2M;
-                    if (candidates.length === 0) continue;
-
-                    const dbHomeKey = getFvclTeamKey(dbHomeName);
-                    const dbAwayKey = getFvclTeamKey(dbAwayName);
-                    const dbJornada = parseInt(m.jornada_eq || m.ronda_global, 10) || 0;
-
-                    const sameOrderCandidates = candidates.filter(f => f.homeKey === dbHomeKey && f.awayKey === dbAwayKey);
-                    const swappedOrderCandidates = candidates.filter(f => f.homeKey === dbAwayKey && f.awayKey === dbHomeKey);
-
-                    // Buscar coincidencia en el mismo orden que encaje en jornada o fecha cercana (máx 15 días)
-                    let fMatch = sameOrderCandidates.find(f =>
-                        (dbJornada > 0 && f.roundOrder === dbJornada) ||
-                        (dbTs > 0 && f.fed_ts > 0 && Math.abs(f.fed_ts - dbTs) <= 15 * 86400000)
-                    ) || (sameOrderCandidates.length === 1 && !sameOrderCandidates[0].roundOrder ? sameOrderCandidates[0] : null);
-
-                    let campoInvertido = false;
-
-                    // Solo considerar campo invertido si NO hubo coincidencia en el mismo orden y la fecha o jornada encaja
-                    if (!fMatch && swappedOrderCandidates.length > 0) {
-                        const swapClose = swappedOrderCandidates.find(f =>
-                            (dbJornada > 0 && f.roundOrder === dbJornada) ||
-                            (dbTs > 0 && f.fed_ts > 0 && Math.abs(f.fed_ts - dbTs) <= 15 * 86400000)
-                        );
-                        if (swapClose) {
-                            fMatch = swapClose;
-                            campoInvertido = true;
-                        }
-                    }
-
-                    if (!fMatch) continue;
-
-                    let fedSets = fMatch.sets;
-                    let fedParc = fMatch.parciales;
-
-                    if (campoInvertido) {
-                        const [sH, sA] = fedSets.split('-').map(Number);
-                        fedSets = `${sA}-${sH}`;
-                        fedParc = fedParc.split(',').map(chip => {
-                            const [pH, pA] = chip.trim().split('-').map(Number);
-                            return `${pA}-${pH}`;
-                        }).join(', ');
-                    }
-
-                    const setsDiff = dbSets !== fedSets;
-                    const parcDiff = normParciales(dbParc) !== normParciales(fedParc);
-
-                    if (dbSets === '' || setsDiff || parcDiff) {
-                        resultsDiff.push({
-                            id_partido: id,
-                            federacion: 'FVCyL',
-                            categoria: cat,
-                            jornada: m.jornada_eq || '',
-                            partido: partidoLabel,
-                            db_home: dbHomeName,
-                            db_away: dbAwayName,
-                            db_sets: dbSets,
-                            fed_sets: fedSets,
-                            db_parciales: dbParc,
-                            fed_parciales: fedParc,
-                            db_estado: m.estado || 'ABIERTO',
-                            tipo_diferencia: dbSets === '' ? 'NUEVO' : 'CORRECCION',
-                            sets_diferentes: setsDiff,
-                            parciales_diferentes: parcDiff,
-                            acta_url: null,
-                            streaming: null,
-                            campo_invertido: campoInvertido
-                        });
-                    }
-                }
+            const sm2StatsRes = await sm2StatsPromise;
+            if (sm2StatsRes && sm2StatsRes.stats_added > 0 && typeof ctx.invalidateIsolateCache === 'function') {
+                ctx.invalidateIsolateCache();
             }
 
             return jsonResponse({
@@ -1426,6 +1584,7 @@ export async function handleMatches(action, ctx) {
                     new_count: resultsDiff.filter(r => r.tipo_diferencia === 'NUEVO').length,
                     correction_count: resultsDiff.filter(r => r.tipo_diferencia === 'CORRECCION').length,
                     acta_count: resultsDiff.filter(r => r.tipo_diferencia === 'ACTA').length,
+                    stats_added: (sm2StatsRes && sm2StatsRes.stats_added) || 0,
                     errors: sourceErrors
                 },
                 results: resultsDiff
@@ -1548,6 +1707,92 @@ export async function handleMatches(action, ctx) {
         });
     }
 
+    if (action === 'cron_sync_resultados') {
+        const nowMs = Date.now();
+        const nowFechaHora = new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
+
+        try {
+            const sm2StatsPromise = syncSm2DataProjectStats(db, nowMs, nowFechaHora).catch(() => null);
+            const { resultsDiff, rfevbChecked, fvclChecked, sourceErrors, resOfMap } = await checkOfficialResultsCore(db, {
+                soloPendientes: true,
+                onlyPlayed: true
+            });
+
+            const toApply = resultsDiff.filter(r =>
+                r.tipo_diferencia === 'NUEVO' &&
+                Boolean(String(r.fed_sets || '').trim()) &&
+                !r.campo_invertido
+            );
+            const skippedSwapped = resultsDiff.filter(r =>
+                r.tipo_diferencia === 'NUEVO' &&
+                r.campo_invertido
+            ).length;
+
+            const appliedIds = [];
+            const stmts = [];
+            for (const item of toApply) {
+                const idPart = String(item.id_partido || '').trim();
+                const sets = String(item.fed_sets || '').trim();
+                const parciales = String(item.fed_parciales || '').trim();
+                const stream = String(item.streaming || '').trim();
+                const acta = String(item.acta_url || '').trim();
+                if (!idPart || !sets) continue;
+
+                const exist = resOfMap[idPart];
+                if (exist) {
+                    stmts.push(
+                        db.prepare('UPDATE "Resultados_Oficiales" SET "Sets Oficial" = ?, "Parciales Oficial" = ?, "Streaming" = COALESCE(NULLIF("Streaming", \'\'), ?), "Acta" = COALESCE(NULLIF("Acta", \'\'), ?), "actualizado_por" = \'Auto Federación (00:00)\', "actualizado_ts" = ?, "actualizado_fecha" = ? WHERE "ID Partido" = ?')
+                            .bind(sets, parciales, stream, acta, nowMs, nowFechaHora, idPart)
+                    );
+                } else {
+                    stmts.push(
+                        db.prepare('INSERT INTO "Resultados_Oficiales" ("ID Partido", "Sets Oficial", "Parciales Oficial", "Streaming", "Acta", "actualizado_por", "actualizado_ts", "actualizado_fecha") VALUES (?, ?, ?, ?, ?, \'Auto Federación (00:00)\', ?, ?)')
+                            .bind(idPart, sets, parciales, stream, acta, nowMs, nowFechaHora)
+                    );
+                }
+                stmts.push(db.prepare('UPDATE "Ajustes" SET "Estado" = \'CERRADO\' WHERE "ID_Partido" = ?').bind(idPart));
+                appliedIds.push(idPart);
+            }
+
+            if (stmts.length > 0) {
+                await flushBatch(db, stmts);
+                try {
+                    await db.prepare("DELETE FROM Cache_App WHERE clave LIKE 'userPointsInLiga%' OR clave LIKE 'statsLigas%'").run();
+                } catch (ce) {}
+                if (typeof ctx.invalidateIsolateCache === 'function') {
+                    ctx.invalidateIsolateCache();
+                }
+            }
+
+            const sm2StatsRes = await sm2StatsPromise;
+            if (stmts.length === 0 && sm2StatsRes && sm2StatsRes.stats_added > 0 && typeof ctx.invalidateIsolateCache === 'function') {
+                ctx.invalidateIsolateCache();
+            }
+
+            const totalChecked = rfevbChecked + fvclChecked;
+            const message = appliedIds.length > 0
+                ? `Se han aplicado automáticamente ${appliedIds.length} resultado(s) oficial(es) (${appliedIds.join(', ')}).`
+                : (totalChecked === 0
+                    ? 'No hay partidos jugados pendientes de resultado.'
+                    : 'Comprobados partidos pendientes; sin resultados nuevos disponibles todavía.');
+
+            return jsonResponse({
+                status: 'success',
+                checked: totalChecked,
+                applied_count: appliedIds.length,
+                applied_ids: appliedIds,
+                skipped_swapped: skippedSwapped,
+                stats_added: (sm2StatsRes && sm2StatsRes.stats_added) || 0,
+                errors: sourceErrors,
+                message,
+                timestamp: nowMs,
+                fecha_hora: nowFechaHora
+            });
+        } catch (err) {
+            return jsonResponse({ status: 'error', message: 'Error en sincronización nocturna de resultados: ' + err.message }, 500);
+        }
+    }
+
     if (action === 'cron_sync_actas' || action === 'admin_sync_actas') {
         try {
             await ensureResultadosMvpSchema(db);
@@ -1555,6 +1800,8 @@ export async function handleMatches(action, ctx) {
 
         const nowMs = Date.now();
         const nowFechaHora = new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
+        const sm2StatsPromise = syncSm2DataProjectStats(db, nowMs, nowFechaHora)
+            .catch(err => ({ checked: 0, stats_added: 0, updated: [], error: err && err.message ? err.message : String(err) }));
 
         // 1. Obtener partidos de RFEVB y las actas ya guardadas en BD
         let rawMatches = [];
@@ -1601,14 +1848,23 @@ export async function handleMatches(action, ctx) {
         }
 
         if (candidates.length === 0) {
+            const sm2StatsRes = await sm2StatsPromise;
+            if (sm2StatsRes && sm2StatsRes.stats_added > 0 && typeof ctx.invalidateIsolateCache === 'function') {
+                ctx.invalidateIsolateCache();
+            }
             try {
                 await db.prepare("INSERT OR REPLACE INTO Cache_App (clave, valor, timestamp) VALUES ('LAST_ACTAS_SYNC_TS', ?, ?)").bind(String(nowMs), nowMs).run();
             } catch(e) {}
+            const statsSuffix = (sm2StatsRes && sm2StatsRes.stats_added > 0)
+                ? ` (+${sm2StatsRes.stats_added} enlace(s) de estadísticas SM2 en DataProject)`
+                : '';
             return jsonResponse({
                 status: 'success',
-                message: 'No hay partidos jugados de RFEVB pendientes de acta oficial.',
+                message: 'No hay partidos jugados de RFEVB pendientes de acta oficial.' + statsSuffix,
                 checked: 0,
                 actas_added: 0,
+                stats_added: (sm2StatsRes && sm2StatsRes.stats_added) || 0,
+                stats_matches: (sm2StatsRes && sm2StatsRes.updated) || [],
                 timestamp: nowMs,
                 fecha_hora: nowFechaHora
             });
@@ -1616,9 +1872,10 @@ export async function handleMatches(action, ctx) {
 
         // 3. Consultar getPartido de RFEVB (EsVoley) en bloques de 6 con timeout
         let failedCount = 0;
+        const actasTimeoutMs = candidates.length <= 12 ? 28000 : 20000;
         const settledDetails = await runInChunks(candidates, 6, async (c) => {
             const data = await fetchJson(`https://intranet.esvoley.es/api/competiciones/getPartido?partidoId=${c.pId}`, {
-                timeoutMs: 9000,
+                timeoutMs: actasTimeoutMs,
                 headers: { 'Accept': 'application/json', 'User-Agent': 'VCVPlay-ActasSync/1.0' }
             });
             return { ...c, data: data?.content || null };
@@ -1686,22 +1943,34 @@ export async function handleMatches(action, ctx) {
             }
         }
 
+        const sm2StatsRes = await sm2StatsPromise;
+        if (stmts.length === 0 && sm2StatsRes && sm2StatsRes.stats_added > 0 && typeof ctx.invalidateIsolateCache === 'function') {
+            ctx.invalidateIsolateCache();
+        }
+
         // Registrar timestamp de sincronización en Cache_App
         try {
             await db.prepare("INSERT OR REPLACE INTO Cache_App (clave, valor, timestamp) VALUES ('LAST_ACTAS_SYNC_TS', ?, ?)").bind(String(nowMs), nowMs).run();
         } catch(e) {}
 
+        const baseActasMsg = updatedMatches.length > 0
+            ? `Se han encontrado y vinculado automáticamente ${updatedMatches.length} actas oficiales de RFEVB.`
+            : (failedCount > 0
+                ? `Se intentaron comprobar ${candidates.length} partidos sin acta, pero la RFEVB (EsVoley) no respondió en ${failedCount} de ellos.`
+                : `Se comprobaron ${candidates.length} partidos jugados sin acta, pero la federación aún no ha publicado actas nuevas.`);
+        const statsSuffix = (sm2StatsRes && sm2StatsRes.stats_added > 0)
+            ? ` (+${sm2StatsRes.stats_added} enlace(s) de estadísticas SM2 en DataProject)`
+            : '';
+
         return jsonResponse({
             status: 'success',
             checked: candidates.length,
             actas_added: updatedMatches.length,
+            stats_added: (sm2StatsRes && sm2StatsRes.stats_added) || 0,
+            stats_matches: (sm2StatsRes && sm2StatsRes.updated) || [],
             errors_count: failedCount,
             matches: updatedMatches,
-            message: updatedMatches.length > 0
-                ? `Se han encontrado y vinculado automáticamente ${updatedMatches.length} actas oficiales de RFEVB.`
-                : (failedCount > 0
-                    ? `Se intentaron comprobar ${candidates.length} partidos sin acta, pero la RFEVB (EsVoley) no respondió en ${failedCount} de ellos.`
-                    : `Se comprobaron ${candidates.length} partidos jugados sin acta, pero la federación aún no ha publicado actas nuevas.`),
+            message: baseActasMsg + statsSuffix,
             timestamp: nowMs,
             fecha_hora: nowFechaHora
         });
