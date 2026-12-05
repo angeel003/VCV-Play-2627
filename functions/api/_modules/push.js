@@ -704,7 +704,7 @@ export async function procesarRecordatorioMvp1Hora(db, env, body = {}, subs = []
                 ? Promise.resolve(partidosById[item.idPart])
                 : db.prepare('SELECT "Rival" FROM "Ajustes" WHERE "ID_Partido" = ?').bind(item.idPart).first();
             const votesPromise = db.prepare('SELECT DISTINCT usuario FROM "MVP_Votos" WHERE id_partido = ?').bind(item.idPart).all();
-            const [mMatch, votesRes] = await Promise.all([matchPromise, votesRes]);
+            const [mMatch, votesRes] = await Promise.all([matchPromise, votesPromise]);
             return {
                 ...item,
                 mMatch,
@@ -1202,6 +1202,7 @@ export async function handlePush(action, ctx) {
     }
 
     if (action === 'cron_recordatorio_2horas' || action === 'cron_recordatorio_mvp_1hora' || action === 'cron_resumen_viernes') {
+        try {
         const now = Date.now();
         const margenMinutos = parseInt(body.margen_minutos) || 121;
         const maxTs = now + (margenMinutos * 60 * 1000);
@@ -1267,6 +1268,12 @@ export async function handlePush(action, ctx) {
 
         const permRows = (permRes && permRes.results) || [];
         const permMap = {};
+        const clubTeams = new Set();
+        if (permRows.length > 0) {
+            Object.keys(permRows[0]).forEach(k => {
+                if (k !== 'Jugador' && k !== 'id') clubTeams.add(k);
+            });
+        }
         for (const pr of permRows) permMap[pr.Jugador] = pr;
 
         const ligasEqMap = {};
@@ -1274,8 +1281,11 @@ export async function handlePush(action, ctx) {
             const lName = row.Liga;
             const s = new Set();
             for (const col in row) {
-                if (col !== 'Liga' && col !== 'id' && row[col] && row[col].toString().toUpperCase() === 'X') {
-                    s.add(col);
+                if (col !== 'Liga' && col !== 'id') {
+                    clubTeams.add(col);
+                    if (row[col] && row[col].toString().toUpperCase() === 'X') {
+                        s.add(col);
+                    }
                 }
             }
             if (lName) ligasEqMap[lName] = s;
@@ -1311,14 +1321,18 @@ export async function handlePush(action, ctx) {
         let totalEnviados = 0;
         let detalleEnvios = [];
         const motivosOmision = [];
+        const erroresCron = [];
         const ignorarFiltros = Boolean(body.ignorar_filtros_prueba || body.forzar_partido_id);
         const nowMadrid = new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
         const pushTasks2h = [];
 
+        try {
         for (const p of partidosObjetivo) {
             const loc = p.equipo_local;
             const riv = p.rival;
             const tipoLog = `2HORAS_${p.id_partido}`;
+            const isClubLoc = clubTeams.has(loc);
+            const isClubRiv = clubTeams.has(riv);
 
             for (const subRow of subs) {
                 const u = subRow.Usuario;
@@ -1438,10 +1452,31 @@ export async function handlePush(action, ctx) {
             });
             await writePushLogsAndCleanup(db, logStmts2h, expiredEndpoints2h);
         }
+        } catch (err2h) {
+            console.error('Error en bloque 2HORAS:', err2h);
+            erroresCron.push('2horas: ' + (err2h && err2h.message ? err2h.message : String(err2h)));
+        }
+
+        const shouldRunMvp1h = action === 'cron_recordatorio_mvp_1hora' || (action === 'cron_recordatorio_2horas' && !body.forzar_partido_id);
+        const shouldRunViernes = action === 'cron_resumen_viernes' || (action === 'cron_recordatorio_2horas' && !body.forzar_partido_id);
 
         const [mvpRes, resumenViernesRes] = await Promise.all([
-            procesarRecordatorioMvp1Hora(db, env, body, subs, insMap, sentSet, soloAdmin, nowMadrid, partidosById),
-            procesarResumenViernes(db, env, body, subs, insMap, sentSet, soloAdmin, nowMadrid, permMap, clubTeams, partidos, porrasMap)
+            shouldRunMvp1h
+                ? procesarRecordatorioMvp1Hora(db, env, body, subs, insMap, sentSet, soloAdmin, nowMadrid, partidosById)
+                    .catch(err => {
+                        console.error('Error en mvp1h:', err);
+                        erroresCron.push('mvp1h: ' + (err && err.message ? err.message : String(err)));
+                        return { totalEnviadosMvp: 0, detalleMvp: [] };
+                    })
+                : Promise.resolve({ totalEnviadosMvp: 0, detalleMvp: [] }),
+            shouldRunViernes
+                ? procesarResumenViernes(db, env, body, subs, insMap, sentSet, soloAdmin, nowMadrid, permMap, clubTeams, partidos, porrasMap)
+                    .catch(err => {
+                        console.error('Error en viernes:', err);
+                        erroresCron.push('viernes: ' + (err && err.message ? err.message : String(err)));
+                        return { totalEnviadosViernes: 0, detalleViernes: [] };
+                    })
+                : Promise.resolve({ totalEnviadosViernes: 0, detalleViernes: [] })
         ]);
         totalEnviados += mvpRes.totalEnviadosMvp + resumenViernesRes.totalEnviadosViernes;
         if (mvpRes.detalleMvp && mvpRes.detalleMvp.length > 0) {
@@ -1462,7 +1497,9 @@ export async function handlePush(action, ctx) {
                     actasRes = await actasResponse.json().catch(() => null);
                 }
             }
-        } catch(actasErr) {}
+        } catch(actasErr) {
+            erroresCron.push('actas: ' + (actasErr && actasErr.message ? actasErr.message : String(actasErr)));
+        }
 
         let finalMsg = totalEnviados > 0
             ? `¡Éxito! Se han enviado ${totalEnviados} notificaciones push (partidos y/o MVP 1h).`
@@ -1471,16 +1508,24 @@ export async function handlePush(action, ctx) {
                 : `Proceso completado: 0 notificaciones enviadas.`);
 
         return jsonResponse({
-            status: 'success',
-            message: finalMsg,
+            status: erroresCron.length > 0 && totalEnviados === 0 ? 'error' : 'success',
+            message: erroresCron.length > 0 ? `${finalMsg} [Errores: ${erroresCron.join(' | ')}]` : finalMsg,
             partidos_encontrados: partidosObjetivo.length,
             enviados: totalEnviados,
             enviados_mvp: mvpRes.totalEnviadosMvp,
             enviados_viernes: resumenViernesRes.totalEnviadosViernes,
             actas_sync: actasRes ? { checked: actasRes.checked, actas_added: actasRes.actas_added } : 'skipped_recently',
             solo_admin: soloAdmin,
+            errores: erroresCron,
             detalles: detalleEnvios
-        });
+        }, erroresCron.length > 0 && totalEnviados === 0 ? 500 : 200);
+        } catch (cronFatalErr) {
+            console.error('Error fatal en cron notificaciones:', cronFatalErr);
+            return jsonResponse({
+                status: 'error',
+                message: 'Error en cron de notificaciones: ' + (cronFatalErr && cronFatalErr.message ? cronFatalErr.message : String(cronFatalErr))
+            }, 500);
+        }
     }
 
     if (action === 'obtener_log_notificaciones') {

@@ -167,10 +167,12 @@ export async function onRequestOptions() {
 
 export async function onRequestGet(context) {
     const { request, env } = context;
+    let isCronReq = false;
     try {
         const url = new URL(request.url);
         const cronParam = url.searchParams.get("cron") || url.searchParams.get("action");
         if (cronParam === "2horas" || cronParam === "cron_recordatorio_2horas" || cronParam === "mvp" || cronParam === "mvp_1hora" || cronParam === "viernes" || cronParam === "cron_resumen_viernes" || cronParam === "actas" || cronParam === "cron_sync_actas") {
+            isCronReq = true;
             let targetAction = "cron_recordatorio_2horas";
             if (cronParam === "mvp" || cronParam === "mvp_1hora") targetAction = "cron_recordatorio_mvp_1hora";
             else if (cronParam === "viernes" || cronParam === "cron_resumen_viernes") targetAction = "cron_resumen_viernes";
@@ -186,7 +188,12 @@ export async function onRequestGet(context) {
             };
             return await onRequestPost(fakeContext);
         }
-    } catch(e) {}
+    } catch (e) {
+        console.error("Error en onRequestGet (cron):", e);
+        if (isCronReq) {
+            return jsonResponse({ status: "error", message: "Error ejecutando cron: " + (e && e.message ? e.message : String(e)) }, 500);
+        }
+    }
     return jsonResponse({ status: "ok", message: "VCV Cloudflare D1 API is online." });
 }
 
