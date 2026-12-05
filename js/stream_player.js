@@ -9,6 +9,7 @@
         pipWindow: null,
         minimized: false,
         muted: false,
+        muteToggledByUser: false,
         autoStarted: false,
         dismissedAutoPlayIds: new Set(),
         autoPlayInFlight: false
@@ -96,11 +97,14 @@
         }
         if (ytId) {
             const safeYtId = encodeURIComponent(ytId);
+            const originParam = (window.location && window.location.origin && /^https?:\/\//i.test(window.location.origin))
+                ? `&origin=${encodeURIComponent(window.location.origin)}`
+                : '';
             return {
                 canEmbed: true,
                 kind: 'iframe',
                 provider: 'YouTube',
-                embedUrl: `https://www.youtube.com/embed/${safeYtId}?autoplay=1${muted ? '&mute=1' : ''}&rel=0&playsinline=1&modestbranding=1`,
+                embedUrl: `https://www.youtube.com/embed/${safeYtId}?autoplay=1${muted ? '&mute=1' : ''}&enablejsapi=1${originParam}&rel=0&playsinline=1&modestbranding=1`,
                 rawUrl: cleanUrl
             };
         }
@@ -313,6 +317,7 @@
                 <iframe
                     src="${escapeHtml(srcInfo.embedUrl)}"
                     title="${escapeHtml(titleStr)}"
+                    data-stream-provider="${escapeHtml(srcInfo.provider)}"
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                     allowfullscreen
                     playsinline
@@ -371,7 +376,101 @@
         ext: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" x2="21" y1="14" y2="3"/></svg>',
         min: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
         exp: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>',
-        close: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
+        close: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+        muted: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg>',
+        unmuted: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>'
+    };
+
+    function canControlMute(srcInfo) {
+        return Boolean(
+            srcInfo &&
+            srcInfo.canEmbed &&
+            (srcInfo.kind === 'video' || ['YouTube', 'Twitch', 'Vimeo'].includes(srcInfo.provider))
+        );
+    }
+
+    function applyMediaMute(stage, nextMuted) {
+        if (!stage) return;
+        const videoEl = stage.querySelector('video');
+        if (videoEl) {
+            videoEl.muted = nextMuted;
+            if (!nextMuted) {
+                if (typeof videoEl.volume === 'number' && videoEl.volume === 0) {
+                    videoEl.volume = 1;
+                }
+                if (videoEl.paused && typeof videoEl.play === 'function') {
+                    try {
+                        const playRes = videoEl.play();
+                        if (playRes && typeof playRes.catch === 'function') playRes.catch(() => {});
+                    } catch (e) {}
+                }
+            }
+            return;
+        }
+        const iframe = stage.querySelector('iframe');
+        if (!iframe) return;
+        const provider = iframe.getAttribute('data-stream-provider') || '';
+        if (provider === 'YouTube') {
+            if (iframe.contentWindow && typeof iframe.contentWindow.postMessage === 'function') {
+                const postYt = (func, args = []) => {
+                    iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+                };
+                if (nextMuted) {
+                    postYt('mute');
+                } else {
+                    postYt('unMute');
+                    postYt('setVolume', [100]);
+                    postYt('playVideo');
+                }
+            }
+        } else if (provider === 'Vimeo') {
+            if (iframe.contentWindow && typeof iframe.contentWindow.postMessage === 'function') {
+                iframe.contentWindow.postMessage(JSON.stringify({ method: 'setMuted', value: nextMuted }), '*');
+                iframe.contentWindow.postMessage(JSON.stringify({ method: 'setVolume', value: nextMuted ? 0 : 1 }), '*');
+            }
+        } else if (provider === 'Twitch' && iframe.src) {
+            try {
+                const u = new URL(iframe.src);
+                u.searchParams.set('muted', nextMuted ? 'true' : 'false');
+                u.searchParams.set('autoplay', 'true');
+                iframe.src = u.toString();
+            } catch (e) {}
+        }
+    }
+
+    function bindIframeMuteSync(containerEl, mediaId, srcInfo) {
+        if (!containerEl || !srcInfo || !['YouTube', 'Vimeo'].includes(srcInfo.provider)) return;
+        const stage = containerEl.querySelector(`#${mediaId}`) || (typeof document.getElementById === 'function' ? document.getElementById(mediaId) : null);
+        const iframe = stage ? stage.querySelector('iframe') : null;
+        if (!iframe || typeof iframe.addEventListener !== 'function') return;
+        iframe.addEventListener('load', () => {
+            if (state.muteToggledByUser) {
+                applyMediaMute(stage, state.muted);
+            }
+        }, { once: true });
+    }
+
+    window.toggleStreamMute = function(mediaBoxId, btnEl) {
+        const nextMuted = !state.muted;
+        state.muted = nextMuted;
+        state.muteToggledByUser = true;
+
+        const targetBtn = btnEl || (typeof document.querySelector === 'function' ? document.querySelector(`[data-stream-mute-btn="${mediaBoxId}"]`) : null);
+        if (targetBtn) {
+            if (targetBtn.classList && typeof targetBtn.classList.toggle === 'function') {
+                targetBtn.classList.toggle('is-muted', nextMuted);
+            }
+            targetBtn.innerHTML = nextMuted ? ICON_SVG.muted : ICON_SVG.unmuted;
+            const label = nextMuted ? 'Activar sonido' : 'Silenciar';
+            targetBtn.title = label;
+            if (typeof targetBtn.setAttribute === 'function') {
+                targetBtn.setAttribute('aria-label', label);
+                targetBtn.setAttribute('aria-pressed', nextMuted ? 'true' : 'false');
+            }
+        }
+
+        const stage = typeof document.getElementById === 'function' ? document.getElementById(mediaBoxId) : null;
+        applyMediaMute(stage, nextMuted);
     };
 
     function canCrossAppPip(srcInfo) {
@@ -400,8 +499,9 @@
                 ? `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="Ventana flotante (sobre otras apps)" aria-label="Ventana flotante" onclick="window.openSmartFloatingStream('${safeJsId}', '${mediaId}')">${ICON_SVG.pip}</button>`
                 : '');
 
-        const fsBtn = srcInfo.canEmbed
-            ? `<button type="button" class="stream-ctrl-btn stream-ctrl-icon" title="Pantalla completa" aria-label="Pantalla completa" onclick="window.fullscreenStreamPlayer('${mediaId}')">${ICON_SVG.fs}</button>`
+        const isMuted = Boolean(opts && opts.muted);
+        const muteBtn = canControlMute(srcInfo)
+            ? `<button type="button" class="stream-ctrl-btn stream-ctrl-icon ${isMuted ? 'is-muted' : ''}" data-stream-mute-btn="${mediaId}" title="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-label="${isMuted ? 'Activar sonido' : 'Silenciar'}" aria-pressed="${isMuted ? 'true' : 'false'}" onclick="window.toggleStreamMute('${mediaId}', this)">${isMuted ? ICON_SVG.muted : ICON_SVG.unmuted}</button>`
             : '';
 
         const hasOfficial = Boolean(match.oficial_sets && String(match.oficial_sets).trim() !== '');
@@ -426,7 +526,7 @@
                 ${metaHtml}
                 <div class="stream-player-controls">
                     ${pipOrCompactBtn}
-                    ${fsBtn}
+                    ${muteBtn}
                     <a href="${escapeHtml(srcInfo.rawUrl)}" target="_blank" rel="noopener noreferrer" class="stream-ctrl-btn stream-ctrl-icon" title="Abrir en web/app original" aria-label="Abrir enlace original">${ICON_SVG.ext}</a>
                     <button type="button" class="stream-ctrl-btn stream-ctrl-icon close" title="Cerrar reproductor" aria-label="Cerrar reproductor" onclick="window.closeStreamPlayer()">${ICON_SVG.close}</button>
                 </div>
@@ -471,6 +571,7 @@
         state.mode = null;
         state.minimized = false;
         state.muted = false;
+        state.muteToggledByUser = false;
         state.autoStarted = false;
         refreshAllStreamButtons();
     };
@@ -547,6 +648,7 @@
         state.inlineSlot = slot;
         state.minimized = false;
         state.muted = isMuted;
+        state.muteToggledByUser = false;
         state.autoStarted = isAutoPlay;
 
         if (!isAutoPlay && initialInfo.needsResolve && !shouldOpenDirectExternal(match, initialInfo)) {
@@ -573,6 +675,7 @@
 
         slot.innerHTML = buildPlayerCardHtml(match, srcInfo, 'inline', { muted: isMuted });
         slot.style.display = 'block';
+        bindIframeMuteSync(slot, `vcv-stream-media-${match.id_partido}`, srcInfo);
         refreshAllStreamButtons();
 
         if (!skipScroll) {
@@ -707,6 +810,8 @@
         state.activeMatchId = String(matchId);
         state.mode = 'floating';
         state.minimized = false;
+        state.muted = false;
+        state.muteToggledByUser = false;
 
         const srcInfo = await resolveStreamSourceAsync(match.streaming);
         if (state.activeMatchId !== String(matchId) || state.mode !== 'floating') return;
@@ -714,8 +819,9 @@
         const container = document.createElement('div');
         container.id = 'vcvFloatingPlayer';
         container.className = 'vcv-floating-stream-wrap';
-        container.innerHTML = buildPlayerCardHtml(match, srcInfo, 'floating');
+        container.innerHTML = buildPlayerCardHtml(match, srcInfo, 'floating', { muted: false });
         document.body.appendChild(container);
+        bindIframeMuteSync(container, 'vcv-stream-media-floating', srcInfo);
         attachDragToFloating(container);
         refreshAllStreamButtons();
     };

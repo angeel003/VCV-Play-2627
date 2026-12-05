@@ -1925,6 +1925,11 @@ html {
         border-color: rgba(231, 76, 60, 0.45);
         color: #ff8a95;
     }
+    .stream-ctrl-btn.is-muted {
+        background: rgba(243, 156, 18, 0.24);
+        border-color: rgba(243, 156, 18, 0.55);
+        color: #f8c471;
+    }
     .stream-player-body {
         width: 100%;
         background: #000;
