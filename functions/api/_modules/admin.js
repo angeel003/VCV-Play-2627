@@ -12,7 +12,7 @@ import {
     deduplicateEntityRows,
     ensureSingleEntityRow
 } from './shared.js';
-import { notifyAdminsPush, getLunesSemanaClave } from './push.js';
+import { notifyAdminsPush, getLunesSemanaClave, crearNotificacion, broadcastPushToAll } from './push.js';
 
 async function ensureUsuarioAliasSchema(db) {
     try {
@@ -406,7 +406,8 @@ export async function handleAdmin(action, ctx) {
         const { mode } = body; // 'UNFREEZE', 'FREEZE', o 'AUTO'
         const user = await getAuthUser();
         if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
-        const adminCheck = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE "Usuario" = ?').bind(usuario).first();
+        const canonicalAdminUser = user.Usuario || usuario;
+        const adminCheck = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(canonicalAdminUser).first();
         if (!adminCheck || adminCheck["Admin Web"] !== "X") return jsonResponse({ status: 'error', message: 'No tienes permisos de administrador.' }, 403);
 
         if (mode === 'AUTO' || !mode) {
@@ -421,17 +422,21 @@ export async function handleAdmin(action, ctx) {
             expireDate.setUTCDate(expireDate.getUTCDate() + daysUntilTuesday);
             expireDate.setUTCHours(0, 0, 0, 0);
 
+            const nowMs = Date.now();
             const overrideData = JSON.stringify({
                 mode: mode,
-                set_by: usuario,
-                set_at: Date.now(),
+                set_by: canonicalAdminUser,
+                set_at: nowMs,
                 expires_at: expireDate.getTime()
             });
-            await db.prepare("INSERT OR REPLACE INTO Cache_App (clave, valor) VALUES ('FREEZE_OVERRIDE', ?)").bind(overrideData).run();
+            await db.prepare("INSERT OR REPLACE INTO Cache_App (clave, valor, timestamp) VALUES ('FREEZE_OVERRIDE', ?, ?)").bind(overrideData, nowMs).run();
         }
 
         // Limpiar caché de clasificaciones para que el cambio surta efecto de inmediato
         try { await db.prepare("DELETE FROM Cache_App WHERE clave LIKE 'userPointsInLiga%' OR clave LIKE 'statsLigas%'").run(); } catch(e) {}
+        if (typeof ctx.invalidateIsolateCache === 'function') {
+            ctx.invalidateIsolateCache();
+        }
 
         if (mode === 'UNFREEZE') {
             const lunesClave = getLunesSemanaClave(new Date());
@@ -447,16 +452,23 @@ export async function handleAdmin(action, ctx) {
 
             const titUnfreeze = '🏆 ¡Rankings y Clasificaciones Descongelados!';
             const msgUnfreeze = 'Ya se han actualizado todas las clasificaciones con los puntos definitivos de la jornada. ¡Comprueba tu posición en la tabla!';
-            await crearNotificacion(db, {
-                titulo: titUnfreeze,
-                mensaje: msgUnfreeze,
-                tipo: 'Aviso',
-                importancia: 'ALTA',
-                visibilidad: 'MOSTRAR',
-                activa: 1
-            });
+            const crearNotifFn = ctx.crearNotificacion || crearNotificacion;
+            const broadcastFn = ctx.broadcastPushToAll || broadcastPushToAll;
 
-            const pushPromise = broadcastPushToAll(db, env, {
+            try {
+                await crearNotifFn(db, {
+                    titulo: titUnfreeze,
+                    mensaje: msgUnfreeze,
+                    tipo: 'Aviso',
+                    importancia: 'ALTA',
+                    visibilidad: 'MOSTRAR',
+                    activa: 1
+                });
+            } catch(e) {
+                console.warn('Error creando notificación unfreeze:', e);
+            }
+
+            const pushPromise = broadcastFn(db, env, {
                 title: titUnfreeze,
                 body: msgUnfreeze,
                 url: '/?tab=clasificaciones',
