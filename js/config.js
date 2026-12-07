@@ -2,7 +2,7 @@
 // CONFIGURACIÓN GLOBAL, ESTADO Y UTILIDADES
 // ==================================================================
 
-window._imgCacheBust = '20261203_v1';
+window._imgCacheBust = '20261207_v1';
 
 // Helper global para renderizar iconos Lucide de forma acotada a un contenedor
 window.renderLucideIcons = function(root) {
