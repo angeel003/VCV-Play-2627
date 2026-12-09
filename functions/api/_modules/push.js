@@ -670,14 +670,16 @@ export async function getNotificacionesPublicas(db, env = null, context = null, 
     }
 }
 
-export async function procesarRecordatorioMvp1Hora(db, env, body = {}, subs = [], insMap = {}, sentSet = new Set(), soloAdmin = false, nowMadrid = '', partidosById = null) {
+export async function procesarRecordatorioMvp1Hora(db, env, body = {}, subs = [], insMap = {}, sentSet = new Set(), soloAdmin = false, nowMadrid = '', partidosById = null, preloadedRoList = null) {
     let totalEnviadosMvp = 0;
     let detalleMvp = [];
     const now = Date.now();
     const ignorarFiltros = Boolean(body.ignorar_filtros_prueba || body.forzar_partido_id);
 
     try {
-        const { results: roList } = await db.prepare('SELECT "ID Partido" as id_partido, mvp_cierre_votacion_ts, mvp_publicacion_ts, mvp_visible, mvp_candidatos, mvp_oficial FROM "Resultados_Oficiales" WHERE "mvp_visible" = 1 AND LENGTH("mvp_candidatos") > 5 AND "mvp_cierre_votacion_ts" > 0').all();
+        const roList = Array.isArray(preloadedRoList)
+            ? preloadedRoList
+            : ((await db.prepare('SELECT "ID Partido" as id_partido, mvp_cierre_votacion_ts, mvp_publicacion_ts, mvp_visible, mvp_candidatos, mvp_oficial FROM "Resultados_Oficiales" WHERE "mvp_visible" = 1 AND LENGTH("mvp_candidatos") > 5 AND "mvp_cierre_votacion_ts" > 0').all())?.results || []);
 
         if (!roList || roList.length === 0) return { totalEnviadosMvp: 0, detalleMvp: [] };
 
@@ -1207,22 +1209,41 @@ export async function handlePush(action, ctx) {
         const margenMinutos = parseInt(body.margen_minutos) || 121;
         const maxTs = now + (margenMinutos * 60 * 1000);
         const minTs = now + (45 * 60 * 1000);
+        const dMadridNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Madrid" }));
+        const diaSemanaMadrid = dMadridNow.getDay(); // 0=Dom, 1=Lun, 5=Vie, 6=Sab
+        const horaMadridNow = dMadridNow.getHours();
+        const fechaHoyClave = `${dMadridNow.getFullYear()}_${String(dMadridNow.getMonth() + 1).padStart(2, '0')}_${String(dMadridNow.getDate()).padStart(2, '0')}`;
+        const claveViernesCache = 'NOTIF_VIERNES_ENVIADO_' + fechaHoyClave;
+        const claveResSync = 'AUTO_RESULTS_SYNC_' + fechaHoyClave;
 
-        const [rowModo, rawPartidosRes, subsRes] = await Promise.all([
-            (body.solo_admin === undefined)
-                ? db.prepare("SELECT valor FROM Cache_App WHERE clave = 'NOTIF_SOLO_ADMIN'").first().catch(() => null)
-                : Promise.resolve(null),
+        const shouldRunMvp1h = action === 'cron_recordatorio_mvp_1hora' || (action === 'cron_recordatorio_2horas' && !body.forzar_partido_id);
+        const shouldRunViernes = action === 'cron_resumen_viernes' || (action === 'cron_recordatorio_2horas' && !body.forzar_partido_id);
+        const forzarViernes = Boolean(body.forzar_viernes || action === 'cron_resumen_viernes');
+        const ignorarFiltros = Boolean(body.ignorar_filtros_prueba || body.forzar_partido_id);
+        const viernesCandidato = shouldRunViernes && ((diaSemanaMadrid === 5 && horaMadridNow >= 18) || forzarViernes);
+        const forzarResultados = Boolean(body.forzar_resultados_sync);
+
+        const cacheKeys = ['LAST_ACTAS_SYNC_TS'];
+        if (body.solo_admin === undefined) cacheKeys.push('NOTIF_SOLO_ADMIN');
+        if (viernesCandidato && !forzarViernes && !ignorarFiltros) cacheKeys.push(claveViernesCache);
+        if (horaMadridNow === 0 && !body.forzar_partido_id && !forzarResultados) cacheKeys.push(claveResSync);
+        const cachePlaceholders = cacheKeys.map(() => '?').join(', ');
+
+        // Ola 1 ligera: solo Cache_App puntual, Ajustes y candidatos MVP si aplica (evita leer Porras/Logs en ticks vacíos)
+        const [cacheRowsRes, rawPartidosRes, mvpRoRes] = await Promise.all([
+            db.prepare(`SELECT clave, valor, timestamp FROM Cache_App WHERE clave IN (${cachePlaceholders})`).bind(...cacheKeys).all().catch(() => ({ results: [] })),
             db.prepare('SELECT * FROM "Ajustes"').all(),
-            db.prepare('SELECT * FROM "Suscripciones_Push_Dispositivos" WHERE LENGTH("Suscripcion_JSON") > 20').all()
-                .catch(async (err) => {
-                    if (isSchemaMissingErr(err)) {
-                        await ensureSuscripcionesPushSchema(db);
-                        return db.prepare('SELECT * FROM "Suscripciones_Push_Dispositivos" WHERE LENGTH("Suscripcion_JSON") > 20').all();
-                    }
-                    throw err;
-                })
+            shouldRunMvp1h
+                ? db.prepare('SELECT "ID Partido" as id_partido, mvp_cierre_votacion_ts, mvp_publicacion_ts, mvp_visible, mvp_candidatos, mvp_oficial FROM "Resultados_Oficiales" WHERE "mvp_visible" = 1 AND LENGTH("mvp_candidatos") > 5 AND "mvp_cierre_votacion_ts" > 0').all().catch(() => ({ results: [] }))
+                : Promise.resolve({ results: [] })
         ]);
 
+        const cacheMap = {};
+        for (const cr of (cacheRowsRes && cacheRowsRes.results) || []) {
+            if (cr && cr.clave) cacheMap[cr.clave] = cr;
+        }
+
+        const rowModo = cacheMap['NOTIF_SOLO_ADMIN'] || null;
         let soloAdmin = true;
         if (rowModo && rowModo.valor !== undefined) {
             soloAdmin = (rowModo.valor === 'SI' || rowModo.valor === '1' || rowModo.valor === 'true');
@@ -1246,252 +1267,311 @@ export async function handlePush(action, ctx) {
             }
         }
 
-        const subs = (subsRes && subsRes.results) || [];
-        if (subs.length === 0) {
-            return jsonResponse({
-                status: 'success',
-                message: 'No hay usuarios suscritos a notificaciones Push.',
-                partidos_encontrados: partidosObjetivo.length,
-                enviados: 0,
-                solo_admin: soloAdmin
+        const roList = (mvpRoRes && mvpRoRes.results) || [];
+        const eligibleMvpRos = [];
+        if (shouldRunMvp1h && roList.length > 0) {
+            for (const ro of roList) {
+                if (ro.mvp_oficial && String(ro.mvp_oficial).trim() !== '') continue;
+                const idPart = ro.id_partido;
+                const cierreTs = parseInt(ro.mvp_cierre_votacion_ts) || 0;
+                if (cierreTs <= 0) continue;
+                const diffMs = cierreTs - now;
+                const enVentana1Hora = (diffMs <= 65 * 60 * 1000 && diffMs >= 5 * 60 * 1000);
+                const forzarEstePartido = body.forzar_partido_id && (String(body.forzar_partido_id).trim() === String(idPart).trim());
+                if (enVentana1Hora || forzarEstePartido) {
+                    eligibleMvpRos.push(ro);
+                }
+            }
+        }
+
+        let partidosFinde = [];
+        if (viernesCandidato) {
+            const minFindeTs = now - (6 * 60 * 60 * 1000);
+            const maxFindeTs = now + (60 * 60 * 60 * 1000);
+            partidosFinde = partidos.filter(p => {
+                if (!p.timestamp) return false;
+                if (p.timestamp < minFindeTs || p.timestamp > maxFindeTs) return false;
+                if (p.estado === 'FINALIZADO' || p.estado === 'CERRADO' || (p.oficial_sets && String(p.oficial_sets).trim() !== '')) return false;
+                return true;
             });
         }
 
-        const [permRes, insRes, porrasRes, recentLogsRes, ligasRes, ligasEqRes] = await Promise.all([
-            db.prepare('SELECT * FROM "Permisos_Equipos"').all(),
-            db.prepare('SELECT "Usuario", "Admin Web" FROM "Insignias"').all(),
-            db.prepare('SELECT "Usuario", "ID Partido", "Sets" FROM "Porras"').all(),
-            db.prepare('SELECT Usuario, Tipo FROM "Log_Notificaciones" WHERE "Estado" = \'ENVIADO\'').all().catch(() => ({ results: [] })),
-            db.prepare('SELECT * FROM "Ligas"').all().catch(() => ({ results: [] })),
-            db.prepare('SELECT * FROM "Ligas_Equipos"').all().catch(() => ({ results: [] }))
-        ]);
-
-        const permRows = (permRes && permRes.results) || [];
-        const permMap = {};
-        const clubTeams = new Set();
-        if (permRows.length > 0) {
-            Object.keys(permRows[0]).forEach(k => {
-                if (k !== 'Jugador' && k !== 'id') clubTeams.add(k);
-            });
-        }
-        for (const pr of permRows) permMap[pr.Jugador] = pr;
-
-        const ligasEqMap = {};
-        for (const row of (ligasEqRes && ligasEqRes.results) || []) {
-            const lName = row.Liga;
-            const s = new Set();
-            for (const col in row) {
-                if (col !== 'Liga' && col !== 'id') {
-                    clubTeams.add(col);
-                    if (row[col] && row[col].toString().toUpperCase() === 'X') {
-                        s.add(col);
-                    }
-                }
-            }
-            if (lName) ligasEqMap[lName] = s;
-        }
-        const userLigasMap = {};
-        for (const row of (ligasRes && ligasRes.results) || []) {
-            if (!row.Jugador) continue;
-            const list = [];
-            for (const col in row) {
-                if (col !== 'Jugador' && col !== 'id' && row[col] && row[col].toString().toUpperCase() === 'X') {
-                    list.push(col);
-                }
-            }
-            userLigasMap[String(row.Jugador).trim().toLowerCase()] = list;
-        }
-        const isDerbyInUserLeagues = (userName, eq1, eq2) => {
-            const uLigas = userLigasMap[String(userName || '').trim().toLowerCase()] || [];
-            for (const lName of uLigas) {
-                const eqSet = ligasEqMap[lName];
-                if (eqSet && eqSet.has(eq1) && eqSet.has(eq2)) return true;
-            }
-            return false;
-        };
-
-        const insMap = {};
-        for (const ir of (insRes && insRes.results) || []) insMap[ir.Usuario] = ir;
-
-        const porrasMap = {};
-        for (const po of (porrasRes && porrasRes.results) || []) porrasMap[`${po.Usuario}_${po["ID Partido"]}`] = po;
-
-        const sentSet = new Set(((recentLogsRes && recentLogsRes.results) || []).map(l => `${l.Usuario}_${l.Tipo}`));
+        const needs2h = partidosObjetivo.length > 0;
+        const needsMvp1h = eligibleMvpRos.length > 0;
+        const needsViernes = viernesCandidato && (forzarViernes || ignorarFiltros || !cacheMap[claveViernesCache]) && (partidosFinde.length > 0 || forzarViernes);
+        const needsAnyPush = needs2h || needsMvp1h || needsViernes;
 
         let totalEnviados = 0;
         let detalleEnvios = [];
         const motivosOmision = [];
         const erroresCron = [];
-        const ignorarFiltros = Boolean(body.ignorar_filtros_prueba || body.forzar_partido_id);
-        const nowMadrid = new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
-        const pushTasks2h = [];
+        let mvpRes = { totalEnviadosMvp: 0, detalleMvp: [] };
+        let resumenViernesRes = { totalEnviadosViernes: 0, detalleViernes: [] };
+        let noSubsEarly = false;
 
-        try {
-        for (const p of partidosObjetivo) {
-            const loc = p.equipo_local;
-            const riv = p.rival;
-            const tipoLog = `2HORAS_${p.id_partido}`;
-            const isClubLoc = clubTeams.has(loc);
-            const isClubRiv = clubTeams.has(riv);
-
-            for (const subRow of subs) {
-                const u = subRow.Usuario;
-                const userIns = insMap[u] || {};
-                const isUserAdmin = (userIns["Admin Web"] === "X");
-
-                if (soloAdmin && !isUserAdmin) {
-                    continue;
-                }
-
-                if (!ignorarFiltros && sentSet.has(`${u}_${tipoLog}`)) {
-                    motivosOmision.push(`@${u}: ya se le envió hoy el recordatorio de ${p.id_partido}`);
-                    continue;
-                }
-
-                const uPerm = permMap[u] || {};
-                const realLocPerm = Boolean(uPerm[loc] && uPerm[loc].toString().toUpperCase() === 'X');
-                const realRivPerm = Boolean(uPerm[riv] && uPerm[riv].toString().toUpperCase() === 'X');
-
-                if (!isUserAdmin && !realLocPerm && !realRivPerm) {
-                    continue;
-                }
-
-                const isDerby = isDerbyInUserLeagues(u, loc, riv);
-
-                let userEqCfg = null;
-                if (subRow.Equipos_Permitidos) {
-                    try { userEqCfg = JSON.parse(subRow.Equipos_Permitidos); } catch(e) {}
-                }
-
-                const getTeamSetting = (teamName) => {
-                    if (!userEqCfg || typeof userEqCfg !== 'object') return { activo: true, solo_olvidos: false };
-                    if (Array.isArray(userEqCfg)) {
-                        return { activo: userEqCfg.length === 0 || userEqCfg.includes(teamName), solo_olvidos: false };
+        if (needsAnyPush) {
+            const subsRes = await db.prepare('SELECT * FROM "Suscripciones_Push_Dispositivos" WHERE LENGTH("Suscripcion_JSON") > 20').all()
+                .catch(async (err) => {
+                    if (isSchemaMissingErr(err)) {
+                        await ensureSuscripcionesPushSchema(db);
+                        return db.prepare('SELECT * FROM "Suscripciones_Push_Dispositivos" WHERE LENGTH("Suscripcion_JSON") > 20').all();
                     }
-                    const val = userEqCfg[teamName];
-                    if (val === undefined) return { activo: true, solo_olvidos: false };
-                    if (typeof val === 'object') return { activo: val.activo !== false, solo_olvidos: Boolean(val.solo_olvidos) };
-                    return { activo: Boolean(val), solo_olvidos: false };
-                };
+                    throw err;
+                });
+            const subs = (subsRes && subsRes.results) || [];
 
-                const appliesLoc = realLocPerm || (isUserAdmin && isClubLoc);
-                const appliesRiv = realRivPerm || (isUserAdmin && isClubRiv);
+            if (subs.length === 0) {
+                noSubsEarly = true;
+            } else {
+                const needTeamAndPorras = needs2h || needsViernes;
+                const targetMatchIds = needTeamAndPorras
+                    ? Array.from(new Set([
+                        ...partidosObjetivo.map(p => p.id_partido),
+                        ...(needsViernes ? partidosFinde.map(p => p.id_partido) : [])
+                    ])).filter(Boolean)
+                    : [];
+                const porrasPlaceholders = targetMatchIds.map(() => '?').join(', ');
 
-                const locCfg = appliesLoc ? getTeamSetting(loc) : { activo: false, solo_olvidos: false };
-                const rivCfg = appliesRiv ? getTeamSetting(riv) : { activo: false, solo_olvidos: false };
+                const [permRes, insRes, porrasRes, recentLogsRes, ligasRes, ligasEqRes] = await Promise.all([
+                    needTeamAndPorras ? db.prepare('SELECT * FROM "Permisos_Equipos"').all() : Promise.resolve({ results: [] }),
+                    db.prepare('SELECT "Usuario", "Admin Web" FROM "Insignias"').all(),
+                    (needTeamAndPorras && targetMatchIds.length > 0)
+                        ? db.prepare(`SELECT "Usuario", "ID Partido", "Sets" FROM "Porras" WHERE "ID Partido" IN (${porrasPlaceholders})`).bind(...targetMatchIds).all()
+                        : Promise.resolve({ results: [] }),
+                    db.prepare('SELECT Usuario, Tipo FROM "Log_Notificaciones" WHERE "Estado" = \'ENVIADO\'').all().catch(() => ({ results: [] })),
+                    needTeamAndPorras ? db.prepare('SELECT * FROM "Ligas"').all().catch(() => ({ results: [] })) : Promise.resolve({ results: [] }),
+                    needTeamAndPorras ? db.prepare('SELECT * FROM "Ligas_Equipos"').all().catch(() => ({ results: [] })) : Promise.resolve({ results: [] })
+                ]);
 
-                if ((appliesLoc || appliesRiv) && !locCfg.activo && !rivCfg.activo) {
-                    continue;
+                const permRows = (permRes && permRes.results) || [];
+                const permMap = {};
+                const clubTeams = new Set();
+                if (permRows.length > 0) {
+                    Object.keys(permRows[0]).forEach(k => {
+                        if (k !== 'Jugador' && k !== 'id') clubTeams.add(k);
+                    });
                 }
+                for (const pr of permRows) permMap[pr.Jugador] = pr;
 
-                const userPred = porrasMap[`${u}_${p.id_partido}`];
-                const hasPredicted = Boolean(userPred && userPred.Sets);
-
-                const shouldSkipPredicted = (
-                    (!locCfg.activo || locCfg.solo_olvidos) &&
-                    (!rivCfg.activo || rivCfg.solo_olvidos)
-                );
-
-                if (!ignorarFiltros && shouldSkipPredicted && hasPredicted) {
-                    motivosOmision.push(`@${u}: ya tiene predicción para ${p.id_partido} y tiene activo 'Solo si aún no tengo predicción'`);
-                    continue;
-                }
-
-                let subObj;
-                try { subObj = JSON.parse(subRow.Suscripcion_JSON); } catch(e) { continue; }
-
-                const horaMatchStr = formatMadridClock(p.timestamp, 'las ');
-                const horaSuffix = horaMatchStr ? ` (a ${horaMatchStr})` : '';
-                const title = isDerby ? `🏐 ¡Derbi VCV en 2 horas!` : `🏐 ¡Tu partido empieza en 2 horas!`;
-                const bodyNotif = isDerby
-                    ? (hasPredicted
-                        ? `Tu predicción (${userPred.Sets}): Derbi ${loc} vs ${riv}${horaSuffix}. ¡A punto de comenzar!`
-                        : `⚠️ ¡Derbi entre tus equipos ${loc} vs ${riv}${horaSuffix}! Entra a hacer tu predicción antes de que empiece.`)
-                    : (hasPredicted
-                        ? `Tu predicción (${userPred.Sets}): ${loc} vs ${riv}${horaSuffix}. ¡A punto de comenzar!`
-                        : `⚠️ ¡Aún no tienes predicción para el ${loc} vs ${riv}${horaSuffix}! Entra antes de que empiece.`);
-
-                pushTasks2h.push({
-                    u,
-                    endpoint: subRow.Endpoint,
-                    id_partido: p.id_partido,
-                    tipoLog,
-                    title,
-                    bodyNotif,
-                    subObj,
-                    payload: {
-                        title,
-                        body: bodyNotif,
-                        data: {
-                            url: `/?partido=${p.id_partido}`,
-                            id_partido: p.id_partido,
-                            local_times: (p.timestamp && horaMatchStr) ? [{ ts: p.timestamp, fallback: horaMatchStr }] : []
+                const ligasEqMap = {};
+                for (const row of (ligasEqRes && ligasEqRes.results) || []) {
+                    const lName = row.Liga;
+                    const s = new Set();
+                    for (const col in row) {
+                        if (col !== 'Liga' && col !== 'id') {
+                            clubTeams.add(col);
+                            if (row[col] && row[col].toString().toUpperCase() === 'X') {
+                                s.add(col);
+                            }
                         }
                     }
-                });
+                    if (lName) ligasEqMap[lName] = s;
+                }
+                const userLigasMap = {};
+                for (const row of (ligasRes && ligasRes.results) || []) {
+                    if (!row.Jugador) continue;
+                    const list = [];
+                    for (const col in row) {
+                        if (col !== 'Jugador' && col !== 'id' && row[col] && row[col].toString().toUpperCase() === 'X') {
+                            list.push(col);
+                        }
+                    }
+                    userLigasMap[String(row.Jugador).trim().toLowerCase()] = list;
+                }
+                const isDerbyInUserLeagues = (userName, eq1, eq2) => {
+                    const uLigas = userLigasMap[String(userName || '').trim().toLowerCase()] || [];
+                    for (const lName of uLigas) {
+                        const eqSet = ligasEqMap[lName];
+                        if (eqSet && eqSet.has(eq1) && eqSet.has(eq2)) return true;
+                    }
+                    return false;
+                };
+
+                const insMap = {};
+                for (const ir of (insRes && insRes.results) || []) insMap[ir.Usuario] = ir;
+
+                const porrasMap = {};
+                for (const po of (porrasRes && porrasRes.results) || []) porrasMap[`${po.Usuario}_${po["ID Partido"]}`] = po;
+
+                const sentSet = new Set(((recentLogsRes && recentLogsRes.results) || []).map(l => `${l.Usuario}_${l.Tipo}`));
+                const nowMadrid = new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
+
+                if (needs2h) {
+                    const pushTasks2h = [];
+                    try {
+                    for (const p of partidosObjetivo) {
+                        const loc = p.equipo_local;
+                        const riv = p.rival;
+                        const tipoLog = `2HORAS_${p.id_partido}`;
+                        const isClubLoc = clubTeams.has(loc);
+                        const isClubRiv = clubTeams.has(riv);
+
+                        for (const subRow of subs) {
+                            const u = subRow.Usuario;
+                            const userIns = insMap[u] || {};
+                            const isUserAdmin = (userIns["Admin Web"] === "X");
+
+                            if (soloAdmin && !isUserAdmin) {
+                                continue;
+                            }
+
+                            if (!ignorarFiltros && sentSet.has(`${u}_${tipoLog}`)) {
+                                motivosOmision.push(`@${u}: ya se le envió hoy el recordatorio de ${p.id_partido}`);
+                                continue;
+                            }
+
+                            const uPerm = permMap[u] || {};
+                            const realLocPerm = Boolean(uPerm[loc] && uPerm[loc].toString().toUpperCase() === 'X');
+                            const realRivPerm = Boolean(uPerm[riv] && uPerm[riv].toString().toUpperCase() === 'X');
+
+                            if (!isUserAdmin && !realLocPerm && !realRivPerm) {
+                                continue;
+                            }
+
+                            const isDerby = isDerbyInUserLeagues(u, loc, riv);
+
+                            let userEqCfg = null;
+                            if (subRow.Equipos_Permitidos) {
+                                try { userEqCfg = JSON.parse(subRow.Equipos_Permitidos); } catch(e) {}
+                            }
+
+                            const getTeamSetting = (teamName) => {
+                                if (!userEqCfg || typeof userEqCfg !== 'object') return { activo: true, solo_olvidos: false };
+                                if (Array.isArray(userEqCfg)) {
+                                    return { activo: userEqCfg.length === 0 || userEqCfg.includes(teamName), solo_olvidos: false };
+                                }
+                                const val = userEqCfg[teamName];
+                                if (val === undefined) return { activo: true, solo_olvidos: false };
+                                if (typeof val === 'object') return { activo: val.activo !== false, solo_olvidos: Boolean(val.solo_olvidos) };
+                                return { activo: Boolean(val), solo_olvidos: false };
+                            };
+
+                            const appliesLoc = realLocPerm || (isUserAdmin && isClubLoc);
+                            const appliesRiv = realRivPerm || (isUserAdmin && isClubRiv);
+
+                            const locCfg = appliesLoc ? getTeamSetting(loc) : { activo: false, solo_olvidos: false };
+                            const rivCfg = appliesRiv ? getTeamSetting(riv) : { activo: false, solo_olvidos: false };
+
+                            if ((appliesLoc || appliesRiv) && !locCfg.activo && !rivCfg.activo) {
+                                continue;
+                            }
+
+                            const userPred = porrasMap[`${u}_${p.id_partido}`];
+                            const hasPredicted = Boolean(userPred && userPred.Sets);
+
+                            const shouldSkipPredicted = (
+                                (!locCfg.activo || locCfg.solo_olvidos) &&
+                                (!rivCfg.activo || rivCfg.solo_olvidos)
+                            );
+
+                            if (!ignorarFiltros && shouldSkipPredicted && hasPredicted) {
+                                motivosOmision.push(`@${u}: ya tiene predicción para ${p.id_partido} y tiene activo 'Solo si aún no tengo predicción'`);
+                                continue;
+                            }
+
+                            let subObj;
+                            try { subObj = JSON.parse(subRow.Suscripcion_JSON); } catch(e) { continue; }
+
+                            const horaMatchStr = formatMadridClock(p.timestamp, 'las ');
+                            const horaSuffix = horaMatchStr ? ` (a ${horaMatchStr})` : '';
+                            const title = isDerby ? `🏐 ¡Derbi VCV en 2 horas!` : `🏐 ¡Tu partido empieza en 2 horas!`;
+                            const bodyNotif = isDerby
+                                ? (hasPredicted
+                                    ? `Tu predicción (${userPred.Sets}): Derbi ${loc} vs ${riv}${horaSuffix}. ¡A punto de comenzar!`
+                                    : `⚠️ ¡Derbi entre tus equipos ${loc} vs ${riv}${horaSuffix}! Entra a hacer tu predicción antes de que empiece.`)
+                                : (hasPredicted
+                                    ? `Tu predicción (${userPred.Sets}): ${loc} vs ${riv}${horaSuffix}. ¡A punto de comenzar!`
+                                    : `⚠️ ¡Aún no tienes predicción para el ${loc} vs ${riv}${horaSuffix}! Entra antes de que empiece.`);
+
+                            pushTasks2h.push({
+                                u,
+                                endpoint: subRow.Endpoint,
+                                id_partido: p.id_partido,
+                                tipoLog,
+                                title,
+                                bodyNotif,
+                                subObj,
+                                payload: {
+                                    title,
+                                    body: bodyNotif,
+                                    data: {
+                                        url: `/?partido=${p.id_partido}`,
+                                        id_partido: p.id_partido,
+                                        local_times: (p.timestamp && horaMatchStr) ? [{ ts: p.timestamp, fallback: horaMatchStr }] : []
+                                    }
+                                }
+                            });
+                        }
+                    }
+
+                    if (pushTasks2h.length > 0) {
+                        const logStmts2h = [];
+                        const expiredEndpoints2h = [];
+                        await runInChunks(pushTasks2h, 10, async (t) => {
+                            const pushRes = await sendWebPushNotification(t.subObj, t.payload, env);
+                            logStmts2h.push(
+                                db.prepare('INSERT INTO "Log_Notificaciones" ("Usuario", "Tipo", "Titulo", "Mensaje", "Fecha", "Estado") VALUES (?, ?, ?, ?, ?, ?)')
+                                    .bind(t.u, t.tipoLog, t.title, t.bodyNotif, nowMadrid, pushRes.success ? 'ENVIADO' : `FALLIDO (${pushRes.status || pushRes.error})`)
+                            );
+                            if (pushRes.success) {
+                                totalEnviados++;
+                                sentSet.add(`${t.u}_${t.tipoLog}`);
+                                detalleEnvios.push({ usuario: t.u, partido: t.id_partido, estado: 'ENVIADO' });
+                            } else {
+                                if (pushRes.isExpired && t.endpoint) expiredEndpoints2h.push(t.endpoint);
+                                detalleEnvios.push({ usuario: t.u, partido: t.id_partido, estado: 'FALLIDO', error: pushRes.error });
+                            }
+                        });
+                        await writePushLogsAndCleanup(db, logStmts2h, expiredEndpoints2h);
+                    }
+                    } catch (err2h) {
+                        console.error('Error en bloque 2HORAS:', err2h);
+                        erroresCron.push('2horas: ' + (err2h && err2h.message ? err2h.message : String(err2h)));
+                    }
+                }
+
+                const [mvpResOut, resumenViernesResOut] = await Promise.all([
+                    needsMvp1h
+                        ? procesarRecordatorioMvp1Hora(db, env, body, subs, insMap, sentSet, soloAdmin, nowMadrid, partidosById, eligibleMvpRos)
+                            .catch(err => {
+                                console.error('Error en mvp1h:', err);
+                                erroresCron.push('mvp1h: ' + (err && err.message ? err.message : String(err)));
+                                return { totalEnviadosMvp: 0, detalleMvp: [] };
+                            })
+                        : Promise.resolve({ totalEnviadosMvp: 0, detalleMvp: [] }),
+                    needsViernes
+                        ? procesarResumenViernes(db, env, body, subs, insMap, sentSet, soloAdmin, nowMadrid, permMap, clubTeams, partidos, porrasMap)
+                            .catch(err => {
+                                console.error('Error en viernes:', err);
+                                erroresCron.push('viernes: ' + (err && err.message ? err.message : String(err)));
+                                return { totalEnviadosViernes: 0, detalleViernes: [] };
+                            })
+                        : Promise.resolve({ totalEnviadosViernes: 0, detalleViernes: [] })
+                ]);
+                mvpRes = mvpResOut;
+                resumenViernesRes = resumenViernesResOut;
+                totalEnviados += mvpRes.totalEnviadosMvp + resumenViernesRes.totalEnviadosViernes;
+                if (mvpRes.detalleMvp && mvpRes.detalleMvp.length > 0) {
+                    detalleEnvios = detalleEnvios.concat(mvpRes.detalleMvp);
+                }
+                if (resumenViernesRes.detalleViernes && resumenViernesRes.detalleViernes.length > 0) {
+                    detalleEnvios = detalleEnvios.concat(resumenViernesRes.detalleViernes);
+                }
             }
         }
 
-        if (pushTasks2h.length > 0) {
-            const logStmts2h = [];
-            const expiredEndpoints2h = [];
-            await runInChunks(pushTasks2h, 10, async (t) => {
-                const pushRes = await sendWebPushNotification(t.subObj, t.payload, env);
-                logStmts2h.push(
-                    db.prepare('INSERT INTO "Log_Notificaciones" ("Usuario", "Tipo", "Titulo", "Mensaje", "Fecha", "Estado") VALUES (?, ?, ?, ?, ?, ?)')
-                        .bind(t.u, t.tipoLog, t.title, t.bodyNotif, nowMadrid, pushRes.success ? 'ENVIADO' : `FALLIDO (${pushRes.status || pushRes.error})`)
-                );
-                if (pushRes.success) {
-                    totalEnviados++;
-                    sentSet.add(`${t.u}_${t.tipoLog}`);
-                    detalleEnvios.push({ usuario: t.u, partido: t.id_partido, estado: 'ENVIADO' });
-                } else {
-                    if (pushRes.isExpired && t.endpoint) expiredEndpoints2h.push(t.endpoint);
-                    detalleEnvios.push({ usuario: t.u, partido: t.id_partido, estado: 'FALLIDO', error: pushRes.error });
-                }
-            });
-            await writePushLogsAndCleanup(db, logStmts2h, expiredEndpoints2h);
-        }
-        } catch (err2h) {
-            console.error('Error en bloque 2HORAS:', err2h);
-            erroresCron.push('2horas: ' + (err2h && err2h.message ? err2h.message : String(err2h)));
-        }
-
-        const shouldRunMvp1h = action === 'cron_recordatorio_mvp_1hora' || (action === 'cron_recordatorio_2horas' && !body.forzar_partido_id);
-        const shouldRunViernes = action === 'cron_resumen_viernes' || (action === 'cron_recordatorio_2horas' && !body.forzar_partido_id);
-
-        const [mvpRes, resumenViernesRes] = await Promise.all([
-            shouldRunMvp1h
-                ? procesarRecordatorioMvp1Hora(db, env, body, subs, insMap, sentSet, soloAdmin, nowMadrid, partidosById)
-                    .catch(err => {
-                        console.error('Error en mvp1h:', err);
-                        erroresCron.push('mvp1h: ' + (err && err.message ? err.message : String(err)));
-                        return { totalEnviadosMvp: 0, detalleMvp: [] };
-                    })
-                : Promise.resolve({ totalEnviadosMvp: 0, detalleMvp: [] }),
-            shouldRunViernes
-                ? procesarResumenViernes(db, env, body, subs, insMap, sentSet, soloAdmin, nowMadrid, permMap, clubTeams, partidos, porrasMap)
-                    .catch(err => {
-                        console.error('Error en viernes:', err);
-                        erroresCron.push('viernes: ' + (err && err.message ? err.message : String(err)));
-                        return { totalEnviadosViernes: 0, detalleViernes: [] };
-                    })
-                : Promise.resolve({ totalEnviadosViernes: 0, detalleViernes: [] })
-        ]);
-        totalEnviados += mvpRes.totalEnviadosMvp + resumenViernesRes.totalEnviadosViernes;
-        if (mvpRes.detalleMvp && mvpRes.detalleMvp.length > 0) {
-            detalleEnvios = detalleEnvios.concat(mvpRes.detalleMvp);
-        }
-        if (resumenViernesRes.detalleViernes && resumenViernesRes.detalleViernes.length > 0) {
-            detalleEnvios = detalleEnvios.concat(resumenViernesRes.detalleViernes);
-        }
-
-        // Comprobación periódica automática de actas (máximo 1 vez por hora)
+        // Comprobación periódica automática de actas: cada ~50 min en finde/lunes o con partidos RFEVB recientes; cada 6 h entre semana
         let actasRes = null;
         try {
-            const lastSyncRow = await db.prepare("SELECT timestamp FROM Cache_App WHERE clave = 'LAST_ACTAS_SYNC_TS'").first().catch(() => null);
+            const lastSyncRow = cacheMap['LAST_ACTAS_SYNC_TS'] || null;
             const lastSyncTs = lastSyncRow ? Number(lastSyncRow.timestamp || 0) : 0;
-            if (Date.now() - lastSyncTs > 50 * 60 * 1000) {
+            const hasRecentRfevbMatch = partidos.some(p =>
+                String(p.id_partido || '').startsWith('RFEVB_') &&
+                p.timestamp > 0 && p.timestamp < now && p.timestamp >= now - (48 * 3600 * 1000)
+            );
+            const isMatchPeriod = (diaSemanaMadrid === 6 || diaSemanaMadrid === 0 || diaSemanaMadrid === 1) || hasRecentRfevbMatch;
+            const actasIntervalMs = isMatchPeriod ? (50 * 60 * 1000) : (6 * 60 * 60 * 1000);
+            if (now - lastSyncTs > actasIntervalMs) {
                 const actasResponse = await handleMatches('cron_sync_actas', ctx);
                 if (actasResponse) {
                     actasRes = await actasResponse.json().catch(() => null);
@@ -1504,15 +1584,8 @@ export async function handlePush(action, ctx) {
         // Comprobación automática diaria a medianoche (00:00-00:59 Europe/Madrid) si falta algún resultado
         let resultadosSyncRes = null;
         try {
-            const dMadridNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Madrid" }));
-            const horaMadridNow = dMadridNow.getHours();
-            const forzarResultados = Boolean(body.forzar_resultados_sync);
             if ((horaMadridNow === 0 && !body.forzar_partido_id) || forzarResultados) {
-                const fechaResClave = `${dMadridNow.getFullYear()}_${String(dMadridNow.getMonth() + 1).padStart(2, '0')}_${String(dMadridNow.getDate()).padStart(2, '0')}`;
-                const claveResSync = 'AUTO_RESULTS_SYNC_' + fechaResClave;
-                const yaSyncRes = !forzarResultados
-                    ? await db.prepare("SELECT valor FROM Cache_App WHERE clave = ?").bind(claveResSync).first().catch(() => null)
-                    : null;
+                const yaSyncRes = !forzarResultados ? (cacheMap[claveResSync] || null) : null;
                 if (!yaSyncRes) {
                     const resSyncResp = await handleMatches('cron_sync_resultados', ctx);
                     if (resSyncResp) {
@@ -1526,6 +1599,18 @@ export async function handlePush(action, ctx) {
             }
         } catch (resSyncErr) {
             erroresCron.push('resultados: ' + (resSyncErr && resSyncErr.message ? resSyncErr.message : String(resSyncErr)));
+        }
+
+        if (noSubsEarly) {
+            return jsonResponse({
+                status: 'success',
+                message: 'No hay usuarios suscritos a notificaciones Push.',
+                partidos_encontrados: partidosObjetivo.length,
+                enviados: 0,
+                actas_sync: actasRes ? { checked: actasRes.checked, actas_added: actasRes.actas_added } : 'skipped_recently',
+                resultados_sync: resultadosSyncRes ? { checked: resultadosSyncRes.checked, applied_count: resultadosSyncRes.applied_count, applied_ids: resultadosSyncRes.applied_ids } : 'skipped',
+                solo_admin: soloAdmin
+            });
         }
 
         let finalMsg = totalEnviados > 0

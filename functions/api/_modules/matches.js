@@ -183,11 +183,23 @@ export function matchSm2CandidateWithDataProject(dbMatch, dpMatches) {
     return null;
 }
 
+async function runWithResultadosSchemaRetry(db, fn) {
+    try {
+        return await fn();
+    } catch (err) {
+        if (isSchemaMissingErr(err)) {
+            await ensureResultadosMvpSchema(db);
+            return await fn();
+        }
+        throw err;
+    }
+}
+
 async function syncSm2DataProjectStats(db, nowMs, nowFechaHora) {
-    const [sm2Res, roRes] = await Promise.all([
+    const [sm2Res, roRes] = await runWithResultadosSchemaRetry(db, () => Promise.all([
         db.prepare('SELECT "ID_Partido", "Equipo_Local", "Rival", "Ubicacion", "Fecha", "timestamp", "Categoria" FROM "Ajustes" WHERE UPPER("Categoria") LIKE \'%SM2%\' OR UPPER("Categoria") LIKE \'%SUPERLIGA%\'').all(),
         db.prepare('SELECT "ID Partido", "Stats" FROM "Resultados_Oficiales"').all()
-    ]);
+    ]));
 
     const sm2Rows = (sm2Res && sm2Res.results) || [];
     const roMap = {};
@@ -243,7 +255,7 @@ async function syncSm2DataProjectStats(db, nowMs, nowFechaHora) {
     }
 
     if (stmts.length > 0) {
-        await flushBatch(db, stmts);
+        await runWithResultadosSchemaRetry(db, () => flushBatch(db, stmts));
     }
 
     return { checked: candidates.length, stats_added: updated.length, updated };
@@ -277,14 +289,10 @@ async function checkOfficialResultsCore(db, { soloPendientes = true, onlyPlayed 
         return n.replace(/\s+/g, '');
     };
 
-    try {
-        await ensureResultadosMvpSchema(db);
-    } catch (migErr) {}
-
-    const [dbRowsRes, resOfRes] = await Promise.all([
+    const [dbRowsRes, resOfRes] = await runWithResultadosSchemaRetry(db, () => Promise.all([
         db.prepare('SELECT * FROM "Ajustes" ORDER BY "timestamp" ASC').all(),
         db.prepare('SELECT "ID Partido", "Sets Oficial", "Parciales Oficial", "Streaming", "Acta" FROM "Resultados_Oficiales"').all()
-    ]);
+    ]));
     const dbRows = (dbRowsRes && dbRowsRes.results) || [];
     const resOfMap = {};
     for (const ro of ((resOfRes && resOfRes.results) || [])) {
@@ -1794,23 +1802,19 @@ export async function handleMatches(action, ctx) {
     }
 
     if (action === 'cron_sync_actas' || action === 'admin_sync_actas') {
-        try {
-            await ensureResultadosMvpSchema(db);
-        } catch (migErr) {}
-
         const nowMs = Date.now();
         const nowFechaHora = new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
         const sm2StatsPromise = syncSm2DataProjectStats(db, nowMs, nowFechaHora)
             .catch(err => ({ checked: 0, stats_added: 0, updated: [], error: err && err.message ? err.message : String(err) }));
 
-        // 1. Obtener partidos de RFEVB y las actas ya guardadas en BD
+        // 1. Obtener partidos de RFEVB y las actas ya guardadas en BD (solo repara esquema si falta columna)
         let rawMatches = [];
         let resOficiales = [];
         try {
-            const [mRes, rRes] = await Promise.all([
+            const [mRes, rRes] = await runWithResultadosSchemaRetry(db, () => Promise.all([
                 db.prepare('SELECT "ID_Partido", "Equipo_Local", "Rival", "Categoria", "Fecha", "timestamp", "Estado" FROM "Ajustes" WHERE "ID_Partido" LIKE \'RFEVB_%\' ORDER BY "timestamp" ASC').all(),
                 db.prepare('SELECT "ID Partido", "Acta", "Streaming" FROM "Resultados_Oficiales"').all()
-            ]);
+            ]));
             rawMatches = (mRes && mRes.results) || [];
             resOficiales = (rRes && rRes.results) || [];
         } catch (e) {
@@ -1934,7 +1938,7 @@ export async function handleMatches(action, ctx) {
 
         if (stmts.length > 0) {
             try {
-                await flushBatch(db, stmts);
+                await runWithResultadosSchemaRetry(db, () => flushBatch(db, stmts));
             } catch (batchErr) {
                 return jsonResponse({ status: 'error', message: 'Error guardando actas en D1: ' + batchErr.message }, 500);
             }
