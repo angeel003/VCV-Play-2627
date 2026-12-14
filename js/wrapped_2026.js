@@ -1419,7 +1419,21 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
         ctx.restore();
 
         if (imgs.jugadorImg) {
-            drawImageContainBottomFaded(ctx, imgs.jugadorImg, 50, 260, 980, 690, 0.72, 0.99);
+            const jHeroCfg = (typeof window.getJugadorHeroShareConfig === 'function')
+                ? window.getJugadorHeroShareConfig(mj && mj.dorsal)
+                : { heightScale: 1, centerOffsetRatio: 0 };
+            drawImageContainBottomFaded(ctx, imgs.jugadorImg, 50, 260, 980, 690, 0.72, 0.99, {
+                fitMode: 'height',
+                centerX: W / 2,
+                heightScale: jHeroCfg.heightScale,
+                centerOffsetRatio: jHeroCfg.centerOffsetRatio,
+                fadeLeftX: [0, 72],
+                fadeLeftTriggerX: 12,
+                fadeRightX: [W - 72, W],
+                fadeRightTriggerX: W - 12,
+                fadeTopY: [244, 316],
+                fadeTopTriggerY: 256
+            });
         }
 
         ctx.textAlign = 'center';
@@ -1508,9 +1522,23 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
         ctx.fillStyle = aura;
         ctx.beginPath(); ctx.arc(cx, cy, 340, 0, Math.PI * 2); ctx.fill();
 
-        // Silueta del jugador sin recortar dentro de ningún círculo, difuminada suavemente en la base
+        // Silueta del jugador sin recortar dentro de ningún círculo, difuminada suavemente en la base y bordes
         if (imgs.fanMvpImg) {
-            drawImageContainBottomFaded(ctx, imgs.fanMvpImg, 50, 250, 980, 710, 0.72, 0.99);
+            const fHeroCfg = (typeof window.getJugadorHeroShareConfig === 'function')
+                ? window.getJugadorHeroShareConfig(mf && mf.dorsal)
+                : { heightScale: 1, centerOffsetRatio: 0 };
+            drawImageContainBottomFaded(ctx, imgs.fanMvpImg, 50, 250, 980, 710, 0.72, 0.99, {
+                fitMode: 'height',
+                centerX: W / 2,
+                heightScale: fHeroCfg.heightScale,
+                centerOffsetRatio: fHeroCfg.centerOffsetRatio,
+                fadeLeftX: [0, 72],
+                fadeLeftTriggerX: 12,
+                fadeRightX: [W - 72, W],
+                fadeRightTriggerX: W - 12,
+                fadeTopY: [234, 306],
+                fadeTopTriggerY: 246
+            });
         } else {
             ctx.fillStyle = '#f3ce5e';
             ctx.font = '900 130px "Space Grotesk", sans-serif';

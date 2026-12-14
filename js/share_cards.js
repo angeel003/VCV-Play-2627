@@ -745,19 +745,43 @@ function getImageVisibleAlphaBounds(img) {
     }
 }
 
-// Helper para dibujar recortes de jugadores disolviendo suavemente solo su borde inferior (sin rectángulos oscuros sobre el fondo)
-function drawImageContainBottomFaded(ctx, img, x, y, maxW, maxH, fadeStartRatio = 0.70, fadeEndRatio = 0.97) {
+// Ajuste fino de altura y desplazamiento horizontal en tarjetas compartidas / Wrapped para igualar estatura entre poses anchas
+window.JUGADOR_HERO_SHARE_CONFIG = {
+    4:  { heightScale: 1.24, centerOffsetRatio: 0.04 },
+    6:  { heightScale: 1.00, centerOffsetRatio: -0.04 },
+    10: { heightScale: 0.96, centerOffsetRatio: 0.00 },
+    21: { heightScale: 1.02, centerOffsetRatio: 0.05 }
+};
+window.getJugadorHeroShareConfig = function(dorsal) {
+    return window.JUGADOR_HERO_SHARE_CONFIG[Number(dorsal)] || { heightScale: 1.0, centerOffsetRatio: 0.0 };
+};
+
+// Helper para dibujar recortes de jugadores igualando altura y disolviendo suavemente base o bordes que solapen con texto/límites
+function drawImageContainBottomFaded(ctx, img, x, y, maxW, maxH, fadeStartRatio = 0.70, fadeEndRatio = 0.97, opts = null) {
     if (!img) return;
     const iw = img.naturalWidth || img.width || 0;
     const ih = img.naturalHeight || img.height || 0;
     if (!iw || !ih) return;
 
+    const cfg = opts || {};
     const { sx, sy, sw, sh } = getImageVisibleAlphaBounds(img);
-    const ratio = Math.min(maxW / sw, maxH / sh);
-    const nw = Math.round(sw * ratio);
-    const nh = Math.round(sh * ratio);
-    const nx = Math.round(x + (maxW - nw) / 2);
-    const ny = Math.round(y + (maxH - nh));
+    let nw, nh, nx, ny;
+    if (cfg.fitMode === 'height') {
+        const hScale = Number(cfg.heightScale) > 0 ? Number(cfg.heightScale) : 1;
+        const ratio = (maxH * hScale) / sh;
+        nw = Math.max(1, Math.round(sw * ratio));
+        nh = Math.max(1, Math.round(sh * ratio));
+        const cx = (cfg.centerX !== undefined && cfg.centerX !== null) ? cfg.centerX : (x + maxW / 2);
+        const offsetRatio = Number(cfg.centerOffsetRatio) || 0;
+        nx = Math.round(cx - nw / 2 + offsetRatio * nw);
+        ny = Math.round(y + (maxH - nh));
+    } else {
+        const ratio = Math.min(maxW / sw, maxH / sh);
+        nw = Math.max(1, Math.round(sw * ratio));
+        nh = Math.max(1, Math.round(sh * ratio));
+        nx = Math.round(x + (maxW - nw) / 2);
+        ny = Math.round(y + (maxH - nh));
+    }
 
     let sourceImg = img;
     if (sx > 0 || sy > 0 || sw < iw || sh < ih) {
@@ -785,15 +809,59 @@ function drawImageContainBottomFaded(ctx, img, x, y, maxW, maxH, fadeStartRatio 
         drawImageStepped(octx, sourceImg, 0, 0, off.width, off.height);
 
         octx.globalCompositeOperation = 'destination-out';
+        const applyFade = (gx0, gy0, gx1, gy1, rx, ry, rw, rh) => {
+            if (rw <= 0 || rh <= 0) return;
+            const grad = octx.createLinearGradient(gx0, gy0, gx1, gy1);
+            grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+            grad.addColorStop(0.35, 'rgba(0, 0, 0, 0.22)');
+            grad.addColorStop(0.70, 'rgba(0, 0, 0, 0.68)');
+            grad.addColorStop(1, 'rgba(0, 0, 0, 1)');
+            octx.fillStyle = grad;
+            octx.fillRect(rx, ry, rw, rh);
+        };
+
+        // Difuminado inferior estándar (0 = visible arriba -> 1 = borrado abajo)
         const fadeY1 = Math.floor(off.height * fadeStartRatio);
         const fadeY2 = Math.max(fadeY1 + 2, Math.ceil(off.height * fadeEndRatio));
-        const maskGrad = octx.createLinearGradient(0, fadeY1, 0, fadeY2);
-        maskGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-        maskGrad.addColorStop(0.35, 'rgba(0, 0, 0, 0.22)');
-        maskGrad.addColorStop(0.70, 'rgba(0, 0, 0, 0.68)');
-        maskGrad.addColorStop(1, 'rgba(0, 0, 0, 1)');
-        octx.fillStyle = maskGrad;
-        octx.fillRect(0, fadeY1, off.width, off.height - fadeY1);
+        applyFade(0, fadeY1, 0, fadeY2, 0, fadeY1, off.width, off.height - fadeY1);
+
+        // Difuminado derecho si solapa con texto o borde derecho
+        if (Array.isArray(cfg.fadeRightX)) {
+            const trigR = cfg.fadeRightTriggerX !== undefined ? cfg.fadeRightTriggerX : cfg.fadeRightX[0];
+            if ((nx + nw) > trigR) {
+                const lr0 = cfg.fadeRightX[0] - nx;
+                const lr1 = cfg.fadeRightX[1] - nx;
+                if (lr0 < off.width && lr1 > lr0) {
+                    const rx = Math.max(0, Math.floor(lr0));
+                    applyFade(lr0, 0, lr1, 0, rx, 0, off.width - rx, off.height);
+                }
+            }
+        }
+
+        // Difuminado izquierdo si sobresale al margen izquierdo
+        if (Array.isArray(cfg.fadeLeftX)) {
+            const trigL = cfg.fadeLeftTriggerX !== undefined ? cfg.fadeLeftTriggerX : cfg.fadeLeftX[1];
+            if (nx < trigL) {
+                const ll0 = cfg.fadeLeftX[0] - nx;
+                const ll1 = cfg.fadeLeftX[1] - nx;
+                if (ll1 > 0 && ll1 > ll0) {
+                    applyFade(ll1, 0, ll0, 0, 0, 0, Math.min(off.width, Math.ceil(ll1)), off.height);
+                }
+            }
+        }
+
+        // Difuminado superior si sobresale hacia el separador superior
+        if (Array.isArray(cfg.fadeTopY)) {
+            const trigT = cfg.fadeTopTriggerY !== undefined ? cfg.fadeTopTriggerY : cfg.fadeTopY[1];
+            if (ny < trigT) {
+                const lt0 = cfg.fadeTopY[0] - ny;
+                const lt1 = cfg.fadeTopY[1] - ny;
+                if (lt1 > 0 && lt1 > lt0) {
+                    applyFade(0, lt1, 0, lt0, 0, 0, off.width, Math.min(off.height, Math.ceil(lt1)));
+                }
+            }
+        }
+
         octx.globalCompositeOperation = 'source-over';
 
         ctx.imageSmoothingEnabled = true;

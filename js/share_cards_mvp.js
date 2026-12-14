@@ -159,7 +159,21 @@ async function dibujarTarjetaMvpCanvas(ctx, W, H, uName, nReal, data) {
         ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
         ctx.shadowBlur = 26;
         ctx.shadowOffsetY = 6;
-        drawImageContainBottomFaded(ctx, mainImg, 8, heroZoneTop + 8, 526, heroBoxH - 8, 0.72, 0.99);
+        const sqHeroCfg = (typeof window.getJugadorHeroShareConfig === 'function')
+            ? window.getJugadorHeroShareConfig(primaryInfo && primaryInfo.dorsal)
+            : { heightScale: 1, centerOffsetRatio: 0 };
+        drawImageContainBottomFaded(ctx, mainImg, 8, heroZoneTop + 8, 526, heroBoxH - 8, 0.72, 0.99, {
+            fitMode: 'height',
+            centerX: leftCenterX,
+            heightScale: sqHeroCfg.heightScale,
+            centerOffsetRatio: sqHeroCfg.centerOffsetRatio,
+            fadeLeftX: [0, 62],
+            fadeLeftTriggerX: 12,
+            fadeRightX: [465, 595],
+            fadeRightTriggerX: 515,
+            fadeTopY: [heroZoneTop - 8, heroZoneTop + 62],
+            fadeTopTriggerY: heroZoneTop
+        });
         ctx.restore();
     } else if (primaryInfo) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
@@ -688,7 +702,21 @@ async function dibujarTarjetaMvpStoryCanvas(ctx, W, H, data, uName, nReal) {
         ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
         ctx.shadowBlur = 28;
         ctx.shadowOffsetY = 8;
-        drawImageContainBottomFaded(ctx, mainImg, midX - 510, heroBoxTop, 1020, heroBoxH, 0.68, 0.96);
+        const stHeroCfg = (typeof window.getJugadorHeroShareConfig === 'function')
+            ? window.getJugadorHeroShareConfig(primaryInfo && primaryInfo.dorsal)
+            : { heightScale: 1, centerOffsetRatio: 0 };
+        drawImageContainBottomFaded(ctx, mainImg, midX - 510, heroBoxTop, 1020, heroBoxH, 0.68, 0.96, {
+            fitMode: 'height',
+            centerX: midX,
+            heightScale: stHeroCfg.heightScale,
+            centerOffsetRatio: stHeroCfg.centerOffsetRatio,
+            fadeLeftX: [0, 72],
+            fadeLeftTriggerX: 12,
+            fadeRightX: [W - 72, W],
+            fadeRightTriggerX: W - 12,
+            fadeTopY: [heroBoxTop - 16, heroBoxTop + 60],
+            fadeTopTriggerY: heroBoxTop
+        });
         ctx.restore();
     } else if (primaryInfo) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
