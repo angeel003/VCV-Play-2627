@@ -1419,7 +1419,7 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
         ctx.restore();
 
         if (imgs.jugadorImg) {
-            drawImageContainBottomFaded(ctx, imgs.jugadorImg, 130, 260, 820, 690, 0.72, 0.99);
+            drawImageContainBottomFaded(ctx, imgs.jugadorImg, 50, 260, 980, 690, 0.72, 0.99);
         }
 
         ctx.textAlign = 'center';
@@ -1510,7 +1510,7 @@ async function renderWrappedSlideToCanvas(canvas, slide, w, slideIdx, totalSlide
 
         // Silueta del jugador sin recortar dentro de ningún círculo, difuminada suavemente en la base
         if (imgs.fanMvpImg) {
-            drawImageContainBottomFaded(ctx, imgs.fanMvpImg, 130, 250, 820, 710, 0.72, 0.99);
+            drawImageContainBottomFaded(ctx, imgs.fanMvpImg, 50, 250, 980, 710, 0.72, 0.99);
         } else {
             ctx.fillStyle = '#f3ce5e';
             ctx.font = '900 130px "Space Grotesk", sans-serif';

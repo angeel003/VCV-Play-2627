@@ -689,17 +689,90 @@ function drawImageContainBottom(ctx, img, x, y, maxW, maxH) {
     drawImageStepped(ctx, img, nx, ny, nw, nh);
 }
 
+const _imageVisibleAlphaBoundsCache = new WeakMap();
+
+// Detecta el rectángulo visible real (alpha > 12) para evitar que los márgenes transparentes empequeñezcan a jugadores con pose ancha
+function getImageVisibleAlphaBounds(img) {
+    const iw = img.naturalWidth || img.width || 0;
+    const ih = img.naturalHeight || img.height || 0;
+    const fallback = { sx: 0, sy: 0, sw: iw, sh: ih };
+    if (!iw || !ih) return fallback;
+    if (_imageVisibleAlphaBoundsCache.has(img)) return _imageVisibleAlphaBoundsCache.get(img);
+
+    try {
+        const probeSize = 128;
+        const probe = document.createElement('canvas');
+        probe.width = probeSize;
+        probe.height = probeSize;
+        const pctx = probe.getContext('2d');
+        pctx.clearRect(0, 0, probeSize, probeSize);
+        pctx.drawImage(img, 0, 0, probeSize, probeSize);
+        const data = pctx.getImageData(0, 0, probeSize, probeSize).data;
+
+        let minX = probeSize, minY = probeSize, maxX = -1, maxY = -1;
+        for (let py = 0; py < probeSize; py++) {
+            for (let px = 0; px < probeSize; px++) {
+                if (data[(py * probeSize + px) * 4 + 3] > 12) {
+                    if (px < minX) minX = px;
+                    if (px > maxX) maxX = px;
+                    if (py < minY) minY = py;
+                    if (py > maxY) maxY = py;
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) {
+            _imageVisibleAlphaBoundsCache.set(img, fallback);
+            return fallback;
+        }
+
+        const scaleX = iw / probeSize;
+        const scaleY = ih / probeSize;
+        const padX = Math.max(2, Math.ceil(scaleX) + 2);
+        const padY = Math.max(2, Math.ceil(scaleY) + 2);
+
+        const sx = Math.max(0, Math.floor(minX * scaleX) - padX);
+        const sy = Math.max(0, Math.floor(minY * scaleY) - padY);
+        const ex = Math.min(iw, Math.ceil((maxX + 1) * scaleX) + padX);
+        const rawEy = Math.min(ih, Math.ceil((maxY + 1) * scaleY) + padY);
+        const ey = (rawEy >= ih * 0.97) ? ih : rawEy;
+
+        const bounds = { sx, sy, sw: Math.max(1, ex - sx), sh: Math.max(1, ey - sy) };
+        _imageVisibleAlphaBoundsCache.set(img, bounds);
+        return bounds;
+    } catch (e) {
+        _imageVisibleAlphaBoundsCache.set(img, fallback);
+        return fallback;
+    }
+}
+
 // Helper para dibujar recortes de jugadores disolviendo suavemente solo su borde inferior (sin rectángulos oscuros sobre el fondo)
 function drawImageContainBottomFaded(ctx, img, x, y, maxW, maxH, fadeStartRatio = 0.70, fadeEndRatio = 0.97) {
     if (!img) return;
     const iw = img.naturalWidth || img.width || 0;
     const ih = img.naturalHeight || img.height || 0;
     if (!iw || !ih) return;
-    const ratio = Math.min(maxW / iw, maxH / ih);
-    const nw = Math.round(iw * ratio);
-    const nh = Math.round(ih * ratio);
+
+    const { sx, sy, sw, sh } = getImageVisibleAlphaBounds(img);
+    const ratio = Math.min(maxW / sw, maxH / sh);
+    const nw = Math.round(sw * ratio);
+    const nh = Math.round(sh * ratio);
     const nx = Math.round(x + (maxW - nw) / 2);
     const ny = Math.round(y + (maxH - nh));
+
+    let sourceImg = img;
+    if (sx > 0 || sy > 0 || sw < iw || sh < ih) {
+        try {
+            const trimCanvas = document.createElement('canvas');
+            trimCanvas.width = sw;
+            trimCanvas.height = sh;
+            const tctx = trimCanvas.getContext('2d');
+            tctx.clearRect(0, 0, sw, sh);
+            tctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+            sourceImg = trimCanvas;
+        } catch (e) {
+            sourceImg = img;
+        }
+    }
 
     try {
         const off = document.createElement('canvas');
@@ -709,7 +782,7 @@ function drawImageContainBottomFaded(ctx, img, x, y, maxW, maxH, fadeStartRatio 
         octx.imageSmoothingEnabled = true;
         octx.imageSmoothingQuality = 'high';
         octx.clearRect(0, 0, off.width, off.height);
-        drawImageStepped(octx, img, 0, 0, off.width, off.height);
+        drawImageStepped(octx, sourceImg, 0, 0, off.width, off.height);
 
         octx.globalCompositeOperation = 'destination-out';
         const fadeY1 = Math.floor(off.height * fadeStartRatio);
@@ -727,7 +800,7 @@ function drawImageContainBottomFaded(ctx, img, x, y, maxW, maxH, fadeStartRatio 
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(off, nx, ny, nw, nh);
     } catch (e) {
-        drawImageStepped(ctx, img, nx, ny, nw, nh);
+        drawImageStepped(ctx, sourceImg, nx, ny, nw, nh);
     }
 }
 

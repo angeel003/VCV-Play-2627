@@ -570,9 +570,10 @@ function renderMatchResultCardHtml(eq) {
                 : `<div style="font-size:0.68rem; color:var(--text-muted); margin-top:3px; word-break:break-word;">Tu voto en la jornada: <strong style="color:var(--text-main);">${vCalInfo.dorsal ? '#' + vCalInfo.dorsal + ' ' : ''}${vCalInfo.apodo}</strong></div>`;
         }
         let hasPhoto = oInfo.photoSrc && String(oInfo.photoSrc).trim() !== "";
+        let thumbStyle = (typeof window.getJugadorThumbStyle === 'function') ? window.getJugadorThumbStyle(oInfo.dorsal) : '';
         let photoHtml = hasPhoto
             ? `<div style="position:relative; width:44px; height:44px; min-width:44px; aspect-ratio:1/1; border-radius:10px; border:1.5px solid var(--vcv-dorado); overflow:hidden; background:radial-gradient(circle, rgba(212,175,55,0.2) 0%, rgba(93,23,137,0.3) 100%); display:flex; align-items:flex-end; justify-content:center; flex-shrink:0;">
-                   <img loading="lazy" src="${oInfo.photoSrc}" alt="${oInfo.apodo}" style="width:100%; height:100%; object-fit:contain; object-position:bottom center;" onerror="this.onerror=null; this.outerHTML='<span style=\'font-weight:900; font-size:1rem; color:var(--vcv-dorado);\'>${oInfo.initials || '⭐'}</span>';">
+                   <img loading="lazy" src="${oInfo.photoSrc}" alt="${oInfo.apodo}" style="width:100%; height:100%; object-fit:contain; object-position:bottom center; ${thumbStyle}" onerror="this.onerror=null; this.outerHTML='<span style=\'font-weight:900; font-size:1rem; color:var(--vcv-dorado);\'>${oInfo.initials || '⭐'}</span>';">
                </div>`
             : `<div style="width:40px; height:40px; min-width:40px; border-radius:10px; background:linear-gradient(135deg, rgba(212,175,55,0.2), rgba(106,44,112,0.3)); border:1.5px solid var(--vcv-dorado); display:flex; align-items:center; justify-content:center; font-size:1.2rem; flex-shrink:0;">
                    ⭐

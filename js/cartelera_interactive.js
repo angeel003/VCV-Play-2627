@@ -477,11 +477,13 @@
                 ? 'onclick="return false;" style="cursor: default;" title="' + (isThisVoted ? 'Tu voto registrado' : 'Votación cerrada') + '"' 
                 : `onclick="votarMvpPartido('${idPart}', '${cand.replace(/'/g, "\\'")}', ${idx}, '${encodeURIComponent(JSON.stringify(cands))}')" title="${isThisVoted ? 'Jugador votado' : 'Votar a ' + info.apodo}"`;
 
+            const thumbStyle = (typeof window.getJugadorThumbStyle === 'function') ? window.getJugadorThumbStyle(info.dorsal) : '';
+
             return `
             <div class="mvp-card-slot" id="mvp-slot-${idPart}-${idx}" data-idx="${idx}" style="${cands.length === 2 ? 'max-width: 220px;' : ''}">
                 <div class="mvp-card-btn ${cardStateClass}" id="mvp-cand-${idPart}-${idx}" ${clickAttr}>
                     <div class="mvp-photo-wrapper">
-                        <img loading="lazy" src="${info.photoSrc}" alt="${info.apodo}" class="mvp-photo-img" onerror="window.handleJugadorImgError(this, ${info.dorsal || 0}, '${info.initials}');">
+                        <img loading="lazy" src="${info.photoSrc}" alt="${info.apodo}" class="mvp-photo-img" style="${thumbStyle}" onerror="window.handleJugadorImgError(this, ${info.dorsal || 0}, '${info.initials}');">
                         ${info.dorsal ? `<span class="mvp-dorsal-tag">#${info.dorsal}</span>` : ''}
                     </div>
                     <div class="mvp-name-label" title="${info.nombre || info.apodo}">${info.apodo}</div>

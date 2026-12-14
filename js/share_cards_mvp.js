@@ -159,7 +159,7 @@ async function dibujarTarjetaMvpCanvas(ctx, W, H, uName, nReal, data) {
         ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
         ctx.shadowBlur = 26;
         ctx.shadowOffsetY = 6;
-        drawImageContainBottomFaded(ctx, mainImg, 18, heroZoneTop + 8, 502, heroBoxH - 8, 0.72, 0.99);
+        drawImageContainBottomFaded(ctx, mainImg, 8, heroZoneTop + 8, 526, heroBoxH - 8, 0.72, 0.99);
         ctx.restore();
     } else if (primaryInfo) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
@@ -688,7 +688,7 @@ async function dibujarTarjetaMvpStoryCanvas(ctx, W, H, data, uName, nReal) {
         ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
         ctx.shadowBlur = 28;
         ctx.shadowOffsetY = 8;
-        drawImageContainBottomFaded(ctx, mainImg, midX - 420, heroBoxTop, 840, heroBoxH, 0.68, 0.96);
+        drawImageContainBottomFaded(ctx, mainImg, midX - 510, heroBoxTop, 1020, heroBoxH, 0.68, 0.96);
         ctx.restore();
     } else if (primaryInfo) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';

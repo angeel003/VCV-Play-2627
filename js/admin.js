@@ -242,6 +242,20 @@ window.getJugadorPhotoUrl = function(dorsal) {
     return `files/images/jugadores/dorsal_${dorsal}.png${t}`;
 };
 
+// Ajuste fino de encuadre solo para miniaturas cuadradas de la web (mantiene los PNG completos sin recortar para tarjetas compartidas)
+window.JUGADOR_THUMB_TRANSFORMS = {
+    4:  { scale: 1.38, tx: 3 },
+    6:  { scale: 1.18, tx: -5 },
+    10: { scale: 1.33, tx: 0 },
+    21: { scale: 1.06, tx: 4 }
+};
+window.getJugadorThumbStyle = function(dorsal) {
+    const cfg = window.JUGADOR_THUMB_TRANSFORMS[Number(dorsal)];
+    if (!cfg) return '';
+    const txPart = cfg.tx ? ` translateX(${cfg.tx}%)` : '';
+    return `transform: scale(${cfg.scale})${txPart}; transform-origin: bottom center;`;
+};
+
 window.handleJugadorImgError = function(imgEl, dorsal, initials) {
     if (!imgEl) return;
     let step = parseInt(imgEl.getAttribute('data-ext-step') || '0');
@@ -276,8 +290,8 @@ window.renderAdminPlantillaMvp = function() {
         h += `
         <div style="background:var(--bg-general); border:1px solid var(--border-color); border-radius:8px; padding:8px 12px; font-size:0.8rem; display:flex; align-items:center; justify-content:space-between; gap:10px;">
             <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:0;">
-                <div style="width:34px; height:34px; border-radius:8px; overflow:hidden; background:var(--bg-card-alt); border:1px solid rgba(212,175,55,0.4); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                    <img loading="lazy" src="${photoPath}" alt="#${j.dorsal}" style="width:100%; height:100%; object-fit:cover;" onerror="window.handleJugadorImgError(this, ${j.dorsal}, '#${j.dorsal}');">
+                <div style="width:34px; height:34px; border-radius:8px; overflow:hidden; background:var(--bg-card-alt); border:1px solid rgba(212,175,55,0.4); display:flex; align-items:flex-end; justify-content:center; flex-shrink:0;">
+                    <img loading="lazy" src="${photoPath}" alt="#${j.dorsal}" style="width:100%; height:100%; object-fit:contain; object-position:bottom center; ${window.getJugadorThumbStyle(j.dorsal)}" onerror="window.handleJugadorImgError(this, ${j.dorsal}, '#${j.dorsal}');">
                 </div>
                 <div style="display:flex; flex-direction:column; gap:2px; min-width:0; overflow:hidden;">
                     <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
