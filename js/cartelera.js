@@ -106,8 +106,12 @@ window.renderCarteleraHTML = function(data) {
                 }
             }
         }
-        const parcialesLineHtml = alignedParciales.length > 0
-            ? `<div style="font-size:0.58rem; font-weight:600; opacity:0.85; line-height:1.2; margin-top:1px; max-width:116px; white-space:normal; text-align:center;">${alignedParciales.join(' · ')}</div>`
+        const parcialLines = [];
+        for (let i = 0; i < alignedParciales.length; i += 2) {
+            parcialLines.push(alignedParciales.slice(i, i + 2).join(' · '));
+        }
+        const parcialesLineHtml = parcialLines.length > 0
+            ? `<div style="font-size:0.58rem; font-weight:600; opacity:0.85; line-height:1.25; margin-top:2px; white-space:nowrap; text-align:center;">${parcialLines.join('<br>')}</div>`
             : '';
         return `<div class="ida-ref-mini" title="Resultado en el partido de ida" style="display:flex; flex-direction:column; align-items:center; color:var(--text-muted); opacity:0.62; text-align:center;"><div style="font-size:0.65rem; font-weight:700; line-height:1.15; white-space:nowrap;">Ida: ${idaLeftSets}-${idaRightSets}</div>${parcialesLineHtml}</div>`;
     };
