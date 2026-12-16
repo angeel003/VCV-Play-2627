@@ -92,8 +92,7 @@ window.renderCarteleraHTML = function(data) {
         const idaLeftSets = sameSideAsCard ? fSetsL : fSetsV;
         const idaRightSets = sameSideAsCard ? fSetsV : fSetsL;
 
-        let hasParciales = false;
-        let diffForCardLeft = 0;
+        const alignedParciales = [];
         if (firstLeg.oficial_parciales && String(firstLeg.oficial_parciales).trim() !== '') {
             const chunks = String(firstLeg.oficial_parciales).split(/\s*,\s*|\s*;\s*/);
             for (const ch of chunks) {
@@ -102,15 +101,15 @@ window.renderCarteleraHTML = function(data) {
                     const p1 = parseInt(nums[0], 10);
                     const p2 = parseInt(nums[1], 10);
                     if (!isNaN(p1) && !isNaN(p2)) {
-                        diffForCardLeft += (p1 - p2);
-                        hasParciales = true;
+                        alignedParciales.push(sameSideAsCard ? `${p1}-${p2}` : `${p2}-${p1}`);
                     }
                 }
             }
-            if (!sameSideAsCard) diffForCardLeft = -diffForCardLeft;
         }
-        const diffSuffix = hasParciales ? ` (${diffForCardLeft > 0 ? `+${diffForCardLeft}` : diffForCardLeft} pts)` : '';
-        return `<div class="ida-ref-mini" title="Resultado en el partido de ida" style="font-size:0.65rem; font-weight:700; color:var(--text-muted); opacity:0.62; line-height:1.15; white-space:nowrap;">Ida: ${idaLeftSets}-${idaRightSets}${diffSuffix}</div>`;
+        const parcialesLineHtml = alignedParciales.length > 0
+            ? `<div style="font-size:0.58rem; font-weight:600; opacity:0.85; line-height:1.2; margin-top:1px; max-width:116px; white-space:normal; text-align:center;">${alignedParciales.join(' · ')}</div>`
+            : '';
+        return `<div class="ida-ref-mini" title="Resultado en el partido de ida" style="display:flex; flex-direction:column; align-items:center; color:var(--text-muted); opacity:0.62; text-align:center;"><div style="font-size:0.65rem; font-weight:700; line-height:1.15; white-space:nowrap;">Ida: ${idaLeftSets}-${idaRightSets}</div>${parcialesLineHtml}</div>`;
     };
 
     let equiposPermitidos = 0;
