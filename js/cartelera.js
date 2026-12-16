@@ -56,6 +56,63 @@ window.renderCarteleraHTML = function(data) {
     equiposTotalesInfo = data.equipos;
 
     let htmlPartidos = ``;
+    const normIdaKey = (str) => String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const firstLegByIdMap = {};
+    const idaPool = (Array.isArray(data.todos_partidos) && data.todos_partidos.length > 0) ? data.todos_partidos : data.equipos;
+    if (Array.isArray(idaPool)) {
+        const orderedIda = [...idaPool].sort((a, b) =>
+            ((Number(a && a.timestamp) || 0) - (Number(b && b.timestamp) || 0)) ||
+            String((a && a.id_partido) || '').localeCompare(String((b && b.id_partido) || ''))
+        );
+        const firstByPair = {};
+        for (const m of orderedIda) {
+            if (!m || !m.equipo_local || !m.rival) continue;
+            const t1 = normIdaKey(m.equipo_local);
+            const t2 = normIdaKey(m.rival);
+            if (!t1 || !t2) continue;
+            const pairKey = `${normIdaKey(m.categoria)}::${t1 <= t2 ? `${t1}||${t2}` : `${t2}||${t1}`}`;
+            if (!firstByPair[pairKey]) {
+                firstByPair[pairKey] = m;
+            } else if (m.id_partido) {
+                firstLegByIdMap[m.id_partido] = firstByPair[pairKey];
+            }
+        }
+    }
+    const buildIdaRefHtml = (eq, localTeamName) => {
+        if (!eq || !eq.id_partido) return '';
+        const firstLeg = firstLegByIdMap[eq.id_partido];
+        if (!firstLeg || !firstLeg.oficial_sets || !String(firstLeg.oficial_sets).includes('-')) return '';
+        const sParts = String(firstLeg.oficial_sets).split('-');
+        const fSetsL = parseInt(sParts[0], 10);
+        const fSetsV = parseInt(sParts[1], 10);
+        if (isNaN(fSetsL) || isNaN(fSetsV)) return '';
+
+        const fLocalName = (firstLeg.ubicacion === 'LOCAL') ? firstLeg.equipo_local : firstLeg.rival;
+        const sameSideAsCard = normIdaKey(fLocalName) === normIdaKey(localTeamName);
+        const idaLeftSets = sameSideAsCard ? fSetsL : fSetsV;
+        const idaRightSets = sameSideAsCard ? fSetsV : fSetsL;
+
+        let hasParciales = false;
+        let diffForCardLeft = 0;
+        if (firstLeg.oficial_parciales && String(firstLeg.oficial_parciales).trim() !== '') {
+            const chunks = String(firstLeg.oficial_parciales).split(/\s*,\s*|\s*;\s*/);
+            for (const ch of chunks) {
+                const nums = ch.split('-');
+                if (nums.length === 2) {
+                    const p1 = parseInt(nums[0], 10);
+                    const p2 = parseInt(nums[1], 10);
+                    if (!isNaN(p1) && !isNaN(p2)) {
+                        diffForCardLeft += (p1 - p2);
+                        hasParciales = true;
+                    }
+                }
+            }
+            if (!sameSideAsCard) diffForCardLeft = -diffForCardLeft;
+        }
+        const diffSuffix = hasParciales ? ` (${diffForCardLeft > 0 ? `+${diffForCardLeft}` : diffForCardLeft} pts)` : '';
+        return `<div class="ida-ref-mini" title="Resultado en el partido de ida" style="font-size:0.65rem; font-weight:700; color:var(--text-muted); opacity:0.62; line-height:1.15; white-space:nowrap;">Ida: ${idaLeftSets}-${idaRightSets}${diffSuffix}</div>`;
+    };
+
     let equiposPermitidos = 0;
     let equiposCerrados = 0;
     nowMs = Date.now();
@@ -109,8 +166,9 @@ window.renderCarteleraHTML = function(data) {
 
                 let safeLocalName = (window.getEscudoSlug ? window.getEscudoSlug(localTeamName) : localTeamName.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, ''));
                 let safeVisitName = (window.getEscudoSlug ? window.getEscudoSlug(visitTeamName) : visitTeamName.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, ''));
-                let localLogo = `<picture><source srcset="files/images/escudos/${safeLocalName}.webp?v=20261203_v1" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeLocalName}.png?v=20261203_v1" alt="${localTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\\'font-weight:900; font-size: 1.2rem;\\'>${localAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
-                let visitLogo = `<picture><source srcset="files/images/escudos/${safeVisitName}.webp?v=20261203_v1" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeVisitName}.png?v=20261203_v1" alt="${visitTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\\'font-weight:900; font-size: 1.2rem;\\'>${visitAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
+                let idaSubHtml = buildIdaRefHtml(eq, localTeamName);
+                let localLogo = `<picture><source srcset="files/images/escudos/${safeLocalName}.webp?v=20261216_v1" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeLocalName}.png?v=20261216_v1" alt="${localTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\\'font-weight:900; font-size: 1.2rem;\\'>${localAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
+                let visitLogo = `<picture><source srcset="files/images/escudos/${safeVisitName}.webp?v=20261216_v1" type="image/webp"><img loading="lazy" src="files/images/escudos/${safeVisitName}.png?v=20261216_v1" alt="${visitTeamName}" onload="this.parentNode.parentNode.style.border='none'; this.parentNode.parentNode.style.background='transparent';" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\\'font-weight:900; font-size: 1.2rem;\\'>${visitAbrev}</span>';" style="width:100%; height:100%; object-fit:contain;"></picture>`;
                 
                 
                 let btnStreaming = (typeof window.buildStreamingBtnHtml === 'function')
@@ -300,8 +358,8 @@ window.renderCarteleraHTML = function(data) {
                             <div style="display:inline-flex; align-items:center; justify-content:center; gap:6px;">
                                 <span>+${pPts} pts</span>
                                 <picture style="display:inline-flex; vertical-align:middle;">
-                                    <source srcset="files/images/escudos/${winnerSafe}.webp?v=20261203_v1" type="image/webp">
-                                    <img loading="lazy" src="files/images/escudos/${winnerSafe}.png?v=20261203_v1" alt="" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\'font-weight:800; font-size:0.75rem;\'>${winnerAbrev}</span>';" style="width:22px; height:22px; object-fit:contain;">
+                                    <source srcset="files/images/escudos/${winnerSafe}.webp?v=20261216_v1" type="image/webp">
+                                    <img loading="lazy" src="files/images/escudos/${winnerSafe}.png?v=20261216_v1" alt="" onerror="this.onerror=null; this.parentNode.outerHTML='<span style=\'font-weight:800; font-size:0.75rem;\'>${winnerAbrev}</span>';" style="width:22px; height:22px; object-fit:contain;">
                                 </picture>
                             </div>`;
                         } else {
@@ -503,6 +561,7 @@ window.renderCarteleraHTML = function(data) {
                                 <div style="font-size: 0.85rem; font-weight:900; color:var(--text-muted); opacity:0.45;">VS</div>
                                 <span style="font-size:0.62rem; font-weight:800; padding:1px 6px; border-radius:4px; background:rgba(230,126,34,0.15); color:#e67e22; border:1px solid rgba(230,126,34,0.3);">EN JUEGO</span>
                                 `}
+                                ${idaSubHtml}
                                 ${btnStreaming}
                             </div>
                             <div class="team-box-v2">
@@ -672,9 +731,10 @@ window.renderCarteleraHTML = function(data) {
                               <span class="team-name-v2">${localTeamName}</span>
                               <span class="team-role-v2" style="color: var(--success)">LOCAL</span>
                             </div>
-                            <div class="vs-divider-v2" style="display:flex; flex-direction:column; align-items:center; gap:6px;">
-                              <div style="font-size:0.75rem; color:var(--text-muted); font-weight:800; background:var(--bg-general); padding:2px 8px; border-radius:12px; border:1px solid var(--border-color); margin-bottom:-4px; white-space:nowrap; opacity:0.52;">J. ${eq.jornada_eq}</div>
+                            <div class="vs-divider-v2" style="display:flex; flex-direction:column; align-items:center; gap:5px;">
+                              <div style="font-size:0.75rem; color:var(--text-muted); font-weight:800; background:var(--bg-general); padding:2px 8px; border-radius:12px; border:1px solid var(--border-color); margin-bottom:-3px; white-space:nowrap; opacity:0.52;">J. ${eq.jornada_eq}</div>
                               <div style="opacity:0.45;">VS</div>
+                              ${idaSubHtml}
                               ${btnStreaming}
                             </div>
                             <div class="team-box-v2">

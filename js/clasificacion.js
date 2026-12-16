@@ -1122,22 +1122,40 @@ window.getComputedRankingForLiga = function(data, ligaName, mode = 'general') {
     }
 
     const activeJornadasSet = new Set();
+    let hasPerVueltaBuckets = false;
+    const v1JornadasSet = new Set();
+    const v2JornadasSet = new Set();
     if (data && data.stats_ligas) {
         baseList.forEach(r => {
-            const jMap = data.stats_ligas[r.jugador]?.[ligaName]?.porJornada;
-            if (!jMap) return;
-            for (const jKey in jMap) {
-                const jNum = parseInt(jKey, 10);
-                if (!isNaN(jNum) && jMap[jKey] > 0) activeJornadasSet.add(jNum);
+            const st = data.stats_ligas[r.jugador]?.[ligaName];
+            if (!st) return;
+            const jMap = st.porJornada;
+            if (jMap) {
+                for (const jKey in jMap) {
+                    const jNum = parseInt(jKey, 10);
+                    if (!isNaN(jNum) && jMap[jKey] > 0) activeJornadasSet.add(jNum);
+                }
+            }
+            if (st.vuelta1 || st.vuelta2) {
+                hasPerVueltaBuckets = true;
+                for (const jKey in (st.vuelta1 || {})) {
+                    const jNum = parseInt(jKey, 10);
+                    if (!isNaN(jNum) && st.vuelta1[jKey] > 0) v1JornadasSet.add(jNum);
+                }
+                for (const jKey in (st.vuelta2 || {})) {
+                    const jNum = parseInt(jKey, 10);
+                    if (!isNaN(jNum) && st.vuelta2[jKey] > 0) v2JornadasSet.add(jNum);
+                }
             }
         });
     }
     const activeJornadas = Array.from(activeJornadasSet).sort((a, b) => a - b);
     const maxJornada = activeJornadas.length > 0 ? activeJornadas[activeJornadas.length - 1] : 1;
-    const VUELTA1_MAX_J = 12; // Oct–Dic 2026 (parón navideño tras J12; Ene 2027 arranca en J16)
+    const VUELTA1_MAX_J = 11; // Fallback legacy si aún no hay buckets por partido (J12 arranca el 19/12/2026)
 
-    const sumForJornadas = (jugador, jArr) => {
-        const jMap = data?.stats_ligas?.[jugador]?.[ligaName]?.porJornada;
+    const sumForJornadas = (jugador, jArr, bucketKey = 'porJornada') => {
+        const st = data?.stats_ligas?.[jugador]?.[ligaName];
+        const jMap = st && (st[bucketKey] || (bucketKey === 'porJornada' ? st.porJornada : null));
         if (!jMap || !jArr || jArr.length === 0) return 0;
         let total = 0;
         for (let idx = 0; idx < jArr.length; idx++) {
@@ -1148,11 +1166,22 @@ window.getComputedRankingForLiga = function(data, ligaName, mode = 'general') {
 
     let targetJornadas = activeJornadas;
     let prevJornadas = activeJornadas.slice(0, -1);
+    let scoreBucket = 'porJornada';
     if (mode === 'vuelta1') {
-        targetJornadas = activeJornadas.filter(j => j <= VUELTA1_MAX_J);
+        if (hasPerVueltaBuckets) {
+            targetJornadas = Array.from(v1JornadasSet).sort((a, b) => a - b);
+            scoreBucket = 'vuelta1';
+        } else {
+            targetJornadas = activeJornadas.filter(j => j <= VUELTA1_MAX_J);
+        }
         prevJornadas = targetJornadas.slice(0, -1);
     } else if (mode === 'vuelta2') {
-        targetJornadas = activeJornadas.filter(j => j > VUELTA1_MAX_J);
+        if (hasPerVueltaBuckets) {
+            targetJornadas = Array.from(v2JornadasSet).sort((a, b) => a - b);
+            scoreBucket = 'vuelta2';
+        } else {
+            targetJornadas = activeJornadas.filter(j => j > VUELTA1_MAX_J);
+        }
         prevJornadas = targetJornadas.slice(0, -1);
     } else if (mode === 'ultimas4') {
         targetJornadas = activeJornadas.slice(-4);
@@ -1163,7 +1192,7 @@ window.getComputedRankingForLiga = function(data, ligaName, mode = 'general') {
 
     const ranking = baseList.map(r => {
         const basePts = r.puntos || 0;
-        const pts = (mode === 'general') ? basePts : sumForJornadas(r.jugador, targetJornadas);
+        const pts = (mode === 'general') ? basePts : sumForJornadas(r.jugador, targetJornadas, scoreBucket);
         return {
             ...r,
             puntos: pts,
@@ -1180,7 +1209,7 @@ window.getComputedRankingForLiga = function(data, ligaName, mode = 'general') {
     if (prevJornadas.length > 0 && data && data.stats_ligas) {
         previousRanking = ranking.map(r => ({
             jugador: r.jugador,
-            pts: sumForJornadas(r.jugador, prevJornadas)
+            pts: sumForJornadas(r.jugador, prevJornadas, scoreBucket)
         }));
         previousRanking.sort((a, b) => b.pts - a.pts);
         previousRanking.forEach(r => {
@@ -1410,13 +1439,38 @@ window.renderRankingV2 = function() {
                 }
             }
         }
+        let firstV2DateStr = '';
+        if (mode === 'vuelta2' && Array.isArray(data.todos_partidos) && equiposQuePuntuan.length > 0) {
+            const teamsSet = new Set(equiposQuePuntuan.map(t => String(t || '').trim().toLowerCase()));
+            let earliestV2 = null;
+            for (const p of data.todos_partidos) {
+                if (!p || p.vuelta !== 2) continue;
+                const loc = String(p.equipo_local || '').trim().toLowerCase();
+                const riv = String(p.rival || '').trim().toLowerCase();
+                if (!teamsSet.has(loc) && !teamsSet.has(riv)) continue;
+                if (!earliestV2 || (Number(p.timestamp || 0) > 0 && Number(p.timestamp || 0) < Number(earliestV2.timestamp || Infinity))) {
+                    earliestV2 = p;
+                }
+            }
+            if (earliestV2) {
+                if (earliestV2.timestamp) {
+                    const d = new Date(earliestV2.timestamp);
+                    firstV2DateStr = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+                } else if (earliestV2.fecha) {
+                    firstV2DateStr = String(earliestV2.fecha).slice(0, 5);
+                }
+            }
+        }
         let modeDesc = '';
         if (mode === 'vuelta1') {
-            modeDesc = `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">1ª Vuelta · Temporada Oct–Dic (hasta el parón navideño)</div>`;
+            modeDesc = `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">1ª Vuelta · Partidos de ida de cada competición${targetJornadas.length > 0 ? ` (${targetJornadas.length} ${targetJornadas.length === 1 ? 'jornada' : 'jornadas'})` : ''}</div>`;
         } else if (mode === 'vuelta2') {
+            const waitMsg = firstV2DateStr
+                ? `⏳ La 2ª Vuelta arranca el ${firstV2DateStr} con los primeros partidos de vuelta (cada competición según su calendario). Todos partiréis de 0 puntos.`
+                : `⏳ La 2ª Vuelta arranca con los primeros partidos de vuelta de cada competición. Todos partiréis de 0 puntos.`;
             modeDesc = targetJornadas.length > 0
-                ? `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">2ª Vuelta · Todos empiezan de 0 desde enero (${targetJornadas.length} ${targetJornadas.length === 1 ? 'jornada' : 'jornadas'})</div>`
-                : `<div style="background:rgba(212,175,55,0.1); border:1px dashed rgba(212,175,55,0.4); border-radius:8px; padding:8px 10px; text-align:center; font-size:0.74rem; color:var(--secondary-color); margin:4px 0 8px; font-weight:700;">⏳ La 2ª Vuelta comienza en enero tras el parón navideño. Todos partiréis de 0 puntos.</div>`;
+                ? `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">2ª Vuelta · Partidos de vuelta · Todos parten de 0 (${targetJornadas.length} ${targetJornadas.length === 1 ? 'jornada' : 'jornadas'})</div>`
+                : `<div style="background:rgba(212,175,55,0.1); border:1px dashed rgba(212,175,55,0.4); border-radius:8px; padding:8px 10px; text-align:center; font-size:0.74rem; color:var(--secondary-color); margin:4px 0 8px; font-weight:700;">${waitMsg}</div>`;
         } else if (mode === 'ultimas4') {
             const jTxt = targetJornadas.length > 0 ? targetJornadas.map(j => 'J' + j).join(', ') : 'sin datos todavía';
             modeDesc = `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">🔥 Estado de forma · Últimas ${targetJornadas.length || 4} jornadas (${jTxt})</div>`;

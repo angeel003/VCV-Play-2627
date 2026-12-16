@@ -994,8 +994,8 @@ async function dibujarTarjetaJornadaCanvas(ctx, W, H, uName, nReal, data) {
 
     // 1. ATMÓSFERA FULL-BLEED + CABECERA
     const shareSubLabel = shareMode === 'vuelta1'
-        ? '1ª VUELTA · OCT–DIC'
-        : (shareMode === 'vuelta2' ? '2ª VUELTA · ENE–FINAL' : (shareMode === 'ultimas4' ? 'ÚLTIMAS 4 JORNADAS' : 'JORNADA ' + (data.jornada || 'ACTUAL')));
+        ? '1ª VUELTA · PARTIDOS DE IDA'
+        : (shareMode === 'vuelta2' ? '2ª VUELTA · PARTIDOS DE VUELTA' : (shareMode === 'ultimas4' ? 'ÚLTIMAS 4 JORNADAS' : 'JORNADA ' + (data.jornada || 'ACTUAL')));
     pintarAtmosferaEditorialCanvas(ctx, W, H, { secondaryAccentRgb: '212, 175, 55' });
     drawEditorialHeaderCanvas(ctx, W, H, vcvCrest, 'LIGA ' + liga.toUpperCase(), shareSubLabel);
 

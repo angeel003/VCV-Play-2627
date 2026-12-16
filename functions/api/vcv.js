@@ -88,6 +88,42 @@ export function invalidateIsolateCache() {
     };
 }
 
+function normVueltaKey(str) {
+    return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+}
+
+// Marca cada partido con vuelta = 1 (1er encuentro cronológico entre esos dos rivales en la categoría) o 2 (partido de vuelta)
+export function assignMatchVuelta(partidos) {
+    if (!Array.isArray(partidos)) return partidos;
+    const ordered = [...partidos].sort((a, b) =>
+        ((Number(a.timestamp) || 0) - (Number(b.timestamp) || 0)) ||
+        String(a.id_partido || '').localeCompare(String(b.id_partido || ''))
+    );
+    const seenPairs = new Set();
+    for (const p of ordered) {
+        if (!p) continue;
+        const t1 = normVueltaKey(p.equipo_local);
+        const t2 = normVueltaKey(p.rival);
+        if (!t1 || !t2) {
+            p.vuelta = 1;
+            continue;
+        }
+        const pairKey = `${normVueltaKey(p.categoria)}::${t1 <= t2 ? `${t1}||${t2}` : `${t2}||${t1}`}`;
+        if (seenPairs.has(pairKey)) {
+            p.vuelta = 2;
+        } else {
+            seenPairs.add(pairKey);
+            p.vuelta = 1;
+        }
+    }
+    return partidos;
+}
+
 async function verifyAndMigrateUser(db, usuario, password) {
     if (!usuario || !password) return null;
     let userRow = await db.prepare('SELECT * FROM "Usuarios" WHERE lower("Usuario") = lower(?) OR lower("Correo") = lower(?)').bind(usuario, usuario).first();
@@ -522,6 +558,7 @@ export async function onRequestPost(context) {
         for (const ro of resOf) resMap[ro["ID Partido"]] = ro;
 
         const partidos = rawPartidos.map(r => formatMatch(r, resMap, null, false));
+        assignMatchVuelta(partidos);
 
         // Permisos Equipos del usuario 'Invitado'
         const misPermisos = {};
@@ -906,7 +943,7 @@ export async function onRequestPost(context) {
 
         const autoKeyLogin = 'AUTO_UNFREEZE_' + getLunesSemanaClave(now);
         const defaultCacheKey = defaultIsFrozen ? 'userPointsInLiga_FROZEN_v2' : 'userPointsInLiga_v2';
-        const defaultStatsCacheKey = defaultIsFrozen ? 'statsLigas_FROZEN_v2' : 'statsLigas_v2';
+        const defaultStatsCacheKey = defaultIsFrozen ? 'statsLigas_FROZEN_v3' : 'statsLigas_v3';
 
         const nowMs = Date.now();
         const isSharedCacheValid = Boolean(nowMs - isolateSharedCache.timestamp < 45000 && isolateSharedCache.rawPartidosRes);
@@ -1056,6 +1093,7 @@ export async function onRequestPost(context) {
             }
         }
         const partidos = rawPartidos.map(r => formatMatch(r, resMap, canViewMvpVotes ? mvpVotesByMatchMap : null, canViewMvpVotes));
+        assignMatchVuelta(partidos);
 
         // Permisos Equipos del usuario (leer fila de Permisos_Equipos)
         const misPermisos = {};
@@ -1487,7 +1525,7 @@ export async function onRequestPost(context) {
         }
 
         const cacheKey = isFrozen ? 'userPointsInLiga_FROZEN_v2' : 'userPointsInLiga_v2';
-        const statsCacheKey = isFrozen ? 'statsLigas_FROZEN_v2' : 'statsLigas_v2';
+        const statsCacheKey = isFrozen ? 'statsLigas_FROZEN_v3' : 'statsLigas_v3';
 
         let userPointsInLiga = {};
         let statsLigas = {};
@@ -1522,7 +1560,7 @@ export async function onRequestPost(context) {
                 statsLigas[u.Usuario] = {};
                 for (const lName of todasLasLigas) {
                     userPointsInLiga[u.Usuario][lName] = 0;
-                    statsLigas[u.Usuario][lName] = { porJornada: {} };
+                    statsLigas[u.Usuario][lName] = { porJornada: {}, vuelta1: {}, vuelta2: {} };
                 }
             }
 
@@ -1577,6 +1615,15 @@ export async function onRequestPost(context) {
                     jNum = parseInt(p.ronda_global) || parseInt(p.jornada_eq) || 1;
                 }
 
+                const vKey = (p.vuelta === 2) ? 'vuelta2' : 'vuelta1';
+                const addStatsInLiga = (usrName, lName) => {
+                    const st = statsLigas[usrName] && statsLigas[usrName][lName];
+                    if (!st) return;
+                    st.porJornada[jNum] = (st.porJornada[jNum] || 0) + pts;
+                    if (!st[vKey]) st[vKey] = {};
+                    st[vKey][jNum] = (st[vKey][jNum] || 0) + pts;
+                };
+
                 if (isFrozen && p.timestamp >= freezeCutoff) {
                     for (const lName in ligasMap) {
                         if (ligasMap[lName].includes(p.equipo_local) || ligasMap[lName].includes(p.rival)) {
@@ -1585,9 +1632,7 @@ export async function onRequestPost(context) {
                                 userPointsInLiga[pr.Usuario][pendKey] = (userPointsInLiga[pr.Usuario][pendKey] || 0) + pts;
                             } else {
                                 userPointsInLiga[pr.Usuario][lName] = (userPointsInLiga[pr.Usuario][lName] || 0) + pts;
-                                if (statsLigas[pr.Usuario] && statsLigas[pr.Usuario][lName]) {
-                                    statsLigas[pr.Usuario][lName].porJornada[jNum] = (statsLigas[pr.Usuario][lName].porJornada[jNum] || 0) + pts;
-                                }
+                                addStatsInLiga(pr.Usuario, lName);
                             }
                         }
                     }
@@ -1596,9 +1641,7 @@ export async function onRequestPost(context) {
                 for (const lName in ligasMap) {
                     if (ligasMap[lName].includes(p.equipo_local) || ligasMap[lName].includes(p.rival)) {
                         userPointsInLiga[pr.Usuario][lName] = (userPointsInLiga[pr.Usuario][lName] || 0) + pts;
-                        if (statsLigas[pr.Usuario] && statsLigas[pr.Usuario][lName]) {
-                            statsLigas[pr.Usuario][lName].porJornada[jNum] = (statsLigas[pr.Usuario][lName].porJornada[jNum] || 0) + pts;
-                        }
+                        addStatsInLiga(pr.Usuario, lName);
                     }
                 }
             }
