@@ -498,6 +498,7 @@ export async function handleAdmin(action, ctx) {
             await db.prepare(`DELETE FROM Cache_App WHERE 
                 clave LIKE 'NOTIF_VIERNES_ENVIADO_%' 
                 OR (clave LIKE 'AUTO_UNFREEZE_%' AND clave != ?)
+                OR clave LIKE 'AUTO_RESULTS_SYNC_%'
                 OR clave LIKE 'NOTIF_MVP_OPEN_%'
                 OR clave LIKE 'PURGED_%'
             `).bind(autoKeyActual).run();
@@ -1547,6 +1548,7 @@ export async function handleAdmin(action, ctx) {
             await db.prepare(`DELETE FROM Cache_App WHERE 
                 clave LIKE 'NOTIF_VIERNES_ENVIADO_%' 
                 OR (clave LIKE 'AUTO_UNFREEZE_%' AND clave != ?)
+                OR clave LIKE 'AUTO_RESULTS_SYNC_%'
                 OR clave LIKE 'NOTIF_MVP_OPEN_%'
                 OR clave LIKE 'PURGED_%'
             `).bind(autoKeyActual).run();

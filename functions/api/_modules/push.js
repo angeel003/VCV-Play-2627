@@ -1214,7 +1214,7 @@ export async function handlePush(action, ctx) {
         const horaMadridNow = dMadridNow.getHours();
         const fechaHoyClave = `${dMadridNow.getFullYear()}_${String(dMadridNow.getMonth() + 1).padStart(2, '0')}_${String(dMadridNow.getDate()).padStart(2, '0')}`;
         const claveViernesCache = 'NOTIF_VIERNES_ENVIADO_' + fechaHoyClave;
-        const claveResSync = 'AUTO_RESULTS_SYNC_' + fechaHoyClave;
+        const claveResSync = 'LAST_RESULTS_SYNC_TS';
 
         const shouldRunMvp1h = action === 'cron_recordatorio_mvp_1hora' || (action === 'cron_recordatorio_2horas' && !body.forzar_partido_id);
         const shouldRunViernes = action === 'cron_resumen_viernes' || (action === 'cron_recordatorio_2horas' && !body.forzar_partido_id);
@@ -1585,14 +1585,23 @@ export async function handlePush(action, ctx) {
         let resultadosSyncRes = null;
         try {
             if ((horaMadridNow === 0 && !body.forzar_partido_id) || forzarResultados) {
-                const yaSyncRes = !forzarResultados ? (cacheMap[claveResSync] || null) : null;
+                const rowResSync = !forzarResultados ? (cacheMap[claveResSync] || null) : null;
+                let yaSyncRes = false;
+                if (rowResSync && rowResSync.valor) {
+                    try {
+                        const parsed = JSON.parse(rowResSync.valor);
+                        yaSyncRes = parsed && parsed.fecha === fechaHoyClave;
+                    } catch (_) {
+                        yaSyncRes = String(rowResSync.valor).trim() === fechaHoyClave;
+                    }
+                }
                 if (!yaSyncRes) {
                     const resSyncResp = await handleMatches('cron_sync_resultados', ctx);
                     if (resSyncResp) {
                         resultadosSyncRes = await resSyncResp.json().catch(() => null);
                         if (resultadosSyncRes && resultadosSyncRes.status === 'success' && (!resultadosSyncRes.errors || resultadosSyncRes.errors.length === 0)) {
                             await db.prepare("INSERT OR REPLACE INTO Cache_App (clave, valor, timestamp) VALUES (?, ?, ?)")
-                                .bind(claveResSync, String(resultadosSyncRes.applied_count || 0), Date.now()).run().catch(() => {});
+                                .bind(claveResSync, JSON.stringify({ fecha: fechaHoyClave, applied_count: resultadosSyncRes.applied_count || 0 }), Date.now()).run().catch(() => {});
                         }
                     }
                 }
