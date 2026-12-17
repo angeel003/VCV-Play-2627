@@ -31,8 +31,7 @@ import {
 
 import {
     formatMatch,
-    handleMatches,
-    ensureMaristas2FSetup
+    handleMatches
 } from './_modules/matches.js';
 
 import {
@@ -241,8 +240,6 @@ export async function onRequestPost(context) {
     if (!db) {
         return jsonResponse({ status: "error", message: "Error interno: Base de datos D1 no conectada." }, 500);
     }
-
-    await ensureMaristas2FSetup(db, invalidateIsolateCache);
 
     let body = {};
     try {
