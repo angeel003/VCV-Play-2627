@@ -1705,6 +1705,14 @@ export async function handleAdmin(action, ctx) {
             await db.prepare('DELETE FROM "Peticiones_Nombre" WHERE "Usuario Actual" = ?').bind(usuario).run();
             await db.prepare('INSERT INTO "Peticiones_Nombre" ("Usuario Actual", "Nuevo Usuario Sol", "Nuevo Nombre Sol", "Fecha", "Estado") VALUES (?, ?, ?, ?, ?)')
                 .bind(usuario, cleanNewU, (new_nombre || '').trim(), new Date().toISOString(), 'PENDIENTE').run();
+
+            runInBg(context, notifyAdminsPush(db, env, {
+                title: '✏️ Solicitud de Cambio de Usuario',
+                body: `@${usuario} solicita cambiar su usuario a @${cleanNewU}${new_nombre && new_nombre.trim() ? ` (${new_nombre.trim()})` : ''}.`,
+                url: '/?admin_tab=solicitudes',
+                action: 'abrirSolicitudesAdmin',
+                tipo: 'SOLICITUD_CAMBIO_USUARIO'
+            }));
             
             return jsonResponse({
                 status: 'success', 
@@ -1802,6 +1810,14 @@ export async function handleAdmin(action, ctx) {
 
         await db.prepare('INSERT INTO "Peticiones_Insignias" ("Usuario", "Tipo", "Equipo_Externo", "Estado", "Fecha") VALUES (?, ?, ?, ?, ?)')
             .bind(usuario, 'PERFIL', payload, 'PENDIENTE', new Date().toISOString()).run();
+
+        runInBg(context, notifyAdminsPush(db, env, {
+            title: '🏅 Nueva Solicitud de Insignias',
+            body: `@${usuario} ha enviado una solicitud para actualizar sus insignias/perfil.`,
+            url: '/?admin_tab=solicitudes',
+            action: 'abrirSolicitudesAdmin',
+            tipo: 'SOLICITUD_INSIGNIA'
+        }));
             
         return jsonResponse({status: 'success', message: 'Petición enviada a los administradores.'});
     }

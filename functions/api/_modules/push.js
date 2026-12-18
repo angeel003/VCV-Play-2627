@@ -312,7 +312,7 @@ export async function broadcastPushToAll(db, env, { title, body, url, tipo, data
     }
 }
 
-export async function notifyAdminsPush(db, env, { title, body, url, action }) {
+export async function notifyAdminsPush(db, env, { title, body, url, action, tipo }) {
     try {
         let sql = `
             SELECT s.Endpoint, s.Usuario, s.Suscripcion_JSON 
@@ -365,7 +365,7 @@ export async function notifyAdminsPush(db, env, { title, body, url, action }) {
             }
             logStmts.push(
                 db.prepare('INSERT INTO "Log_Notificaciones" ("Usuario", "Tipo", "Titulo", "Mensaje", "Fecha", "Estado") VALUES (?, ?, ?, ?, ?, ?)')
-                    .bind(t.subRow.Usuario || 'Admin', 'SOLICITUD_REGISTRO', title, body, nowMadrid, (pushRes && pushRes.success) ? 'ENVIADO' : `FALLIDO (${(pushRes && (pushRes.status || pushRes.error)) || 'error'})`)
+                    .bind(t.subRow.Usuario || 'Admin', tipo || 'SOLICITUD_REGISTRO', title, body, nowMadrid, (pushRes && pushRes.success) ? 'ENVIADO' : `FALLIDO (${(pushRes && (pushRes.status || pushRes.error)) || 'error'})`)
             );
         });
 
