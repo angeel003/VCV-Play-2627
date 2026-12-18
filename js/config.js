@@ -803,5 +803,176 @@ window.loadAdminScript = function() {
     return Promise.resolve();
 };
 
+// Detalle festivo estacional:
+// - 24–26 dic: gorro de Navidad + copos + "¡Feliz Navidad!"
+// - 1–5 ene: badge 2027 encima del logo + destellos + "¡Feliz Año Nuevo!"
+// - 6–8 ene: corona de los 3 Reyes Magos + estrellas + "¡Felices Reyes!"
+window.aplicarTemaNavidadLogo = function() {
+    try {
+        const params = new URLSearchParams(window.location.search || '');
+        const forceParam = (params.get('navidad') || '').toLowerCase();
+        const now = new Date();
+        const m = now.getMonth() + 1; // 1-12
+        const d = now.getDate();      // 1-31
+
+        let phase = null;
+        if (forceParam === '0') {
+            phase = null;
+        } else if (forceParam === '25' || forceParam === '1' || forceParam === 'navidad') {
+            phase = 'navidad';
+        } else if (forceParam === '2027' || forceParam === 'anio' || forceParam === 'nuevo') {
+            phase = 'anio_nuevo';
+        } else if (forceParam === 'reyes') {
+            phase = 'reyes';
+        } else if (m === 12 && d >= 24 && d <= 26) {
+            phase = 'navidad';
+        } else if (m === 1 && d >= 1 && d <= 5) {
+            phase = 'anio_nuevo';
+        } else if (m === 1 && d >= 6 && d <= 8) {
+            phase = 'reyes';
+        }
+
+        if (!phase) return;
+
+        const buildHatSvg = (idx) => `<svg class="vcv-santa-hat" viewBox="8 8 68 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+                <linearGradient id="vcvHatRed_${idx}" x1="14" y1="12" x2="62" y2="48" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#f23b4c"/>
+                    <stop offset="55%" stop-color="#c9182b"/>
+                    <stop offset="100%" stop-color="#7c0b18"/>
+                </linearGradient>
+                <linearGradient id="vcvHatFold_${idx}" x1="20" y1="14" x2="46" y2="38" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#ff6b78" stop-opacity="0.65"/>
+                    <stop offset="100%" stop-color="#c9182b" stop-opacity="0"/>
+                </linearGradient>
+                <linearGradient id="vcvFurGrad_${idx}" x1="36" y1="38" x2="36" y2="57" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#ffffff"/>
+                    <stop offset="70%" stop-color="#edf0f7"/>
+                    <stop offset="100%" stop-color="#cfd6e3"/>
+                </linearGradient>
+                <radialGradient id="vcvPomGrad_${idx}" cx="38%" cy="35%" r="65%">
+                    <stop offset="0%" stop-color="#ffffff"/>
+                    <stop offset="65%" stop-color="#eef1f8"/>
+                    <stop offset="100%" stop-color="#c7cfde"/>
+                </radialGradient>
+            </defs>
+            <!-- Sombra curva que abraza el borde del logo -->
+            <path d="M11 52 Q36 45 61 52 C55 58, 17 58, 11 52 Z" fill="rgba(0,0,0,0.34)"/>
+            <!-- Cuerpo de terciopelo rojo -->
+            <path d="M14 45 C15 24, 29 9, 49 11 C61 12, 68 20, 67 27 C64 25, 58 25, 55 29 C53 33, 55 38, 57 44 Q36 39 14 45 Z" fill="url(#vcvHatRed_${idx})"/>
+            <!-- Pliegue y brillo superior -->
+            <path d="M19 41 C21 22, 33 12, 49 13 C56 14, 61 17, 63 21 C54 17, 41 19, 32 30 C27 35, 23 40, 19 41 Z" fill="url(#vcvHatFold_${idx})"/>
+            <path d="M47 26 C52 24, 57 25, 61 28 C57 31, 55 36, 56 42 C51 39, 48 33, 47 26 Z" fill="#680814" opacity="0.45"/>
+            <!-- Pompón esponjoso -->
+            <circle cx="67.5" cy="27.5" r="8.5" fill="url(#vcvPomGrad_${idx})"/>
+            <circle cx="64.5" cy="24.5" r="3" fill="#ffffff" opacity="0.7"/>
+            <!-- Borde de pelo blanco curvado siguiendo el arco del logo -->
+            <path d="M10 49 C10 44, 15 41, 20 42 C24 39, 30 39, 35 41 C40 39, 46 39, 50 42 C55 41, 61 44, 62 49 C61 53, 56 55, 51 53 C46 54, 41 53, 36 52 C31 53, 25 54, 20 53 C15 55, 10 53, 10 49 Z" fill="url(#vcvFurGrad_${idx})"/>
+            <path d="M15 46 Q36 41 56 46" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity="0.82"/>
+        </svg>`;
+
+        const buildReyesCrownSvg = (idx) => `<svg class="vcv-reyes-crown" viewBox="0 0 80 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+                <linearGradient id="vcvCrownGold_${idx}" x1="12" y1="8" x2="68" y2="42" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#fff3b0"/>
+                    <stop offset="48%" stop-color="#f5c542"/>
+                    <stop offset="100%" stop-color="#b9770e"/>
+                </linearGradient>
+            </defs>
+            <!-- Corona real con 3 picos y 3 gemas (3 Reyes Magos) -->
+            <path d="M12 38 L8 16 L26 26 L40 10 L54 26 L72 16 L68 38 Q40 34 12 38 Z" fill="url(#vcvCrownGold_${idx})" stroke="#6e4200" stroke-width="1.6" stroke-linejoin="round"/>
+            <rect x="12" y="36" width="56" height="6" rx="3" fill="#e5a922" stroke="#6e4200" stroke-width="1.4"/>
+            <!-- 3 gemas de los Reyes Magos -->
+            <circle cx="24" cy="39" r="2.6" fill="#e63946"/>
+            <circle cx="40" cy="39" r="2.8" fill="#2ec4b6"/>
+            <circle cx="56" cy="39" r="2.6" fill="#3a86ff"/>
+            <!-- Remates superiores -->
+            <circle cx="8" cy="14" r="3.2" fill="#ffe58f"/>
+            <circle cx="40" cy="8" r="3.8" fill="#fff3b0"/>
+            <circle cx="72" cy="14" r="3.2" fill="#ffe58f"/>
+        </svg>`;
+
+        const buildYearArcSvg = (idx) => `<svg class="vcv-year-arc" viewBox="0 0 100 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+                <linearGradient id="vcvYearGold_${idx}" x1="15" y1="6" x2="85" y2="30" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#fff6c2"/>
+                    <stop offset="48%" stop-color="#f5c542"/>
+                    <stop offset="100%" stop-color="#d48c0c"/>
+                </linearGradient>
+                <path id="vcvYearArcPath_${idx}" d="M 12 34 Q 50 11 88 34"/>
+            </defs>
+            <text fill="url(#vcvYearGold_${idx})" stroke="#1f0a2c" stroke-width="3.6" paint-order="stroke" font-family="'Space Grotesk', Arial, sans-serif" font-size="25" font-weight="900" letter-spacing="1.5">
+                <textPath href="#vcvYearArcPath_${idx}" startOffset="50%" text-anchor="middle">2027</textPath>
+            </text>
+        </svg>`;
+
+        const logoTargets = document.querySelectorAll('.header-logo-circle, #loginSection .club-crest-v2');
+        logoTargets.forEach((el, idx) => {
+            if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+            if (el.querySelector('.vcv-santa-hat, .vcv-year-arc, .vcv-reyes-crown')) return;
+            if (phase === 'navidad') {
+                el.insertAdjacentHTML('beforeend', buildHatSvg(idx));
+            } else if (phase === 'anio_nuevo') {
+                el.insertAdjacentHTML('beforeend', buildYearArcSvg(idx));
+            } else if (phase === 'reyes') {
+                el.insertAdjacentHTML('beforeend', buildReyesCrownSvg(idx));
+            }
+        });
+
+        // Detalles sutiles en la cabecera según fase
+        const headerEl = document.getElementById('tituloPrincipalSeccion');
+        if (headerEl && !headerEl.querySelector('.vcv-xmas-snow-layer')) {
+            headerEl.classList.add('is-xmas-season');
+            const snow = document.createElement('div');
+            snow.className = 'vcv-xmas-snow-layer';
+            const chars = phase === 'navidad'
+                ? ['❄', '•', '❄', '•', '❄', '•', '❄']
+                : phase === 'anio_nuevo'
+                    ? ['✦', '•', '✨', '•', '✦', '•', '✨']
+                    : ['★', '✦', '★', '•', '★', '✦', '★'];
+            const colorStyle = phase === 'navidad' ? '' : 'color: rgba(255, 223, 128, 0.65);';
+            const flakes = [
+                { left: '8%',  dur: '6.5s', delay: '0s',    size: '8px' },
+                { left: '22%', dur: '8.2s', delay: '-2.1s', size: '7px' },
+                { left: '38%', dur: '7.4s', delay: '-4.0s', size: '9px' },
+                { left: '54%', dur: '9.0s', delay: '-1.5s', size: '6px' },
+                { left: '71%', dur: '6.8s', delay: '-3.3s', size: '8px' },
+                { left: '86%', dur: '7.9s', delay: '-5.2s', size: '7px' },
+                { left: '94%', dur: '8.6s', delay: '-0.8s', size: '9px' }
+            ];
+            snow.innerHTML = flakes.map((f, i) =>
+                `<span class="vcv-xmas-flake" style="left:${f.left}; font-size:${f.size}; animation-duration:${f.dur}; animation-delay:${f.delay}; ${colorStyle}">${chars[i]}</span>`
+            ).join('');
+            headerEl.prepend(snow);
+        }
+
+        const msgByPhase = {
+            navidad: '🎄 ¡Feliz Navidad!',
+            anio_nuevo: '🥂 ¡Feliz Año Nuevo!',
+            reyes: '👑 ¡Felices Reyes!'
+        };
+        const festiveText = msgByPhase[phase];
+        if (festiveText) {
+            const sub = document.querySelector('#tituloPrincipalSeccion .header-subtitle');
+            if (sub) {
+                sub.classList.add('is-xmas-day');
+                const span = sub.querySelector('span');
+                if (span) span.textContent = festiveText;
+            }
+            const loginSub = document.querySelector('#loginSection p');
+            if (loginSub && loginSub.textContent.includes('App oficial')) {
+                loginSub.textContent = `${festiveText} · App oficial del club`;
+                loginSub.style.color = '#ffd166';
+            }
+        }
+    } catch (e) {}
+};
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', window.aplicarTemaNavidadLogo);
+} else {
+    window.aplicarTemaNavidadLogo();
+}
+
 
 
