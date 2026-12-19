@@ -981,14 +981,14 @@
                 state.mode = 'docpip';
 
                 const doc = pipWin.document;
-                doc.head.innerHTML = `<title>${escapeHtml(getMatchTitle(match))}</title><style>
+                doc.head.innerHTML = `<meta name="referrer" content="strict-origin-when-cross-origin"><title>${escapeHtml(getMatchTitle(match))}</title><style>
                     html, body { margin:0; padding:0; width:100%; height:100%; background:#0b0611; color:#fff; font-family:system-ui,sans-serif; overflow:hidden; display:flex; flex-direction:column; }
                     .pip-bar { display:flex; align-items:center; justify-content:space-between; padding:6px 10px; background:#190c26; font-size:12px; font-weight:700; border-bottom:1px solid rgba(212,175,55,0.3); }
                     .pip-frame { flex:1; width:100%; border:0; background:#000; }
                 </style>`;
                 doc.body.innerHTML = `
                     <div class="pip-bar"><span>🔴 ${escapeHtml(getMatchTitle(match))}</span></div>
-                    <iframe class="pip-frame" src="${escapeHtml(srcInfo.embedUrl)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>
+                    <iframe class="pip-frame" src="${escapeHtml(srcInfo.embedUrl)}" title="${escapeHtml(getMatchTitle(match))}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen playsinline referrerpolicy="strict-origin-when-cross-origin"></iframe>
                 `;
 
                 clearInlineSlot();
