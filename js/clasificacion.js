@@ -1640,7 +1640,14 @@ window.renderRankingV2 = function() {
                 let badges = buildBadgesInline(r.jugador);
                 const rowPts = Number(r.puntos) || 0;
                 const rowBarW = leaderPts > 0 ? Math.max(3, Math.min(100, Math.round((rowPts / leaderPts) * 100))) : 0;
-                const isBdayToday = Boolean(data.cumples_hoy && data.cumples_hoy[r.jugador]);
+                const bdayInfo = (data.cumples_hoy && data.cumples_hoy[r.jugador]) ? data.cumples_hoy[r.jugador] : null;
+                const isBdayToday = Boolean(bdayInfo);
+                const bdayAge = (bdayInfo && typeof bdayInfo === 'object' && Number.isFinite(Number(bdayInfo.edad)) && Number(bdayInfo.edad) > 0) ? Number(bdayInfo.edad) : null;
+                const bdayBadgeHtml = isBdayToday
+                    ? (bdayAge !== null
+                        ? ` <span title="¡Hoy cumple ${bdayAge} años!" style="display:inline-flex; align-items:center; gap:2px; font-size:0.68rem; font-weight:800; padding:1px 6px; border-radius:999px; background:rgba(245,197,66,0.16); border:1px solid rgba(245,197,66,0.38); color:var(--secondary-color); vertical-align:middle;">🎂 ${bdayAge}</span>`
+                        : ` <span title="¡Hoy es su cumpleaños!">🎂</span>`)
+                    : '';
 
                 html += `
                 <div class="ranking-list-item ${meClass}" style="cursor:pointer; position:relative; overflow:hidden; padding-bottom:13px;" onclick="openPlayerInfo('${window.vcvEscAttr ? window.vcvEscAttr(r.jugador) : r.jugador}', '${window.vcvEscAttr ? window.vcvEscAttr(ligaName) : ligaName}')">
@@ -1650,7 +1657,7 @@ window.renderRankingV2 = function() {
                         </div>
                         <div class="rank-user-info" style="margin-left:8px; min-width:0; flex:1 1 auto;">
                             <div class="name" style="display:flex; align-items:center; gap:6px; min-width:0; width:100%;">
-                                <span class="rank-player-name" style="word-break:break-word; overflow-wrap:break-word; line-height:1.2; font-weight:700; color:var(--text-main); font-size:0.88rem;">@${r.jugador}${isBdayToday ? ' <span title="¡Hoy es su cumpleaños!">🎂</span>' : ''}</span>
+                                <span class="rank-player-name" style="word-break:break-word; overflow-wrap:break-word; line-height:1.2; font-weight:700; color:var(--text-main); font-size:0.88rem;">@${r.jugador}${bdayBadgeHtml}</span>
                                 ${badges}
                             </div>
                         </div>

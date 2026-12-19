@@ -1876,8 +1876,13 @@ export async function onRequestPost(context) {
         } catch (_) {}
         try {
             const cRows = await db.prepare('SELECT "Usuario", "Fecha_Cumple" FROM "Usuarios" WHERE "Fecha_Cumple" LIKE ?').bind(todayDdMm + '%').all();
+            const curYearToday = dMadridToday.getFullYear();
             for (const cr of (cRows && cRows.results) || []) {
-                if (cr && cr.Usuario) cumplesHoyMap[cr.Usuario] = true;
+                if (!cr || !cr.Usuario) continue;
+                const fcParts = String(cr.Fecha_Cumple || '').split('-');
+                const bornYear = fcParts.length === 3 ? parseInt(fcParts[2], 10) : 0;
+                const edad = (bornYear >= 1920 && bornYear <= curYearToday) ? (curYearToday - bornYear) : null;
+                cumplesHoyMap[cr.Usuario] = { cumple: true, edad };
             }
         } catch (_) {}
 
