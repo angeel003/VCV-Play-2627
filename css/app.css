@@ -3320,3 +3320,90 @@ textarea:focus-visible,
   border-color: rgba(245, 197, 66, 0.45) !important;
   box-shadow: 0 0 14px rgba(245, 197, 66, 0.18) !important;
 }
+
+/* ==========================================================================
+   APPLE LIQUID GLASS BOTTOM NAV DOCK + SLIDING LENS
+   ========================================================================== */
+.bottom-nav-v2 {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(26, 9, 39, 0.58) 48%,
+    rgba(255, 255, 255, 0.06) 100%
+  ) !important;
+  backdrop-filter: blur(32px) saturate(210%) brightness(1.08) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(210%) brightness(1.08) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border-radius: 999px !important;
+  box-shadow:
+    0 20px 44px rgba(0, 0, 0, 0.65),
+    0 0 28px rgba(123, 44, 191, 0.24),
+    inset 0 1px 1px rgba(255, 255, 255, 0.36),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.10),
+    inset 1px 0 0 rgba(255, 255, 255, 0.10) !important;
+  padding: 6px !important;
+  touch-action: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+.vcv-nav-liquid-pill {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(245, 197, 66, 0.18) 60%,
+    rgba(245, 197, 66, 0.09) 100%
+  );
+  backdrop-filter: blur(10px) saturate(190%);
+  -webkit-backdrop-filter: blur(10px) saturate(190%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.58),
+    inset 0 -1px 2px rgba(245, 197, 66, 0.30),
+    0 4px 16px rgba(0, 0, 0, 0.28),
+    0 0 16px rgba(245, 197, 66, 0.20);
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), width 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, box-shadow 0.2s ease;
+  will-change: transform, width;
+}
+
+.bottom-nav-v2.is-liquid-dragging .vcv-nav-liquid-pill {
+  transition: opacity 0.15s ease, box-shadow 0.15s ease !important;
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.72),
+    inset 0 -1px 2px rgba(245, 197, 66, 0.38),
+    0 8px 24px rgba(0, 0, 0, 0.38),
+    0 0 22px rgba(245, 197, 66, 0.32);
+}
+
+.bottom-nav-v2 .nav-item-v2 {
+  position: relative !important;
+  z-index: 1 !important;
+  border-radius: 999px !important;
+  padding: 5px 2px !important;
+  background: transparent !important;
+}
+
+.bottom-nav-v2 .nav-item-v2.active {
+  background: transparent !important;
+  color: var(--secondary-color) !important;
+  text-shadow: 0 0 10px rgba(245, 197, 66, 0.28);
+}
+
+.bottom-nav-v2 .nav-item-v2.is-liquid-hover {
+  color: #fff !important;
+}
+.bottom-nav-v2 .nav-item-v2.is-liquid-hover i,
+.bottom-nav-v2 .nav-item-v2.is-liquid-hover svg {
+  transform: translateY(-2px) scale(1.1) !important;
+}
+
+.bottom-nav-v2 .nav-item-v2.active::after {
+  display: none !important;
+}

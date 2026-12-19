@@ -260,3 +260,152 @@ window.aplicarIndicesBD = async function(e) {
     window.addEventListener('resize', updateAllBadgeScrollFades);
     window.addEventListener('orientationchange', updateAllBadgeScrollFades);
 })();
+
+
+// ==================================================================
+// APPLE LIQUID GLASS FLOATING BOTTOM NAV + DESLIZAMIENTO TÁCTIL
+// ==================================================================
+(function initLiquidGlassBottomNav() {
+    function setup() {
+        const nav = document.getElementById('bottomNavV2');
+        if (!nav || nav.dataset.liquidReady === '1') return;
+        nav.dataset.liquidReady = '1';
+
+        let pill = document.getElementById('vcvNavLiquidPill');
+        if (!pill) {
+            pill = document.createElement('div');
+            pill.id = 'vcvNavLiquidPill';
+            pill.className = 'vcv-nav-liquid-pill';
+            nav.insertBefore(pill, nav.firstChild);
+        }
+
+        const getVisibleItems = () => Array.from(nav.querySelectorAll('.nav-item-v2')).filter(el => el.offsetParent !== null);
+
+        const movePillTo = (item, scaleY = 1) => {
+            if (!item || item.offsetParent === null) return;
+            const navRect = nav.getBoundingClientRect();
+            const itemRect = item.getBoundingClientRect();
+            if (!navRect.width || !itemRect.width) return;
+            const x = itemRect.left - navRect.left;
+            pill.style.width = `${itemRect.width}px`;
+            pill.style.transform = `translate3d(${x}px, 0, 0) scale(${scaleY === 1 ? 1 : 1.05}, ${scaleY})`;
+            pill.style.opacity = '1';
+        };
+
+        const syncToActive = () => {
+            const active = nav.querySelector('.nav-item-v2.active');
+            if (active && active.offsetParent !== null) {
+                movePillTo(active, 1);
+            }
+        };
+
+        // Observar cambios de pestaña activa o visibilidad (invitado/normal)
+        const mo = new MutationObserver(() => {
+            if (!isDragging) requestAnimationFrame(syncToActive);
+        });
+        mo.observe(nav, { subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+
+        let isDragging = false;
+        let hasMoved = false;
+        let startX = 0;
+        let activePointerId = null;
+        let hoveredItem = null;
+        let pillWidth = 68;
+
+        const clearHover = () => {
+            nav.querySelectorAll('.is-liquid-hover').forEach(el => el.classList.remove('is-liquid-hover'));
+        };
+
+        const findClosestItem = (clientX) => {
+            const items = getVisibleItems();
+            let best = null;
+            let bestDist = Infinity;
+            for (const el of items) {
+                const r = el.getBoundingClientRect();
+                const center = r.left + r.width / 2;
+                const d = Math.abs(clientX - center);
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = el;
+                }
+            }
+            return best;
+        };
+
+        const positionPillAtPointer = (clientX) => {
+            const navRect = nav.getBoundingClientRect();
+            const pad = 6;
+            const maxX = Math.max(pad, navRect.width - pillWidth - pad);
+            let x = clientX - navRect.left - pillWidth / 2;
+            x = Math.max(pad, Math.min(maxX, x));
+            pill.style.width = `${pillWidth}px`;
+            pill.style.transform = `translate3d(${x}px, 0, 0) scale(1.06, 1.09)`;
+            pill.style.opacity = '1';
+        };
+
+        nav.addEventListener('pointerdown', (e) => {
+            const items = getVisibleItems();
+            if (items.length === 0) return;
+            isDragging = true;
+            hasMoved = false;
+            startX = e.clientX;
+            activePointerId = e.pointerId;
+            const cur = nav.querySelector('.nav-item-v2.active') || items[0];
+            pillWidth = cur ? cur.getBoundingClientRect().width : 68;
+            hoveredItem = findClosestItem(e.clientX);
+            try { nav.setPointerCapture(e.pointerId); } catch (_) {}
+        });
+
+        nav.addEventListener('pointermove', (e) => {
+            if (!isDragging || e.pointerId !== activePointerId) return;
+            if (!hasMoved && Math.abs(e.clientX - startX) > 6) {
+                hasMoved = true;
+                nav.classList.add('is-liquid-dragging');
+            }
+            if (!hasMoved) return;
+            positionPillAtPointer(e.clientX);
+            const target = findClosestItem(e.clientX);
+            if (target && target !== hoveredItem) {
+                clearHover();
+                hoveredItem = target;
+                target.classList.add('is-liquid-hover');
+                if (typeof window.vcvHaptic === 'function') window.vcvHaptic('tick');
+            }
+        });
+
+        const endDrag = (e) => {
+            if (!isDragging || (activePointerId !== null && e.pointerId !== activePointerId)) return;
+            const didSlide = hasMoved;
+            const target = hoveredItem || findClosestItem(e.clientX);
+            isDragging = false;
+            hasMoved = false;
+            activePointerId = null;
+            hoveredItem = null;
+            nav.classList.remove('is-liquid-dragging');
+            clearHover();
+            if (didSlide && target) {
+                movePillTo(target, 1);
+                if (!target.classList.contains('active')) {
+                    target.click();
+                }
+            } else {
+                requestAnimationFrame(syncToActive);
+            }
+        };
+
+        nav.addEventListener('pointerup', endDrag);
+        nav.addEventListener('pointercancel', endDrag);
+        window.addEventListener('resize', () => requestAnimationFrame(syncToActive));
+        window.addEventListener('orientationchange', () => setTimeout(syncToActive, 120));
+
+        // Sincronización inicial (también cuando #bottomNavWrapperV2 pase de display:none a visible)
+        setTimeout(syncToActive, 80);
+        setTimeout(syncToActive, 350);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', setup);
+    } else {
+        setup();
+    }
+})();
