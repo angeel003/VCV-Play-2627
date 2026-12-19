@@ -473,53 +473,86 @@ function drawHistorialUI(selectedJornada = 'todas', selectedEquipo = 'todos') {
       </div>
     `;
 
+    const ringRadius = 36;
+    const ringCircumference = 2 * Math.PI * ringRadius;
+    const ringOffset = totalPredicciones > 0
+        ? (ringCircumference * (1 - Math.max(0, Math.min(100, eficacia)) / 100)).toFixed(2)
+        : ringCircumference.toFixed(2);
+    const setsBarWidth = totalPredicciones > 0 ? Math.max(4, Math.min(100, setsPorcentaje)) : 0;
+    const winBarWidth = totalPredicciones > 0 ? Math.max(4, Math.min(100, eficacia)) : 0;
+
     let statsHTML = `
-      <div style="background: linear-gradient(135deg, rgba(28, 8, 38, 0.85) 0%, rgba(14, 4, 20, 0.95) 100%); padding: 14px 12px; border-radius: 14px; margin-bottom: 20px; color: white; border: 1px solid rgba(212,175,55,0.25); box-shadow: 0 4px 18px rgba(0,0,0,0.35); backdrop-filter: blur(8px);">
-        <div class="historial-metrics-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
-          
-          <div style="background: rgba(0, 0, 0, 0.32); padding: 12px 10px; border-radius: 12px; border: 1px solid rgba(212, 175, 55, 0.2); min-width: 0; box-shadow: 0 2px 6px rgba(0,0,0,0.25); text-align: center; display: flex; flex-direction: column; justify-content: space-between;">
-            <div style="font-size: 0.7rem; color: #c4b3cf; text-transform: uppercase; font-weight: 800; letter-spacing: 0.5px; display: flex; align-items: center; justify-content: center; gap: 4px;">
-              <i data-lucide="trophy" style="width: 13px; height: 13px; color: var(--vcv-dorado);"></i>
-              <span>Pts Ganados</span>
+      <div style="margin-bottom: 20px; display: flex; flex-direction: column; gap: 10px;">
+        <!-- Hero Row: Puntos + Anillo circular de % Éxito -->
+        <div style="position: relative; overflow: hidden; background: linear-gradient(135deg, rgba(58, 18, 82, 0.92) 0%, rgba(22, 7, 34, 0.98) 65%); border: 1px solid rgba(245, 197, 66, 0.30); border-radius: 22px; padding: 18px 20px; display: flex; align-items: center; justify-content: space-between; gap: 14px; box-shadow: 0 14px 32px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.12);">
+          <div style="position: absolute; top: -40px; right: -20px; width: 140px; height: 140px; background: radial-gradient(circle, rgba(245, 197, 66, 0.16), transparent 70%); pointer-events: none;"></div>
+          <div style="min-width: 0; position: relative; z-index: 1;">
+            <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 800; letter-spacing: 0.7px; display: flex; align-items: center; gap: 5px;">
+              <i data-lucide="trophy" style="width: 13px; height: 13px; color: var(--secondary-color);"></i>
+              <span>Puntos acumulados</span>
             </div>
-            <div style="font-size: 1.6rem; font-weight: 900; color: var(--vcv-dorado); font-family: 'Space Grotesk', sans-serif; margin: 4px 0 2px 0; line-height: 1;">${ptsTxt}</div>
-            <div style="font-size: 0.65rem; color: var(--text-muted); font-weight: 600;">acumulados</div>
-          </div>
-          
-          <div style="background: rgba(0, 0, 0, 0.32); padding: 12px 10px; border-radius: 12px; border: 1px solid rgba(192, 132, 252, 0.16); min-width: 0; box-shadow: 0 2px 6px rgba(0,0,0,0.25); text-align: center; display: flex; flex-direction: column; justify-content: space-between;">
-            <div style="font-size: 0.7rem; color: #c4b3cf; text-transform: uppercase; font-weight: 800; letter-spacing: 0.5px; display: flex; align-items: center; justify-content: center; gap: 4px;">
-              <i data-lucide="zap" style="width: 13px; height: 13px; color: #c084fc;"></i>
-              <span>Promedio Base</span>
-              ${derbyAvisoHtml}
+            <div style="font-size: 2.65rem; font-weight: 900; color: var(--secondary-color); font-family: 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums; line-height: 1.05; letter-spacing: -0.04em; margin: 6px 0 10px;">
+              ${ptsTxt}<span style="font-size: 0.95rem; font-weight: 700; color: rgba(245, 197, 66, 0.7); margin-left: 5px;">PTS</span>
             </div>
-            <div style="font-size: 1.6rem; font-weight: 900; color: #fcfaff; font-family: 'Space Grotesk', sans-serif; margin: 4px 0 2px 0; line-height: 1;">${promedioTxt}</div>
-            <div style="font-size: 0.65rem; color: var(--text-muted); font-weight: 600;">por partido</div>
-          </div>
-          
-          <div style="background: rgba(0, 0, 0, 0.32); padding: 12px 10px; border-radius: 12px; border: 1px solid rgba(56, 189, 248, 0.2); min-width: 0; box-shadow: 0 2px 6px rgba(0,0,0,0.25); text-align: center; display: flex; flex-direction: column; justify-content: space-between;">
-            <div style="font-size: 0.7rem; color: #c4b3cf; text-transform: uppercase; font-weight: 800; letter-spacing: 0.5px; display: flex; align-items: center; justify-content: center; gap: 4px;">
-              <i data-lucide="target" style="width: 13px; height: 13px; color: #38bdf8;"></i>
-              <span>Aciertos Ganador</span>
-            </div>
-            <div style="font-size: 1.6rem; font-weight: 900; color: #38bdf8; font-family: 'Space Grotesk', sans-serif; margin: 4px 0 2px 0; line-height: 1;">
-              ${aciertosTxt} ${totalPredicciones > 0 ? `<span style="font-size:0.85rem; font-weight:600; color:var(--text-muted);">/ ${totalPredicciones}</span>` : ''}
-            </div>
-            <div>
-              <span style="font-size: 0.65rem; font-weight: 800; background: rgba(56, 189, 248, 0.15); color: #38bdf8; padding: 2px 7px; border-radius: 8px;">${totalPredicciones > 0 ? eficacia + '% éxito' : '-'}</span>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span style="display: inline-flex; align-items: center; gap: 4px; background: rgba(192, 132, 252, 0.16); border: 1px solid rgba(192, 132, 252, 0.30); color: #e9d5ff; padding: 4px 10px; border-radius: 999px; font-size: 0.74rem; font-weight: 800; font-variant-numeric: tabular-nums;">
+                <i data-lucide="zap" style="width: 12px; height: 12px; color: #c084fc;"></i>
+                ${promedioTxt} / partido ${derbyAvisoHtml}
+              </span>
+              ${plenos > 0 ? `<span style="display: inline-flex; align-items: center; gap: 4px; background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.32); color: #6ee7b7; padding: 4px 10px; border-radius: 999px; font-size: 0.74rem; font-weight: 800;">🎯 ${plenos} ${plenos === 1 ? 'pleno' : 'plenos'}</span>` : ''}
             </div>
           </div>
-          
-          <div style="background: rgba(0, 0, 0, 0.32); padding: 12px 10px; border-radius: 12px; border: 1px solid rgba(16, 185, 129, 0.2); min-width: 0; box-shadow: 0 2px 6px rgba(0,0,0,0.25); text-align: center; display: flex; flex-direction: column; justify-content: space-between;">
-            <div style="font-size: 0.7rem; color: #c4b3cf; text-transform: uppercase; font-weight: 800; letter-spacing: 0.5px; display: flex; align-items: center; justify-content: center; gap: 4px;">
-              <i data-lucide="award" style="width: 13px; height: 13px; color: #10b981;"></i>
-              <span>Sets Exactos</span>
-            </div>
-            <div style="font-size: 1.6rem; font-weight: 900; color: #10b981; font-family: 'Space Grotesk', sans-serif; margin: 4px 0 2px 0; line-height: 1;">${setsTxt}</div>
-            <div>
-              <span style="font-size: 0.65rem; font-weight: 800; background: rgba(16, 185, 129, 0.15); color: #10b981; padding: 2px 7px; border-radius: 8px;">${totalPredicciones > 0 ? setsPorcentaje + '% precisión' : '-'}</span>
+
+          <div style="position: relative; width: 92px; height: 92px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
+            <svg width="92" height="92" viewBox="0 0 92 92" style="transform: rotate(-90deg);">
+              <circle cx="46" cy="46" r="${ringRadius}" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="8"></circle>
+              <circle cx="46" cy="46" r="${ringRadius}" fill="none" stroke="url(#vcvEficaciaGrad)" stroke-width="8" stroke-linecap="round"
+                stroke-dasharray="${ringCircumference.toFixed(2)}"
+                stroke-dashoffset="${ringOffset}"
+                style="transition: stroke-dashoffset 0.7s cubic-bezier(0.22, 1, 0.36, 1);"></circle>
+              <defs>
+                <linearGradient id="vcvEficaciaGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#38bdf8"></stop>
+                  <stop offset="100%" stop-color="#10b981"></stop>
+                </linearGradient>
+              </defs>
+            </svg>
+            <div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;">
+              <span style="font-size: 1.25rem; font-weight: 900; color: #ffffff; font-family: 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums; line-height: 1;">${totalPredicciones > 0 ? eficacia + '%' : '-'}</span>
+              <span style="font-size: 0.62rem; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px; margin-top: 2px;">éxito</span>
             </div>
           </div>
-          
+        </div>
+
+        <!-- Bento Row: Barras de progreso horizontales para Ganador y Sets Exactos -->
+        <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
+          <div style="background: linear-gradient(180deg, rgba(28, 10, 42, 0.92), rgba(16, 5, 25, 0.96)); border: 1px solid rgba(56, 189, 248, 0.22); border-radius: 18px; padding: 13px 14px; min-width: 0;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 6px;">
+              <span style="font-size: 0.7rem; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">Ganador</span>
+              <i data-lucide="target" style="width: 14px; height: 14px; color: #38bdf8;"></i>
+            </div>
+            <div style="display: flex; align-items: baseline; gap: 4px; margin-bottom: 9px; font-family: 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums;">
+              <span style="font-size: 1.45rem; font-weight: 900; color: #38bdf8; line-height: 1;">${aciertosTxt}</span>
+              ${totalPredicciones > 0 ? `<span style="font-size: 0.8rem; font-weight: 700; color: var(--text-muted);">/ ${totalPredicciones}</span>` : ''}
+            </div>
+            <div style="height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden;">
+              <div style="height: 100%; width: ${winBarWidth}%; border-radius: 999px; background: linear-gradient(90deg, #0ea5e9, #38bdf8); transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);"></div>
+            </div>
+          </div>
+
+          <div style="background: linear-gradient(180deg, rgba(28, 10, 42, 0.92), rgba(16, 5, 25, 0.96)); border: 1px solid rgba(16, 185, 129, 0.22); border-radius: 18px; padding: 13px 14px; min-width: 0;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 6px;">
+              <span style="font-size: 0.7rem; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px;">Sets Exactos</span>
+              <i data-lucide="award" style="width: 14px; height: 14px; color: #10b981;"></i>
+            </div>
+            <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 4px; margin-bottom: 9px; font-family: 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums;">
+              <span style="font-size: 1.45rem; font-weight: 900; color: #10b981; line-height: 1;">${setsTxt}</span>
+              <span style="font-size: 0.76rem; font-weight: 800; color: #6ee7b7;">${totalPredicciones > 0 ? setsPorcentaje + '%' : '-'}</span>
+            </div>
+            <div style="height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden;">
+              <div style="height: 100%; width: ${setsBarWidth}%; border-radius: 999px; background: linear-gradient(90deg, #059669, #34d399); transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);"></div>
+            </div>
+          </div>
         </div>
       </div>
     `;

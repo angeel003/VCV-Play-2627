@@ -988,67 +988,65 @@ window.getPodioBadgesForUser = function(targetUser, currentLigaContext = null) {
             ligaPillsHtml = `<div style="display:flex; gap:6px; justify-content:center; flex-wrap:wrap; margin-bottom:14px;">` +
                 playerLigas.map(l => {
                     let isAct = (l === ligaName);
-                    return `<button type="button" onclick="openPlayerInfo('${window.vcvEscAttr(jugador)}', '${window.vcvEscAttr(l)}')" style="font-size:0.75rem; padding:4px 10px; border-radius:20px; border:1px solid ${isAct ? 'var(--secondary-color)' : 'var(--border-color)'}; background:${isAct ? 'rgba(212, 175, 55, 0.2)' : 'rgba(255,255,255,0.05)'}; color:${isAct ? 'var(--secondary-color)' : 'var(--text-muted)'}; font-weight:${isAct ? '700' : '500'}; cursor:pointer;">${window.vcvEsc(l)}</button>`;
+                    return `<button type="button" onclick="openPlayerInfo('${window.vcvEscAttr(jugador)}', '${window.vcvEscAttr(l)}')" style="font-size:0.74rem; padding:6px 13px; border-radius:999px; border:1px solid ${isAct ? 'rgba(245,197,66,0.65)' : 'rgba(255,255,255,0.10)'}; background:${isAct ? 'linear-gradient(135deg, rgba(245,197,66,0.26), rgba(245,197,66,0.10))' : 'rgba(255,255,255,0.04)'}; color:${isAct ? 'var(--secondary-color)' : 'var(--text-muted)'}; font-weight:${isAct ? '800' : '600'}; cursor:pointer; box-shadow:${isAct ? '0 4px 12px rgba(245,197,66,0.16)' : 'none'}; transition:all 0.2s ease;">${window.vcvEsc(l)}</button>`;
                 }).join('') +
             `</div>`;
         } else if (ligaName) {
-            ligaPillsHtml = `<div style="display:flex; justify-content:center; margin-bottom:12px;"><span style="font-size:0.75rem; padding:3px 10px; border-radius:20px; background:rgba(212,175,55,0.12); color:var(--secondary-color); font-weight:700; border:1px solid rgba(212,175,55,0.3);">Liga ${ligaName}</span></div>`;
+            ligaPillsHtml = `<div style="display:flex; justify-content:center; margin-bottom:14px;"><span style="font-size:0.74rem; padding:4px 12px; border-radius:999px; background:rgba(245,197,66,0.14); color:var(--secondary-color); font-weight:800; border:1px solid rgba(245,197,66,0.34);">Liga ${window.vcvEsc(ligaName)}</span></div>`;
         }
+
+        const totalJornadasCount = statsResult.numJornadas || 0;
+        const heroStatHtml = `
+            <div style="background: linear-gradient(135deg, rgba(58, 18, 82, 0.90) 0%, rgba(20, 6, 30, 0.96) 100%); border: 1px solid rgba(245, 197, 66, 0.28); border-radius: 18px; padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; box-shadow: 0 10px 24px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.10);">
+                <div style="text-align: left; min-width: 0;">
+                    <div style="font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; font-weight: 800; letter-spacing: 0.6px;">Media por jornada</div>
+                    <div style="font-family: 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums; font-size: 2rem; font-weight: 900; color: var(--secondary-color); line-height: 1.08; margin-top: 2px;">${mediaPuntos}<span style="font-size: 0.8rem; font-weight: 700; opacity: 0.72; margin-left: 4px;">pts</span></div>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 16px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); flex-shrink: 0;">
+                    <span style="font-size: 0.58rem; color: var(--text-muted); text-transform: uppercase; font-weight: 800; letter-spacing: 0.3px;">Pos.</span>
+                    <span style="font-family: 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums; font-size: 1.25rem; font-weight: 900; color: #fcfaff; line-height: 1.1;">${mediaPos}</span>
+                </div>
+            </div>`;
 
         let statsGridHtml = "";
         if (isOwn) {
-            statsGridHtml = `
-            <div class="user-profile-stats-grid">
-                <div class="user-profile-stat-box">
-                    <div class="user-profile-stat-label">Media Pts</div>
-                    <div class="user-profile-stat-val" style="color:#f5c542;">${mediaPuntos}</div>
+            statsGridHtml = heroStatHtml + `
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 16px;">
+                <div style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.24); border-radius: 15px; padding: 11px 12px; text-align: left;">
+                    <div style="font-size: 0.66rem; color: #6ee7b7; text-transform: uppercase; font-weight: 800; letter-spacing: 0.4px; margin-bottom: 2px;">🏆 Récord Jornada</div>
+                    <div style="font-family: 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums; font-size: 1.35rem; font-weight: 900; color: #10b981; line-height: 1.1;">${recordJornada}</div>
                 </div>
-                <div class="user-profile-stat-box">
-                    <div class="user-profile-stat-label">Media Pos</div>
-                    <div class="user-profile-stat-val" style="color:#fcfaff;">${mediaPos}</div>
-                </div>
-                <div class="user-profile-stat-box">
-                    <div class="user-profile-stat-label" title="Récord de una jornada">Récord J.</div>
-                    <div class="user-profile-stat-val" style="color:#10b981;">${recordJornada}</div>
-                </div>
-                <div class="user-profile-stat-box">
-                    <div class="user-profile-stat-label" title="Récord en un partido">Récord Part.</div>
-                    <div class="user-profile-stat-val" style="color:#38bdf8;">${recordPartido}</div>
+                <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.24); border-radius: 15px; padding: 11px 12px; text-align: left;">
+                    <div style="font-size: 0.66rem; color: #7dd3fc; text-transform: uppercase; font-weight: 800; letter-spacing: 0.4px; margin-bottom: 2px;">⚡ Récord Partido</div>
+                    <div style="font-family: 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums; font-size: 1.35rem; font-weight: 900; color: #38bdf8; line-height: 1.1;">${recordPartido}</div>
                 </div>
             </div>`;
         } else {
-            statsGridHtml = `
-            <div class="user-profile-stats-grid" style="grid-template-columns: repeat(3, 1fr);">
-                <div class="user-profile-stat-box">
-                    <div class="user-profile-stat-label">Media Pts</div>
-                    <div class="user-profile-stat-val" style="color:#f5c542; font-size:1.15rem;">${mediaPuntos}</div>
-                </div>
-                <div class="user-profile-stat-box">
-                    <div class="user-profile-stat-label">Media Pos</div>
-                    <div class="user-profile-stat-val" style="color:#fcfaff; font-size:1.15rem;">${mediaPos}</div>
-                </div>
-                <div class="user-profile-stat-box">
-                    <div class="user-profile-stat-label" title="Récord de una jornada">Récord J.</div>
-                    <div class="user-profile-stat-val" style="color:#10b981; font-size:1.15rem;">${recordJornada}</div>
+            statsGridHtml = heroStatHtml + `
+            <div style="margin-bottom: 16px;">
+                <div style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.24); border-radius: 15px; padding: 11px 14px; display: flex; align-items: center; justify-content: space-between;">
+                    <span style="font-size: 0.72rem; color: #6ee7b7; text-transform: uppercase; font-weight: 800; letter-spacing: 0.4px;">🏆 Mejor Jornada</span>
+                    <span style="font-family: 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums; font-size: 1.35rem; font-weight: 900; color: #10b981; line-height: 1;">${recordJornada}</span>
                 </div>
             </div>`;
         }
 
-        let desgloseTitle = isOwn ? `Desglose de Puntos (${ligaName ? 'Liga ' + ligaName : 'General'})` : `Desglose por Jornada (${ligaName ? 'Liga ' + ligaName : 'General'})`;
-        let totalJornadasCount = statsResult.numJornadas || 0;
+        let desgloseTitle = isOwn ? `Desglose de Puntos` : `Desglose por Jornada`;
         let scrollIndicatorHtml = (!isOwn && totalJornadasCount > 3) ? `
-            <div style="display:flex; align-items:center; justify-content:center; gap:5px; font-size:0.72rem; color:var(--text-muted); margin-top:6px; font-weight:600;">
+            <div style="display:flex; align-items:center; justify-content:center; gap:5px; font-size:0.70rem; color:var(--text-muted); margin-top:8px; font-weight:600;">
                 <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--secondary-color);"><path d="m6 9 6 6 6-6"/></svg>
-                <span>Desliza para ver más jornadas (${totalJornadasCount} en total)</span>
+                <span>Desliza para ver más jornadas (${totalJornadasCount})</span>
             </div>` : '';
 
         let htmlStats = `
-
             ${ligaPillsHtml}
             ${statsGridHtml}
-            <div style="text-align: left; margin-bottom: 20px;">
-                <h4 style="margin: 0 0 8px; font-size: 0.85rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">${desgloseTitle}</h4>
-                <div class="player-jornadas-scrollable" style="max-height: ${isOwn ? '220px' : '142px'}; overflow-y: auto; padding-right: 4px; box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--secondary-color) rgba(255,255,255,0.05); -webkit-overflow-scrolling: touch;">
+            <div style="text-align: left; margin-bottom: 18px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 18px; padding: 12px 12px 10px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom: 8px; padding: 0 2px;">
+                    <h4 style="margin: 0; font-size: 0.74rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.6px; font-weight: 800;">${desgloseTitle}</h4>
+                    ${totalJornadasCount > 0 ? `<span style="font-size: 0.66rem; font-weight: 800; color: var(--secondary-color); background: rgba(245,197,66,0.12); border: 1px solid rgba(245,197,66,0.28); padding: 2px 8px; border-radius: 999px;">${totalJornadasCount} ${totalJornadasCount === 1 ? 'jornada' : 'jornadas'}</span>` : ''}
+                </div>
+                <div class="player-jornadas-scrollable" style="max-height: ${isOwn ? '220px' : '152px'}; overflow-y: auto; padding-right: 4px; box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--secondary-color) rgba(255,255,255,0.05); -webkit-overflow-scrolling: touch;">
                     ${desgloseHtml}
                 </div>
                 ${scrollIndicatorHtml}
@@ -1539,19 +1537,36 @@ window.renderRankingV2 = function() {
         }
         html += `</div></div>`; // Cierra CAJA 1
 
-        // ---------- CAJA 2: MI POSICION (Current user) SEPARADA ----------
+        // ---------- CAJA 2: MI POSICION (Hero Card con pique real) ----------
+        const leaderPts = ranking.length > 0 ? Math.max(0, Number(ranking[0].puntos) || 0) : 0;
         let myIndex = ranking.findIndex(r => r.jugador === (data.usuario || loggedUser));
+        const myPtsGlobal = myIndex !== -1 ? (Number(ranking[myIndex].puntos) || 0) : null;
         if (myIndex !== -1) {
             let r = ranking[myIndex];
             let pos = r.realRank;
+            const myPts = Number(r.puntos) || 0;
+            const pctOfLeader = leaderPts > 0 ? Math.max(6, Math.min(100, Math.round((myPts / leaderPts) * 100))) : 100;
+
+            let gapChips = '';
+            if (myIndex === 0) {
+                gapChips = `<span style="display:inline-flex; align-items:center; gap:4px; background:rgba(245,197,66,0.18); border:1px solid rgba(245,197,66,0.42); color:var(--secondary-color); padding:4px 10px; border-radius:999px; font-size:0.72rem; font-weight:800;">👑 ¡Líder de la liga!</span>`;
+            } else {
+                const gapLeader = Math.max(0, leaderPts - myPts);
+                const aboveUser = ranking[myIndex - 1];
+                const gapAbove = aboveUser ? Math.max(0, (Number(aboveUser.puntos) || 0) - myPts) : gapLeader;
+                if (aboveUser && aboveUser.jugador !== ranking[0].jugador) {
+                    gapChips += `<span style="display:inline-flex; align-items:center; gap:4px; background:rgba(192,132,252,0.16); border:1px solid rgba(192,132,252,0.32); color:#e9d5ff; padding:4px 10px; border-radius:999px; font-size:0.72rem; font-weight:800; font-variant-numeric:tabular-nums;">⬆️ ${gapAbove === 0 ? 'Empatado con' : `A ${gapAbove} pts de`} @${window.vcvEsc ? window.vcvEsc(aboveUser.jugador) : aboveUser.jugador}</span>`;
+                }
+                gapChips += `<span style="display:inline-flex; align-items:center; gap:4px; background:rgba(245,197,66,0.14); border:1px solid rgba(245,197,66,0.30); color:var(--secondary-color); padding:4px 10px; border-radius:999px; font-size:0.72rem; font-weight:800; font-variant-numeric:tabular-nums;">🏆 ${gapLeader === 0 ? 'Empatado con el líder' : `A ${gapLeader} pts del líder`}</span>`;
+            }
 
             let pendingHtml = '';
             if (isLigaFrozen && r.puntos_pendientes > 0) {
-                pendingHtml = `<span style="color: #e67e22; font-size: 0.95rem; margin-left: 6px; text-shadow:none;">+${r.puntos_pendientes} 🔥</span>`;
+                pendingHtml = `<span style="color: #e67e22; font-size: 0.9rem; margin-left: 6px; text-shadow:none;">+${r.puntos_pendientes} 🔥</span>`;
             }
 
             let c2_class = isLigaFrozen ? "vcv-card-v2 ranking-frozen-bg" : "vcv-card-v2";
-            let c2_bg = isLigaFrozen ? "" : "background: rgba(106, 44, 112, 0.4);";
+            let c2_bg = isLigaFrozen ? "" : "background: linear-gradient(135deg, rgba(64, 20, 88, 0.88) 0%, rgba(24, 8, 36, 0.96) 100%);";
             let c2_snow = '';
             if (isLigaFrozen) {
                 for(let i=0; i<10; i++) {
@@ -1564,22 +1579,33 @@ window.renderRankingV2 = function() {
             }
 
             html += `
-            <div class="${c2_class}" style="${c2_bg} border-color: var(--secondary-color); margin-bottom: 20px; padding:14px; position:relative; overflow:hidden;">
+            <div class="${c2_class}" style="${c2_bg} border: 1px solid rgba(245,197,66,0.38); border-radius: 20px; margin-bottom: 18px; padding: 16px 16px 14px; position:relative; overflow:hidden; box-shadow: 0 12px 28px rgba(0,0,0,0.40), inset 0 1px 0 rgba(255,255,255,0.12);">
                 ${c2_snow}
-                <div style="display: flex; justify-content: space-between; align-items: center; position:relative; z-index:2; gap: 8px;">
-                <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto;">
-                    <div style="width: 34px; height: 34px; min-width:34px; border-radius: 50%; background: ${isLigaFrozen ? '#3498db' : 'var(--secondary-color)'}; color: #140818; display: flex; flex-direction:column; align-items: center; justify-content: center; flex-shrink: 0;">
-                        <span style="font-weight: 900; font-size: 0.9rem;">${pos}º</span>
+                <div style="display: flex; justify-content: space-between; align-items: center; position:relative; z-index:2; gap: 10px;">
+                    <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 auto;">
+                        <div style="width: 44px; height: 44px; min-width:44px; border-radius: 14px; background: ${isLigaFrozen ? '#3498db' : 'linear-gradient(135deg, #f5c542, #d4a017)'}; color: #140818; display: flex; flex-direction:column; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 6px 16px rgba(245,197,66,0.28);">
+                            <span style="font-weight: 900; font-size: 1.15rem; font-family:'Space Grotesk', sans-serif; line-height:1;">${pos}º</span>
+                        </div>
+                        <div style="min-width:0;">
+                            <div style="display:flex; align-items:center; gap:6px; min-width:0; flex-wrap:wrap;">
+                                <div style="font-weight: 800; font-size: 0.98rem; word-break:break-word; line-height:1.15;">@${r.jugador}</div>
+                                <span class="role-badge" style="background: var(--secondary-color); color: #140818; border:none; flex-shrink:0; font-size:0.65rem; padding:2px 6px;">TÚ</span>
+                            </div>
+                            <div style="margin-top:3px; display:flex; align-items:center; gap:6px; font-size:0.72rem; color:var(--text-muted); font-weight:600;">
+                                <span>Tu posición</span>
+                                ${getTrendHtml(r.jugador, myIndex)}
+                            </div>
+                        </div>
                     </div>
-                    <div style="display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden;">
-                        <div style="font-weight: 800; font-size: 0.92rem; word-break:break-word; line-height:1.2;">@${r.jugador}</div>
-                        <span class="role-badge" style="background: var(--secondary-color); color: #140818; border:none; flex-shrink:0;">TÚ</span>
+                    <div style="text-align: right; flex-shrink:0;">
+                        <div style="font-family: 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums; font-size: 1.55rem; font-weight: 900; color: var(--secondary-color); line-height:1; white-space:nowrap;">${r.puntos}<span style="font-size:0.78rem; font-weight:700; opacity:0.8; margin-left:3px;">pts</span>${pendingHtml}</div>
                     </div>
                 </div>
-                <div style="text-align: right; display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                    ${getTrendHtml(r.jugador, myIndex)}
-                    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 1.15rem; font-weight: 800; color: var(--secondary-color); white-space:nowrap;">${r.puntos} pts${pendingHtml}</div>
+                <div style="position:relative; z-index:2; margin-top: 12px; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.09); overflow: hidden;">
+                    <div style="height: 100%; width: ${pctOfLeader}%; border-radius: 999px; background: linear-gradient(90deg, #9333ea, #f5c542); transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);"></div>
                 </div>
+                <div style="position:relative; z-index:2; margin-top: 10px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    ${gapChips}
                 </div>
             </div>`;
         }
@@ -1601,7 +1627,7 @@ window.renderRankingV2 = function() {
             html += `
             <div class="${c3_class}" style="margin-bottom: 20px; padding: 0; position:relative; overflow:hidden;">
                 ${c3_snow}
-                <div style="padding: 12px 14px; border-bottom: 1px solid var(--border-color); font-weight: 700; font-size: 0.8rem; color: var(--text-muted); display: flex; justify-content: space-between; position:relative; z-index:2; background: inherit;">
+                <div style="padding: 12px 14px; border-bottom: 1px solid var(--border-color); font-weight: 700; font-size: 0.76rem; color: var(--text-muted); display: flex; justify-content: space-between; position:relative; z-index:2; background: inherit; letter-spacing: 0.4px;">
                 <span>TABLA COMPLETA (${totalJugadores} JUGADORES)</span>
                 <span>PUNTOS</span>
                 </div>
@@ -1611,25 +1637,29 @@ window.renderRankingV2 = function() {
                 let r = ranking[i];
                 let isMe = r.jugador === (data.usuario || loggedUser);
                 let meClass = isMe ? 'is-current-user' : '';
-                let badges = buildBadgesInline(r.jugador); 
-                // ROLE BADGE ELIMINADO AQUI COMO PIDIÓ EL USUARIO
+                let badges = buildBadgesInline(r.jugador);
+                const rowPts = Number(r.puntos) || 0;
+                const rowBarW = leaderPts > 0 ? Math.max(3, Math.min(100, Math.round((rowPts / leaderPts) * 100))) : 0;
 
                 html += `
-                <div class="ranking-list-item ${meClass}" style="cursor:pointer;" onclick="openPlayerInfo('${r.jugador}', '${ligaName}')">
+                <div class="ranking-list-item ${meClass}" style="cursor:pointer; position:relative; overflow:hidden; padding-bottom:13px;" onclick="openPlayerInfo('${window.vcvEscAttr ? window.vcvEscAttr(r.jugador) : r.jugador}', '${window.vcvEscAttr ? window.vcvEscAttr(ligaName) : ligaName}')">
                     <div class="rank-left">
-                        <div style="display:flex; flex-direction:column; align-items:center; min-width:20px; flex-shrink:0;">
-                            <span class="rank-num" style="margin:0;">${r.realRank}</span>
+                        <div style="display:flex; flex-direction:column; align-items:center; min-width:22px; flex-shrink:0;">
+                            <span class="rank-num" style="margin:0; font-family:'Space Grotesk', sans-serif; font-variant-numeric:tabular-nums;">${r.realRank}</span>
                         </div>
-                        <div class="rank-user-info" style="margin-left:6px; min-width:0; flex:1 1 auto;">
+                        <div class="rank-user-info" style="margin-left:8px; min-width:0; flex:1 1 auto;">
                             <div class="name" style="display:flex; align-items:center; gap:6px; min-width:0; width:100%;">
-                                <span class="rank-player-name" style="word-break:break-word; overflow-wrap:break-word; line-height:1.2; font-weight:700; color:var(--text-main); font-size:0.86rem;">@${r.jugador}</span>
+                                <span class="rank-player-name" style="word-break:break-word; overflow-wrap:break-word; line-height:1.2; font-weight:700; color:var(--text-main); font-size:0.88rem;">@${r.jugador}</span>
                                 ${badges}
                             </div>
                         </div>
                     </div>
-                    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0; margin-left:6px;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-shrink:0; margin-left:6px;">
                         ${getTrendHtml(r.jugador, i)}
-                        <span class="rank-pts">${r.puntos}</span>
+                        <span class="rank-pts" style="font-family:'Space Grotesk', sans-serif; font-variant-numeric:tabular-nums;">${r.puntos}</span>
+                    </div>
+                    <div style="position:absolute; left:14px; right:14px; bottom:4px; height:3px; border-radius:999px; background:rgba(255,255,255,0.05); overflow:hidden;">
+                        <div style="height:100%; width:${rowBarW}%; border-radius:999px; background:linear-gradient(90deg, rgba(147,51,234,0.65), rgba(245,197,66,0.75));"></div>
                     </div>
                 </div>`;
             }
@@ -1638,7 +1668,7 @@ window.renderRankingV2 = function() {
 
         if (data && (data.es_provisional || data.verificado === 'PENDIENTE')) {
             const provNotice = `
-                <div style="background:rgba(243, 156, 18, 0.12); border:1.5px solid rgba(243, 156, 18, 0.4); border-radius:10px; padding:10px 14px; margin-bottom:12px; font-size:0.78rem; color:var(--text-main); display:flex; align-items:center; gap:8px;">
+                <div style="background:rgba(245, 197, 66, 0.08); border:1px solid rgba(245, 197, 66, 0.25); border-left:3px solid var(--secondary-color); border-radius:14px; padding:11px 14px; margin-bottom:12px; font-size:0.78rem; color:var(--text-main); display:flex; align-items:center; gap:8px;">
                     <span style="font-size:1.1rem; flex-shrink:0;">⏳</span>
                     <span><b>Cuenta en validación:</b> Solo tú puedes ver tus puntos en esta clasificación por el momento. Serás visible para el resto de participantes en cuanto el administrador valide tu cuenta.</span>
                 </div>
@@ -1659,3 +1689,4 @@ window.renderRankingV2 = function() {
         if (typeof window.updateAllBadgeScrollFades === 'function') setTimeout(window.updateAllBadgeScrollFades, 20);
         if (typeof window.observeBadgeScrollContainers === 'function') setTimeout(window.observeBadgeScrollContainers, 20);
     };
+

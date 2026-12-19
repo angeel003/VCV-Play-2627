@@ -3474,3 +3474,197 @@ textarea:focus-visible,
     bottom: 18px !important;
   }
 }
+
+
+/* ==========================================================================
+   VCV 2026 FULL 5-SCREEN REDESIGN (LOCAL PREVIEW — FotMob / Sleeper / iOS)
+   ========================================================================== */
+
+/* --- GLOBAL: Tarjetas, inputs y jerarquía unificada en las 5 pantallas --- */
+.vcv-card-v2,
+.vcv-card {
+  background: linear-gradient(180deg, rgba(28, 10, 42, 0.94) 0%, rgba(16, 5, 25, 0.97) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 22px !important;
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+}
+
+.vcv-card-v2 h2,
+.vcv-card h2,
+.vcv-card-v2 h3,
+.vcv-card h3 {
+  letter-spacing: -0.025em !important;
+}
+
+select.form-control,
+input.form-control {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
+  border-radius: 14px !important;
+  color: var(--text-main) !important;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease !important;
+}
+select.form-control:focus,
+input.form-control:focus {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(245, 197, 66, 0.55) !important;
+  box-shadow: 0 0 0 3px rgba(245, 197, 66, 0.14) !important;
+}
+
+/* --- PANTALLA 1: PARTIDOS (Scorecards limpias y controles tipo iOS) --- */
+#carteleraSection .match-card-v2 {
+  border-radius: 22px !important;
+  padding: 16px 14px !important;
+  margin-bottom: 14px !important;
+}
+#carteleraSection .teams-versus-container-v2 {
+  gap: 8px !important;
+  padding: 6px 0 !important;
+}
+#carteleraSection .team-avatar-v2 {
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
+}
+#carteleraSection .set-option-btn-v2 {
+  border-radius: 14px !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  font-family: 'Space Grotesk', sans-serif !important;
+  font-variant-numeric: tabular-nums !important;
+}
+#carteleraSection .set-option-btn-v2.selected {
+  background: linear-gradient(180deg, rgba(245, 197, 66, 0.26), rgba(245, 197, 66, 0.12)) !important;
+  border-color: rgba(245, 197, 66, 0.65) !important;
+  color: #fff !important;
+  box-shadow:
+    0 4px 14px rgba(245, 197, 66, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+}
+#carteleraSection .btn-step-v2 {
+  border-radius: 14px !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+}
+#carteleraSection .sign-btn-v2 {
+  border-radius: 13px !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+}
+#carteleraSection .sign-btn-v2.selected {
+  background: linear-gradient(180deg, rgba(123, 44, 191, 0.42), rgba(123, 44, 191, 0.22)) !important;
+  border-color: rgba(192, 132, 252, 0.65) !important;
+  box-shadow: 0 4px 14px rgba(123, 44, 191, 0.25) !important;
+}
+#carteleraSection .cat-filter-btn,
+#carteleraSection .cat-filter-pill {
+  border-radius: 999px !important;
+  padding: 7px 14px !important;
+  font-weight: 700 !important;
+}
+
+/* --- PANTALLA 2: RANKING (Podio Top 3 de cristal + lista limpia) --- */
+#clasificacionesSection .podium-container {
+  gap: 10px !important;
+  padding: 16px 6px 4px !important;
+}
+#clasificacionesSection .podium-bar {
+  border-radius: 18px 18px 12px 12px !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  box-shadow:
+    0 12px 26px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+}
+#clasificacionesSection .podium-slot.rank-1 .podium-bar {
+  background: linear-gradient(180deg, rgba(245, 197, 66, 0.26) 0%, rgba(245, 197, 66, 0.04) 100%) !important;
+  border-top: 2px solid rgba(245, 197, 66, 0.90) !important;
+  box-shadow:
+    0 16px 32px rgba(245, 197, 66, 0.12),
+    inset 0 1px 0 rgba(255, 240, 180, 0.45) !important;
+}
+#clasificacionesSection .podium-slot.rank-2 .podium-bar {
+  background: linear-gradient(180deg, rgba(206, 214, 224, 0.18) 0%, rgba(255, 255, 255, 0.03) 100%) !important;
+  border-top: 2px solid rgba(206, 214, 224, 0.72) !important;
+}
+#clasificacionesSection .podium-slot.rank-3 .podium-bar {
+  background: linear-gradient(180deg, rgba(229, 142, 38, 0.20) 0%, rgba(255, 255, 255, 0.03) 100%) !important;
+  border-top: 2px solid rgba(229, 142, 38, 0.72) !important;
+}
+#clasificacionesSection .podium-avatar {
+  border-radius: 18px !important;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45) !important;
+}
+#clasificacionesSection .player-pts {
+  font-family: 'Space Grotesk', sans-serif !important;
+  font-variant-numeric: tabular-nums !important;
+  letter-spacing: -0.02em !important;
+}
+#clasificacionesSection #league-slider-container .cat-filter-btn {
+  border-radius: 999px !important;
+  padding: 7px 14px !important;
+  font-size: 0.78rem !important;
+  font-weight: 700 !important;
+}
+
+/* --- PANTALLA 3: PREDICCIONES (Tickets limpios y acordeón premium) --- */
+#historialSection #detailsPrediccionesTotales {
+  border: 1px solid rgba(245, 197, 66, 0.26) !important;
+  border-radius: 22px !important;
+  background: linear-gradient(180deg, rgba(32, 11, 46, 0.96) 0%, rgba(16, 5, 25, 0.98) 100%) !important;
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(245, 197, 66, 0.14) !important;
+}
+#historialSection .match-card-v2 {
+  border-radius: 18px !important;
+}
+
+/* --- PANTALLA 4: CALENDARIO (Segmented control estilo iOS) --- */
+#calendarioSection .vcv-card-v2 > div[style*="border-radius:12px"] {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 16px !important;
+  padding: 4px !important;
+}
+#subtabCalendarioFuturos,
+#subtabCalendarioResultados {
+  border-radius: 12px !important;
+  padding: 10px 12px !important;
+  font-size: 0.80rem !important;
+  letter-spacing: -0.01em !important;
+}
+#calendarioSection .calendar-card-v2 {
+  border-radius: 18px !important;
+  padding: 14px !important;
+}
+
+/* --- PANTALLA 5: PERFIL Y ADMIN (Estilo Ajustes de iOS) --- */
+#enlacesRfevbSection .vcv-card,
+#enlacesRfevbSection .vcv-card-v2 {
+  border-radius: 22px !important;
+}
+#enlacesRfevbSection #adminPanelWrapper {
+  border: 1px solid rgba(230, 126, 34, 0.30) !important;
+  border-left: 3px solid #e67e22 !important;
+  border-radius: 20px !important;
+  background: linear-gradient(180deg, rgba(42, 20, 12, 0.65) 0%, rgba(20, 10, 18, 0.90) 100%) !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+#enlacesRfevbSection details.vcv-faq-master {
+  border-radius: 18px !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: rgba(255, 255, 255, 0.03) !important;
+}
+#enlacesRfevbSection .admin-tab-btn {
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+}
+#enlacesRfevbSection .admin-tab-btn.active {
+  background: rgba(230, 126, 34, 0.20) !important;
+  border-color: rgba(230, 126, 34, 0.55) !important;
+  color: #ffb86c !important;
+}
+
+

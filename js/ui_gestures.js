@@ -353,7 +353,6 @@ window.aplicarIndicesBD = async function(e) {
             const cur = nav.querySelector('.nav-item-v2.active') || items[0];
             pillWidth = cur ? cur.getBoundingClientRect().width : 68;
             hoveredItem = findClosestItem(e.clientX);
-            try { nav.setPointerCapture(e.pointerId); } catch (_) {}
         });
 
         nav.addEventListener('pointermove', (e) => {
@@ -361,6 +360,7 @@ window.aplicarIndicesBD = async function(e) {
             if (!hasMoved && Math.abs(e.clientX - startX) > 6) {
                 hasMoved = true;
                 nav.classList.add('is-liquid-dragging');
+                try { nav.setPointerCapture(e.pointerId); } catch (_) {}
             }
             if (!hasMoved) return;
             positionPillAtPointer(e.clientX);
