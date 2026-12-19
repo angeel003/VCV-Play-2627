@@ -305,6 +305,28 @@ window.aplicarIndicesBD = async function(e) {
         });
         mo.observe(nav, { subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
 
+        // Observar el contenedor padre (#bottomNavWrapperV2) para cuando pasa de display:none a visible tras el login
+        const wrapper = document.getElementById('bottomNavWrapperV2');
+        if (wrapper) {
+            const moWrap = new MutationObserver(() => {
+                requestAnimationFrame(() => {
+                    syncToActive();
+                    setTimeout(syncToActive, 60);
+                });
+            });
+            moWrap.observe(wrapper, { attributes: true, attributeFilter: ['style', 'class'] });
+        }
+
+        // ResizeObserver: en cuanto el dock tenga tamaño real (>0px), posicionar la lente al instante
+        if (typeof ResizeObserver !== 'undefined') {
+            const ro = new ResizeObserver(() => {
+                if (!isDragging) requestAnimationFrame(syncToActive);
+            });
+            ro.observe(nav);
+        }
+
+        window.syncNavLiquidPill = syncToActive;
+
         let isDragging = false;
         let hasMoved = false;
         let startX = 0;
