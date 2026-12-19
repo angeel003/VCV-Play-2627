@@ -2047,20 +2047,29 @@ export async function handleMatches(action, ctx) {
         };
 
         try {
-            const [mRes, rRes] = await Promise.all([
-                db.prepare('SELECT "ID_Partido", "Equipo_Local", "Rival", "Ubicacion", "Categoria", "Estado", "timestamp" FROM "Ajustes" WHERE ("ID_Partido" LIKE \'RFEVB_%\' OR "ID_Partido" LIKE \'FVCL_%\') AND "timestamp" > 0').all(),
-                db.prepare('SELECT "ID Partido", "Sets Oficial", "Stats" FROM "Resultados_Oficiales"').all().catch(() => ({ results: [] }))
-            ]);
+            const minLiveTs = nowMs - Math.round(3.5 * 3600000);
+            const maxLiveTs = nowMs + (5 * 60000);
+            // Usa idx_ajustes_ts: lee solo partidos en ventana de directo (0 filas si no hay partidos ahora)
+            const mRes = await db.prepare('SELECT "ID_Partido", "Equipo_Local", "Rival", "Ubicacion", "Categoria", "Estado", "timestamp" FROM "Ajustes" WHERE "timestamp" >= ? AND "timestamp" <= ? AND ("ID_Partido" LIKE \'RFEVB_%\' OR "ID_Partido" LIKE \'FVCL_%\')').bind(minLiveTs, maxLiveTs).all();
+            const windowMatches = (mRes && mRes.results) || [];
+
+            if (windowMatches.length === 0) {
+                globalThis.__vcvLiveScoresCache = { ts: nowMs, data: {} };
+                return jsonResponse({ status: 'success', live: {}, cached: false, updated_ts: nowMs });
+            }
+
+            const wIds = windowMatches.map(m => m.ID_Partido).filter(Boolean);
+            const wPlaceholders = wIds.map(() => '?').join(',');
+            const rRes = wIds.length > 0
+                ? await db.prepare(`SELECT "ID Partido", "Sets Oficial", "Stats" FROM "Resultados_Oficiales" WHERE "ID Partido" IN (${wPlaceholders})`).bind(...wIds).all().catch(() => ({ results: [] }))
+                : { results: [] };
 
             const roMap = {};
             for (const ro of (rRes && rRes.results) || []) {
                 roMap[ro["ID Partido"]] = ro;
             }
 
-            const liveCandidates = ((mRes && mRes.results) || []).filter(m => {
-                const ts = Number(m.timestamp || 0);
-                if (!ts) return false;
-                if (nowMs < (ts - 5 * 60000) || nowMs > (ts + 3.5 * 3600000)) return false;
+            const liveCandidates = windowMatches.filter(m => {
                 const ro = roMap[m.ID_Partido];
                 if (ro && String(ro["Sets Oficial"] || '').trim() !== '') return false;
                 return true;
