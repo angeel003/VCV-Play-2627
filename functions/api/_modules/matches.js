@@ -2043,7 +2043,7 @@ export async function handleMatches(action, ctx) {
 
         try {
             const [mRes, rRes] = await Promise.all([
-                db.prepare('SELECT "ID_Partido", "Equipo_Local", "Rival", "Ubicacion", "Categoria", "Estado", "timestamp" FROM "Ajustes" WHERE "ID_Partido" LIKE \'RFEVB_%\' AND "timestamp" > 0').all(),
+                db.prepare('SELECT "ID_Partido", "Equipo_Local", "Rival", "Ubicacion", "Categoria", "Estado", "timestamp" FROM "Ajustes" WHERE ("ID_Partido" LIKE \'RFEVB_%\' OR "ID_Partido" LIKE \'FVCL_%\') AND "timestamp" > 0').all(),
                 db.prepare('SELECT "ID Partido", "Sets Oficial", "Stats" FROM "Resultados_Oficiales"').all().catch(() => ({ results: [] }))
             ]);
 
@@ -2069,7 +2069,66 @@ export async function handleMatches(action, ctx) {
             const normLive = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
             const liveResult = {};
 
-            await runInChunks(liveCandidates, 4, async (m) => {
+            const rfevbLiveCandidates = liveCandidates.filter(m => String(m.ID_Partido || '').startsWith('RFEVB_'));
+            const fvclLiveCandidates = liveCandidates.filter(m => String(m.ID_Partido || '').startsWith('FVCL_'));
+
+            const registerLiveCandidate = async (mId, parsed, source) => {
+                if (!parsed) return;
+                let savedOfficial = false;
+                if (parsed.is_finished && parsed.parciales.length >= 3) {
+                    if (!globalThis.__vcvLiveFinishSeen) globalThis.__vcvLiveFinishSeen = {};
+                    const setsStr = `${parsed.sets_local}-${parsed.sets_visit}`;
+                    const parcStr = parsed.parciales.join(', ');
+                    const sig = `${setsStr}|${parcStr}`;
+                    const prev = globalThis.__vcvLiveFinishSeen[mId];
+                    if (!prev || prev.sig !== sig) {
+                        globalThis.__vcvLiveFinishSeen[mId] = { sig, firstSeenTs: nowMs };
+                    } else if ((nowMs - prev.firstSeenTs) >= 120000) {
+                        try {
+                            const nowFechaHora = new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
+                            const existingRo = roMap[mId];
+                            if (!existingRo || !String(existingRo["Sets Oficial"] || '').trim()) {
+                                const stmts = [];
+                                if (existingRo) {
+                                    stmts.push(
+                                        db.prepare('UPDATE "Resultados_Oficiales" SET "Sets Oficial" = ?, "Parciales Oficial" = ?, "actualizado_por" = ?, "actualizado_ts" = ?, "actualizado_fecha" = ? WHERE "ID Partido" = ? AND ("Sets Oficial" IS NULL OR trim("Sets Oficial") = \'\')')
+                                            .bind(setsStr, parcStr, `Auto Live (${source})`, nowMs, nowFechaHora, mId)
+                                    );
+                                } else {
+                                    stmts.push(
+                                        db.prepare('INSERT INTO "Resultados_Oficiales" ("ID Partido", "Sets Oficial", "Parciales Oficial", "actualizado_por", "actualizado_ts", "actualizado_fecha") VALUES (?, ?, ?, ?, ?, ?)')
+                                            .bind(mId, setsStr, parcStr, `Auto Live (${source})`, nowMs, nowFechaHora)
+                                    );
+                                }
+                                stmts.push(db.prepare('UPDATE "Ajustes" SET "Estado" = \'CERRADO\' WHERE "ID_Partido" = ?').bind(mId));
+                                await flushBatch(db, stmts);
+                                await db.prepare("DELETE FROM Cache_App WHERE clave LIKE 'userPointsInLiga%' OR clave LIKE 'statsLigas%'").run().catch(() => {});
+                                if (typeof ctx.invalidateIsolateCache === 'function') ctx.invalidateIsolateCache();
+                                delete globalThis.__vcvLiveFinishSeen[mId];
+                                savedOfficial = true;
+                            }
+                        } catch (eSave) {
+                            console.warn('Auto-save live score skipped:', eSave && eSave.message);
+                        }
+                    }
+                } else if (globalThis.__vcvLiveFinishSeen && globalThis.__vcvLiveFinishSeen[mId]) {
+                    delete globalThis.__vcvLiveFinishSeen[mId];
+                }
+
+                liveResult[mId] = {
+                    sets_local: parsed.sets_local,
+                    sets_visit: parsed.sets_visit,
+                    parciales: parsed.parciales,
+                    current_set: parsed.current_set,
+                    is_finished: parsed.is_finished,
+                    saved_official: savedOfficial,
+                    source,
+                    updated_ts: nowMs
+                };
+            };
+
+            // A) Partidos RFEVB (Superliga 2 & Primera División)
+            await runInChunks(rfevbLiveCandidates, 4, async (m) => {
                 const mId = String(m.ID_Partido || '').trim();
                 const pId = mId.replace('RFEVB_', '').trim();
                 if (!pId || isNaN(Number(pId))) return;
@@ -2077,7 +2136,6 @@ export async function handleMatches(action, ctx) {
                 let parsed = null;
                 let source = 'esvoley';
 
-                // 1. Fuente principal ligera JSON (EsVoley / RFEVB)
                 try {
                     const json = await fetchJson(`https://intranet.esvoley.es/api/competiciones/getPartido?partidoId=${pId}`, { timeoutMs: 6000 });
                     const d = json && json.content ? json.content : null;
@@ -2100,7 +2158,6 @@ export async function handleMatches(action, ctx) {
                     }
                 } catch (_) {}
 
-                // 2. Respaldo Superliga 2 DataProject solo si EsVoley aún no trae puntos
                 if (!parsed) {
                     const ro = roMap[mId];
                     const statsUrl = (ro && ro.Stats && String(ro.Stats).includes('dataproject.com'))
@@ -2119,61 +2176,84 @@ export async function handleMatches(action, ctx) {
                     }
                 }
 
-                if (parsed) {
-                    let savedOfficial = false;
-                    // Auto-confirmación tras 2 minutos estable en 3-X antes de guardar en Resultados_Oficiales
-                    if (parsed.is_finished && parsed.parciales.length >= 3) {
-                        if (!globalThis.__vcvLiveFinishSeen) globalThis.__vcvLiveFinishSeen = {};
-                        const setsStr = `${parsed.sets_local}-${parsed.sets_visit}`;
-                        const parcStr = parsed.parciales.join(', ');
-                        const sig = `${setsStr}|${parcStr}`;
-                        const prev = globalThis.__vcvLiveFinishSeen[mId];
-                        if (!prev || prev.sig !== sig) {
-                            globalThis.__vcvLiveFinishSeen[mId] = { sig, firstSeenTs: nowMs };
-                        } else if ((nowMs - prev.firstSeenTs) >= 120000) {
-                            try {
-                                const nowFechaHora = new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
-                                const existingRo = roMap[mId];
-                                if (!existingRo || !String(existingRo["Sets Oficial"] || '').trim()) {
-                                    const stmts = [];
-                                    if (existingRo) {
-                                        stmts.push(
-                                            db.prepare('UPDATE "Resultados_Oficiales" SET "Sets Oficial" = ?, "Parciales Oficial" = ?, "actualizado_por" = ?, "actualizado_ts" = ?, "actualizado_fecha" = ? WHERE "ID Partido" = ? AND ("Sets Oficial" IS NULL OR trim("Sets Oficial") = \'\')')
-                                                .bind(setsStr, parcStr, `Auto Live (${source})`, nowMs, nowFechaHora, mId)
-                                        );
-                                    } else {
-                                        stmts.push(
-                                            db.prepare('INSERT INTO "Resultados_Oficiales" ("ID Partido", "Sets Oficial", "Parciales Oficial", "actualizado_por", "actualizado_ts", "actualizado_fecha") VALUES (?, ?, ?, ?, ?, ?)')
-                                                .bind(mId, setsStr, parcStr, `Auto Live (${source})`, nowMs, nowFechaHora)
-                                        );
-                                    }
-                                    stmts.push(db.prepare('UPDATE "Ajustes" SET "Estado" = \'CERRADO\' WHERE "ID_Partido" = ?').bind(mId));
-                                    await flushBatch(db, stmts);
-                                    await db.prepare("DELETE FROM Cache_App WHERE clave LIKE 'userPointsInLiga%' OR clave LIKE 'statsLigas%'").run().catch(() => {});
-                                    if (typeof ctx.invalidateIsolateCache === 'function') ctx.invalidateIsolateCache();
-                                    delete globalThis.__vcvLiveFinishSeen[mId];
-                                    savedOfficial = true;
-                                }
-                            } catch (eSave) {
-                                console.warn('Auto-save live score skipped:', eSave && eSave.message);
-                            }
-                        }
-                    } else if (globalThis.__vcvLiveFinishSeen && globalThis.__vcvLiveFinishSeen[mId]) {
-                        delete globalThis.__vcvLiveFinishSeen[mId];
-                    }
-
-                    liveResult[mId] = {
-                        sets_local: parsed.sets_local,
-                        sets_visit: parsed.sets_visit,
-                        parciales: parsed.parciales,
-                        current_set: parsed.current_set,
-                        is_finished: parsed.is_finished,
-                        saved_official: savedOfficial,
-                        source,
-                        updated_ts: nowMs
-                    };
-                }
+                await registerLiveCandidate(mId, parsed, source);
             });
+
+            // B) Partidos FVCL (2ª División — Leverade API, solo si hay alguno en ventana activa)
+            if (fvclLiveCandidates.length > 0) {
+                const need2F = fvclLiveCandidates.some(m => String(m.Categoria || '').toLowerCase().includes('fem'));
+                const need2M = fvclLiveCandidates.some(m => !String(m.Categoria || '').toLowerCase().includes('fem'));
+                const fetchLeveradeLiveGroup = async (tournId, groupId) => {
+                    const hdr = { 'Accept': 'application/vnd.api+json' };
+                    const [tResp, gResp] = await Promise.all([
+                        fetch(`https://api.leverade.com/tournaments/${tournId}?include=teams`, { headers: hdr }),
+                        fetch(`https://api.leverade.com/groups/${groupId}?include=rounds.matches.results,rounds.matches.periods.results`, { headers: hdr })
+                    ]);
+                    if (!tResp.ok || !gResp.ok) return [];
+                    const tJson = await tResp.json();
+                    const gJson = await gResp.json();
+                    const teamsMap = {};
+                    for (const inc of (tJson.included || [])) {
+                        if (inc.type === 'team') teamsMap[inc.id] = (inc.attributes && inc.attributes.name) || '';
+                    }
+                    const gInc = gJson.included || [];
+                    const results = gInc.filter(x => x.type === 'result');
+                    const periods = gInc.filter(x => x.type === 'period');
+                    const matches = gInc.filter(x => x.type === 'match');
+                    return matches.map(fm => {
+                        const homeId = fm.meta && fm.meta.home_team;
+                        const awayId = fm.meta && fm.meta.away_team;
+                        const mPeriods = periods
+                            .filter(p => p.relationships?.periodable?.data?.id === fm.id)
+                            .sort((a, b) => (a.attributes?.order || 0) - (b.attributes?.order || 0));
+                        const raw = mPeriods.map(p => {
+                            const pRes = results.filter(r => r.relationships?.parent?.data?.id === p.id);
+                            const pH = pRes.find(r => r.relationships?.team?.data?.id === homeId);
+                            const pA = pRes.find(r => r.relationships?.team?.data?.id === awayId);
+                            return { l: Number(pH?.attributes?.value || 0), v: Number(pA?.attributes?.value || 0) };
+                        });
+                        return {
+                            home: teamsMap[homeId] || '',
+                            away: teamsMap[awayId] || '',
+                            finished: Boolean(fm.attributes && fm.attributes.finished),
+                            raw
+                        };
+                    });
+                };
+
+                const [lev2F, lev2M] = await Promise.all([
+                    need2F ? fetchLeveradeLiveGroup(1340439, 3714977).catch(() => []) : Promise.resolve([]),
+                    need2M ? fetchLeveradeLiveGroup(1340440, 3706780).catch(() => []) : Promise.resolve([])
+                ]);
+
+                const matchTeamTokens = (a, b) => {
+                    const na = normLive(a);
+                    const nb = normLive(b);
+                    if (!na || !nb) return false;
+                    return na === nb || na.includes(nb.slice(0, 8)) || nb.includes(na.slice(0, 8));
+                };
+
+                for (const m of fvclLiveCandidates) {
+                    const isFem = String(m.Categoria || '').toLowerCase().includes('fem');
+                    const pool = isFem ? lev2F : lev2M;
+                    if (!pool || pool.length === 0) continue;
+                    const isVisDb = String(m.Ubicacion || '').toUpperCase() === 'VISITANTE';
+                    const dbHome = isVisDb ? m.Rival : m.Equipo_Local;
+                    const dbAway = isVisDb ? m.Equipo_Local : m.Rival;
+                    let found = pool.find(fm => matchTeamTokens(dbHome, fm.home) && matchTeamTokens(dbAway, fm.away));
+                    let swapped = false;
+                    if (!found) {
+                        found = pool.find(fm => matchTeamTokens(dbHome, fm.away) && matchTeamTokens(dbAway, fm.home));
+                        if (found) swapped = true;
+                    }
+                    if (!found || !Array.isArray(found.raw) || found.raw.length === 0) continue;
+                    const oriented = swapped ? found.raw.map(x => ({ l: x.v, v: x.l })) : found.raw;
+                    const calc = computeLiveFromPartials(oriented);
+                    if (calc.hasAny) {
+                        await registerLiveCandidate(String(m.ID_Partido || '').trim(), calc, 'leverade');
+                    }
+                }
+            }
 
             globalThis.__vcvLiveScoresCache = { ts: nowMs, data: liveResult };
             return jsonResponse({ status: 'success', live: liveResult, count: Object.keys(liveResult).length, cached: false, updated_ts: nowMs });
