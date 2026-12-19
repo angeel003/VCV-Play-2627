@@ -735,7 +735,9 @@ window.renderCarteleraHTML = function(data) {
                             </div>
                             <div class="vs-divider-v2" style="display:flex; flex-direction:column; align-items:center; gap:5px;">
                               <div style="font-size:0.75rem; color:var(--text-muted); font-weight:800; background:var(--bg-general); padding:2px 8px; border-radius:12px; border:1px solid var(--border-color); margin-bottom:-3px; white-space:nowrap; opacity:0.52;">J. ${eq.jornada_eq}</div>
-                              <div style="opacity:0.45;">VS</div>
+                              <div class="vcv-live-slot" data-live-id="${eq.id_partido}" style="display:flex; flex-direction:column; align-items:center; gap:3px;">
+                                <div style="opacity:0.45;">VS</div>
+                              </div>
                               ${idaSubHtml}
                               ${btnStreaming}
                             </div>
