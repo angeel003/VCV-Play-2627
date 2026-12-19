@@ -2428,6 +2428,21 @@ window.guardarCumplePerfil = async function(source = 'perfil') {
                 const bw = document.getElementById('cumpleBannerPartidos');
                 if (bw) setTimeout(() => { bw.innerHTML = ''; }, 900);
             }
+            // Si el cumple ya pasó esta temporada (sep–hoy) y aún no ha reclamado su regalo, recargar silenciosamente para mostrarlo al instante
+            const alreadyClaimed = Boolean(window.appData && window.appData.regalo_cumple && window.appData.regalo_cumple.reclamado);
+            if (!alreadyClaimed && data.cumple_ddmm && /^\d{2}-\d{2}(-\d{4})?$/.test(data.cumple_ddmm)) {
+                const [ddS, mmS] = data.cumple_ddmm.split('-');
+                const ddN = parseInt(ddS, 10);
+                const mmN = parseInt(mmS, 10);
+                if (mmN < 6 || mmN > 8) {
+                    const bdayYear = mmN >= 9 ? 2026 : 2027;
+                    const now = new Date();
+                    const bdayDate = new Date(bdayYear, mmN - 1, ddN, 0, 0, 0);
+                    if (now >= bdayDate && typeof window.recargarDatosAppSilencioso === 'function') {
+                        setTimeout(() => { window.recargarDatosAppSilencioso(true); }, 600);
+                    }
+                }
+            }
         } else if (msg) {
             msg.style.display = 'block'; msg.style.color = '#ef4444'; msg.textContent = (data && data.message) || 'Error guardando.';
         }
