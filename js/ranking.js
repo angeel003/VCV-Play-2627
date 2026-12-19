@@ -575,6 +575,19 @@ function drawHistorialUI(selectedJornada = 'todas', selectedEquipo = 'todos') {
     const ejDistCerca = maxDistancia > 2 ? Math.min(2, maxDistancia - 1) : 1;
     const ejPtsCerca = maxDistancia > 0 ? Math.round(ptsDiffExacta * ((maxDistancia - ejDistCerca) / maxDistancia)) : 0;
 
+    // Puntos extra por eventos especiales (Navidad, Cumpleaños, etc.)
+    const extrasEventos = [];
+    if (data.regalo_navidad && data.regalo_navidad.reclamado) {
+        extrasEventos.push({ label: `🎄 Regalo de Navidad ${data.regalo_navidad.anio || 2026}`, pts: Number(data.regalo_navidad.bonus || 1) });
+    }
+    if (data.regalo_cumple && data.regalo_cumple.reclamado) {
+        extrasEventos.push({ label: `🎂 Regalo de Cumpleaños ${data.regalo_cumple.anio || ''}`.trim(), pts: Number(data.regalo_cumple.bonus || 1) });
+    }
+    const totalExtrasPts = extrasEventos.reduce((acc, ev) => acc + ev.pts, 0);
+    const extrasEventosHtml = extrasEventos.length > 0
+        ? extrasEventos.map(ev => `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:4px; font-size:0.74rem;"><span style="color:var(--text-main);">${ev.label}</span><span style="font-family:'Space Grotesk', sans-serif; font-weight:900; color:#6ee7b7;">+${ev.pts} pt</span></div>`).join('')
+        : `<div style="font-size:0.73rem; color:var(--text-muted); margin-top:3px;">Todavía no has sumado puntos extra de eventos (Navidad, cumpleaños, etc.).</div>`;
+
     const comoSeCalculanHTML = `
       <details class="vcv-faq-master" style="margin-top: -6px; margin-bottom: 16px; border: 1px solid rgba(192, 132, 252, 0.25); border-radius: 18px; background: linear-gradient(180deg, rgba(36, 12, 52, 0.88) 0%, rgba(18, 6, 28, 0.96) 100%); overflow: hidden; box-shadow: 0 8px 22px rgba(0,0,0,0.3);">
         <summary style="padding: 13px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; user-select: none; list-style: none;">
@@ -615,6 +628,13 @@ function drawHistorialUI(selectedJornada = 'todas', selectedEquipo = 'todos') {
           <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 12px; background: rgba(231, 76, 60, 0.07); border: 1px solid rgba(231, 76, 60, 0.25);">
             <div><strong style="color:#ff6b81;">🔥 Partidos Derby (×2)</strong><br><span style="font-size:0.74rem;">Si ambos equipos del partido están en una misma liga que sigues, <b>todo lo que sumes en ese partido se multiplica ×2</b>.</span></div>
             <span style="font-family:'Space Grotesk', sans-serif; font-weight:900; color:#ff6b81; white-space:nowrap; font-size:0.86rem;">×2</span>
+          </div>
+          <div style="padding: 9px 11px; border-radius: 12px; background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.22);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <strong style="color:#6ee7b7;">🎁 Tus puntos extra de eventos</strong>
+              <span style="font-family:'Space Grotesk', sans-serif; font-weight:900; color:#6ee7b7; white-space:nowrap; font-size:0.84rem;">${totalExtrasPts > 0 ? `+${totalExtrasPts} pts` : '0 pts'}</span>
+            </div>
+            ${extrasEventosHtml}
           </div>
           <div style="padding: 10px 12px; border-radius: 12px; background: rgba(16, 185, 129, 0.08); border-left: 3px solid var(--success); font-size: 0.74rem; color: var(--text-main);">
             <b>Ejemplo de pleno:</b> ganas <b>+${ptsGanador}</b> (ganador) + <b>+${ptsSets}</b> (sets exactos) + <b>+${ptsDiffExacta}</b> (diferencia exacta) = <b>${ejBasePleno} pts</b>${pctMvp > 0 ? `. Si aciertas el MVP: +${ejMvpBonus} → <b>${ejTotalConMvp} pts</b>` : ''}. En un Derby serían <b>${ejTotalConMvp * 2} pts</b>.
