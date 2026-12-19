@@ -566,7 +566,6 @@ window.renderCarteleraHTML = function(data) {
                                     <span style="font-size:0.62rem; font-weight:800; padding:1px 6px; border-radius:4px; background:rgba(230,126,34,0.15); color:#e67e22; border:1px solid rgba(230,126,34,0.3);">EN JUEGO</span>
                                 </div>
                                 `}
-                                ${idaSubHtml}
                                 ${btnStreaming}
                             </div>
                             <div class="team-box-v2">
@@ -576,6 +575,7 @@ window.renderCarteleraHTML = function(data) {
                                 ${isDerby && visitGana ? '<span class="derby-win-pill">🏆 GANA</span>' : ''}
                             </div>
                         </div>
+                        ${idaSubHtml ? `<div class="vcv-ida-row" style="display:flex; justify-content:center; align-items:center; width:100%; margin:-4px 0 8px;">${idaSubHtml}</div>` : ''}
 
                         <div class="stream-inline-slot"></div>
                         ${parcialesHtml}
@@ -738,7 +738,6 @@ window.renderCarteleraHTML = function(data) {
                               <div class="vcv-live-slot" data-live-id="${eq.id_partido}" style="display:flex; flex-direction:column; align-items:center; gap:3px;">
                                 <div style="opacity:0.45;">VS</div>
                               </div>
-                              ${idaSubHtml}
                               ${btnStreaming}
                             </div>
                             <div class="team-box-v2">
@@ -747,6 +746,7 @@ window.renderCarteleraHTML = function(data) {
                               <span class="team-role-v2" style="color: var(--text-muted)">VISITANTE</span>
                             </div>
                         </div>
+                        ${idaSubHtml ? `<div class="vcv-ida-row" style="display:flex; justify-content:center; align-items:center; width:100%; margin:6px 0 2px;">${idaSubHtml}</div>` : ''}
                         <div class="stream-inline-slot"></div>
                         <div style="text-align: center; margin-top: 10px; margin-bottom: 5px;">
                             <div class="reloj-partido" data-ts="${eq.timestamp}" data-eq="${eq.id_partido}" style="display:inline-block;"></div>
@@ -949,7 +949,7 @@ window.actualizarMarcadoresEnVivo = async function() {
                 : '';
             const badgeHtml = isFin
                 ? `<span style="font-size:0.62rem; font-weight:800; letter-spacing:0.5px; padding:1px 7px; border-radius:999px; background:rgba(255,255,255,0.10); color:var(--text-muted);">FINAL (prov.)</span>`
-                : `<span class="vcv-live-badge"><span class="vcv-live-dot"></span>EN DIRECTO</span>`;
+                : `<span class="vcv-live-badge"><span class="vcv-live-dot"></span>EN VIVO</span>`;
             slot.innerHTML = `
                 <div style="display:flex; align-items:center; gap:6px;">
                     <span style="font-size:1.85rem; font-weight:900; color:${sL > sV ? 'var(--secondary-color)' : 'var(--text-main)'}; line-height:1; font-family:'Space Grotesk', sans-serif; font-variant-numeric:tabular-nums;">${sL}</span>

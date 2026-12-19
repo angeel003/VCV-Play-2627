@@ -3696,3 +3696,18 @@ input.form-control:focus {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.35; transform: scale(0.8); }
 }
+
+/* Fila de resultado de la ida centrada y en una sola línea horizontal */
+.vcv-ida-row {
+  text-align: center;
+}
+.vcv-ida-row > * {
+  max-width: 100%;
+  white-space: nowrap !important;
+  flex-direction: row !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  flex-wrap: nowrap !important;
+}
