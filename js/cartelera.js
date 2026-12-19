@@ -937,23 +937,23 @@ window.actualizarMarcadoresEnVivo = async function() {
             const sV = Number(info.sets_visit || 0);
             const cur = info.current_set;
             const isFin = Boolean(info.is_finished);
-            const curHtml = (!isFin && cur && (cur.l > 0 || cur.v > 0))
-                ? `<div style="font-size:0.72rem; font-weight:800; color:#fff; background:rgba(239,68,68,0.18); border:1px solid rgba(239,68,68,0.4); padding:2px 8px; border-radius:999px; font-family:'Space Grotesk', sans-serif; font-variant-numeric:tabular-nums;">Set ${cur.set} · ${cur.l}-${cur.v}</div>`
-                : '';
+            const showCurrent = (!isFin && cur && (cur.l > 0 || cur.v > 0));
+            const liveBoxHtml = isFin
+                ? `<span style="font-size:0.62rem; font-weight:800; letter-spacing:0.5px; padding:2px 8px; border-radius:999px; background:rgba(255,255,255,0.10); color:var(--text-muted);">FINAL (prov.)</span>`
+                : `<div class="vcv-live-badge" style="flex-direction:column; gap:2px; padding:4px 10px; border-radius:10px; line-height:1.15;">
+                    <span style="display:inline-flex; align-items:center; gap:4px; font-size:0.6rem; font-weight:800; letter-spacing:0.45px;"><span class="vcv-live-dot"></span>EN VIVO</span>
+                    ${showCurrent ? `<span style="font-size:0.74rem; font-weight:900; color:#fff; font-family:'Space Grotesk', sans-serif; font-variant-numeric:tabular-nums; white-space:nowrap;">Set ${cur.set} · ${cur.l}-${cur.v}</span>` : ''}
+                  </div>`;
             const parcsHtml = (Array.isArray(info.parciales) && info.parciales.length > 0)
                 ? `<div style="font-size:0.64rem; font-weight:700; color:var(--text-muted); font-variant-numeric:tabular-nums; text-align:center; line-height:1.2;">${info.parciales.join(' · ')}</div>`
                 : '';
-            const badgeHtml = isFin
-                ? `<span style="font-size:0.62rem; font-weight:800; letter-spacing:0.5px; padding:1px 7px; border-radius:999px; background:rgba(255,255,255,0.10); color:var(--text-muted);">FINAL (prov.)</span>`
-                : `<span class="vcv-live-badge"><span class="vcv-live-dot"></span>EN VIVO</span>`;
             slot.innerHTML = `
                 <div style="display:flex; align-items:center; gap:6px;">
                     <span style="font-size:1.85rem; font-weight:900; color:${sL > sV ? 'var(--secondary-color)' : 'var(--text-main)'}; line-height:1; font-family:'Space Grotesk', sans-serif; font-variant-numeric:tabular-nums;">${sL}</span>
                     <span style="font-size:1.1rem; font-weight:800; color:var(--text-muted); opacity:0.6;">-</span>
                     <span style="font-size:1.85rem; font-weight:900; color:${sV > sL ? 'var(--secondary-color)' : 'var(--text-main)'}; line-height:1; font-family:'Space Grotesk', sans-serif; font-variant-numeric:tabular-nums;">${sV}</span>
                 </div>
-                ${badgeHtml}
-                ${curHtml}
+                ${liveBoxHtml}
                 ${parcsHtml}
             `;
         });
