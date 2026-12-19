@@ -292,7 +292,12 @@
             let formStr = winnerName ? `(+${p} pts para ${winnerName})` : `(${p} pts)`;
             if(p==0) formStr = `(0 pts)`;
             let formattedS = s.replace('-', ' - ');
-            document.getElementById('summary-text-' + idPart).innerHTML = `<div style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 8px; padding: 12px; display: flex; align-items: center; gap: 10px; font-size: 0.95rem; color: var(--text-main); text-align: left; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.1); border-left: 4px solid var(--success);"><i data-lucide="check-circle-2" style="width: 20px; height: 20px; color: var(--success); flex-shrink: 0;"></i><span><strong style="color: var(--success); text-transform: uppercase; font-size: 0.75rem; display: block; margin-bottom: 2px;">Predicción Guardada</strong><strong style="color: var(--text-main); font-weight:900;">${localAb} ${formattedS} ${visitAb} ${formStr}</strong></span></div>`;
+            const sumEl = document.getElementById('summary-text-' + idPart);
+            if (sumEl) {
+                sumEl.innerHTML = (typeof window.buildCompactPredTicket === 'function')
+                    ? window.buildCompactPredTicket('Pronóstico guardado', formattedS, formStr)
+                    : `<div style="background: rgba(16, 185, 129, 0.10); border: 1px solid rgba(16, 185, 129, 0.34); border-radius: 12px; padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left;"><div style="display:flex; align-items:center; gap:9px; min-width:0;"><span style="width:22px; height:22px; border-radius:50%; background:rgba(16,185,129,0.22); color:var(--success); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;"><i data-lucide="check" style="width:13px; height:13px; stroke-width:3;"></i></span><div style="min-width:0;"><div style="font-size:0.72rem; font-weight:800; color:var(--success); line-height:1.15;">Pronóstico guardado</div><div style="font-size:0.72rem; color:var(--text-muted); font-weight:600; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${String(formStr || '').replace(/^\(\s*|\s*\)$/g, '')}</div></div></div><div style="padding:4px 10px; border-radius:8px; background:rgba(16,185,129,0.18); border:1px solid rgba(16,185,129,0.34); font-family:'Space Grotesk', sans-serif; font-variant-numeric:tabular-nums; font-size:0.92rem; font-weight:900; color:#6ee7b7; white-space:nowrap; flex-shrink:0;">${formattedS}</div></div>`;
+            }
             if (typeof window.renderLucideIcons === 'function') {
                 setTimeout(() => window.renderLucideIcons('summary-text-' + idPart), 10);
             } else if (window.lucide) {
