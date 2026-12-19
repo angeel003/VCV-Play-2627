@@ -5,7 +5,22 @@
 (function() {
     'use strict';
 
-    const DEFAULT_VAPID_PUBKEY = "BC2qOrSTAHeNqSis_RChG_ycGZ0SY1bTIgJbRr7etA9D6z0XgIZqNdR-1jwLn99sKtaJvuganWgIwUnFRUYd_1U";
+    const DEFAULT_VAPID_PUBKEY = "BDjj89ovSrHJETapDzfFm3yumfAtm_BrhC_VTRf3pFugEorSgbLZziTgi8t2mogEGuVkpI1OEnzJfhE89LH1BJ4";
+
+    function isSameVapidKey(sub, pubKeyStr) {
+        try {
+            if (!sub || !sub.options || !sub.options.applicationServerKey || !pubKeyStr) return true;
+            const current = new Uint8Array(sub.options.applicationServerKey);
+            const expected = urlBase64ToUint8Array(pubKeyStr);
+            if (current.length !== expected.length) return false;
+            for (let i = 0; i < current.length; i++) {
+                if (current[i] !== expected[i]) return false;
+            }
+            return true;
+        } catch (e) {
+            return true;
+        }
+    }
 
     function urlBase64ToUint8Array(base64String) {
         const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -292,6 +307,43 @@
                         : Promise.resolve());
 
                 await Promise.all([swPromise, serverPromise]);
+
+                // Resuscripción automática y silenciosa si la clave VAPID del servidor cambió
+                try {
+                    if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && typeof fetchSeguro === 'function' && window.scriptURL) {
+                        const reg = await getServiceWorkerRegistration();
+                        const existingSub = reg ? await reg.pushManager.getSubscription() : null;
+                        const activePubKey = currentPushConfig.public_key || DEFAULT_VAPID_PUBKEY;
+                        if (existingSub && !isSameVapidKey(existingSub, activePubKey)) {
+                            await existingSub.unsubscribe().catch(() => {});
+                            const newSub = await reg.pushManager.subscribe({
+                                userVisibleOnly: true,
+                                applicationServerKey: urlBase64ToUint8Array(activePubKey)
+                            });
+                            await fetchSeguro(window.scriptURL, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                body: JSON.stringify({
+                                    action: 'guardar_suscripcion_push',
+                                    usuario: usr,
+                                    password: pwd,
+                                    suscripcion: newSub.toJSON(),
+                                    opciones_2horas: currentPushConfig.opciones_2horas,
+                                    opciones_solo_olvidos: currentPushConfig.opciones_solo_olvidos,
+                                    opciones_viernes: currentPushConfig.opciones_viernes,
+                                    opciones_descongelacion: currentPushConfig.opciones_descongelacion,
+                                    opciones_mvp: currentPushConfig.opciones_mvp,
+                                    equipos_config: currentPushConfig.equipos_config || {}
+                                })
+                            });
+                            currentPushConfig.dispositivo_suscrito = true;
+                            console.info('[Push] Suscripción actualizada silenciosamente a la nueva clave VAPID.');
+                        }
+                    }
+                } catch (eResub) {
+                    console.warn('[Push] No se pudo completar la resuscripción automática:', eResub);
+                }
+
                 try { localStorage.setItem('vcv_push_config_local', JSON.stringify(currentPushConfig)); } catch(e) {}
             } catch (e) {
                 console.warn('[Push] Error cargando config de push:', e);
@@ -376,8 +428,12 @@
                 if (!reg) throw new Error('No se pudo inicializar el Service Worker');
 
                 let sub = await reg.pushManager.getSubscription();
+                const pubKey = currentPushConfig.public_key || DEFAULT_VAPID_PUBKEY;
+                if (sub && !isSameVapidKey(sub, pubKey)) {
+                    await sub.unsubscribe().catch(() => {});
+                    sub = null;
+                }
                 if (!sub) {
-                    const pubKey = currentPushConfig.public_key || DEFAULT_VAPID_PUBKEY;
                     sub = await reg.pushManager.subscribe({
                         userVisibleOnly: true,
                         applicationServerKey: urlBase64ToUint8Array(pubKey)

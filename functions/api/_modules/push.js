@@ -4,7 +4,7 @@
 import { jsonResponse, flushBatch, runInBg, runInChunks, isSchemaMissingErr, formatMadridClock, requireCronOrAdmin } from './shared.js';
 import { formatMatch, handleMatches } from './matches.js';
 
-export const DEFAULT_VAPID_PUBLIC = "BC2qOrSTAHeNqSis_RChG_ycGZ0SY1bTIgJbRr7etA9D6z0XgIZqNdR-1jwLn99sKtaJvuganWgIwUnFRUYd_1U";
+export const DEFAULT_VAPID_PUBLIC = "BDjj89ovSrHJETapDzfFm3yumfAtm_BrhC_VTRf3pFugEorSgbLZziTgi8t2mogEGuVkpI1OEnzJfhE89LH1BJ4";
 export const DEFAULT_VAPID_SUBJECT = "mailto:soporte@vcvplay.com";
 
 export function b64url(buf) {
