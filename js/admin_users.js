@@ -460,6 +460,7 @@ window.adminCargarPrediccionesPartido = async function() {
         const j = isAwayDerby ? String(p.ronda_global).trim() : String(p.jornada_eq || p.ronda_global || '').trim();
         return (loc === normEq || riv === normEq || cat === normEq || loc.includes(normEq) || normEq.includes(loc)) && j === jor;
     });
+    window._adminPredSelectedMatchId = partido ? (partido.id_partido || partido.ID_Partido || '') : '';
 
     function renderMatchHeader(m) {
         const locClub = (m.equipo_local || m.Equipo_Local || 'Local').trim();
