@@ -1152,7 +1152,9 @@ window.adminRenderizarOpcionesUsuariosLigas = function(usuarios, selectVal) {
     let opts = '<option value="">-- Elige un usuario (' + usuarios.length + ' usuarios) --</option>';
     usuarios.forEach(u => {
         const ligasCount = (u.ligas || []).length;
-        opts += `<option value="${u.usuario}">@${u.usuario} (${u.nombre_real}) [${ligasCount} ligas]</option>`;
+        const uEsc = window.vcvEsc ? window.vcvEsc(u.usuario) : u.usuario;
+        const nEsc = window.vcvEsc ? window.vcvEsc(u.nombre_real) : u.nombre_real;
+        opts += `<option value="${uEsc}">@${uEsc} (${nEsc}) [${ligasCount} ligas]</option>`;
     });
     sel.innerHTML = opts;
 
@@ -1167,12 +1169,13 @@ window.adminRenderizarOpcionesUsuariosLigas = function(usuarios, selectVal) {
 
 window.adminFiltrarUsuariosLigas = function(q) {
     if (!window._adminUsuariosLigasCache || !window._adminUsuariosLigasCache.usuarios) return;
-    const term = (q || '').trim().toLowerCase();
+    const normSearch = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^@/, '').trim();
+    const term = normSearch(q);
     const sel = document.getElementById('selAdminGestionLigasUsuario');
     const prev = sel ? sel.value : '';
 
-    const filtrados = window._adminUsuariosLigasCache.usuarios.filter(u => {
-        return (u.usuario || '').toLowerCase().includes(term) || (u.nombre_real || '').toLowerCase().includes(term);
+    const filtrados = !term ? window._adminUsuariosLigasCache.usuarios : window._adminUsuariosLigasCache.usuarios.filter(u => {
+        return normSearch(u.usuario).includes(term) || normSearch(u.nombre_real).includes(term) || normSearch(u.correo).includes(term);
     });
     window.adminRenderizarOpcionesUsuariosLigas(filtrados, prev);
 };

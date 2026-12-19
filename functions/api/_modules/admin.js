@@ -1168,13 +1168,11 @@ export async function handleAdmin(action, ctx) {
 
     // ADMIN: OBTENER TODOS LOS USUARIOS Y SUS LIGAS ACTIVAS
     if (action === 'get_usuarios_ligas_admin') {
-        const user = await getAuthUser();
-        if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
-        const adminCheck = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE "Usuario" = ?').bind(usuario).first();
-        if (!adminCheck || adminCheck["Admin Web"] !== "X") return jsonResponse({ status: 'error', message: 'No tienes permisos de administrador.' }, 403);
+        const adm = await requireAdminUser(ctx, 'No tienes permisos de administrador.');
+        if (adm.error) return adm.error;
 
         const [usersRes, ligasRowsRes] = await Promise.all([
-            db.prepare('SELECT "Usuario", "Nombre Real" FROM "Usuarios" ORDER BY "Usuario" ASC').all(),
+            db.prepare('SELECT "Usuario", "Nombre Real", "Correo" FROM "Usuarios" ORDER BY "Usuario" ASC').all(),
             db.prepare('SELECT * FROM "Ligas"').all()
         ]);
 
@@ -1205,6 +1203,7 @@ export async function handleAdmin(action, ctx) {
         const list = users.map(u => ({
             usuario: u.Usuario,
             nombre_real: u["Nombre Real"] || u.Usuario,
+            correo: u.Correo || '',
             ligas: userLigasMap[u.Usuario] || []
         }));
 
