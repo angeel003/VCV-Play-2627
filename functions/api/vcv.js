@@ -415,6 +415,29 @@ export async function onRequestPost(context) {
             }
             cleanVal = `${String(dd).padStart(2, '0')}-${String(mm).padStart(2, '0')}${yy ? '-' + yy : ''}`;
         }
+        const prevVal = String(user.Fecha_Cumple || "").trim();
+        if (cleanVal === prevVal) {
+            return jsonResponse({
+                status: "success",
+                cumple_ddmm: cleanVal,
+                message: cleanVal ? `🎂 Tu cumpleaños ya estaba guardado (${cleanVal.replace(/-/g, '/')}).` : "No tenías cumpleaños guardado."
+            });
+        }
+        const CUMPLE_COOLDOWN_MS = 60 * 1000;
+        const cdKey = 'CUMPLE_CD_' + String(user.Usuario).trim().toLowerCase();
+        const nowCdMs = Date.now();
+        try {
+            const cdRow = await db.prepare('SELECT "valor" FROM "Cache_App" WHERE "clave" = ?').bind(cdKey).first();
+            const lastChangeTs = cdRow ? (parseInt(cdRow.valor, 10) || 0) : 0;
+            if (lastChangeTs > 0 && (nowCdMs - lastChangeTs) < CUMPLE_COOLDOWN_MS) {
+                const waitSec = Math.max(1, Math.ceil((CUMPLE_COOLDOWN_MS - (nowCdMs - lastChangeTs)) / 1000));
+                return jsonResponse({
+                    status: "error",
+                    message: `Espera ${waitSec} s antes de volver a cambiar tu cumpleaños.`
+                }, 429);
+            }
+        } catch (_) {}
+
         try {
             await db.prepare('UPDATE "Usuarios" SET "Fecha_Cumple" = ? WHERE "Usuario" = ?').bind(cleanVal, user.Usuario).run();
         } catch (err) {
@@ -425,6 +448,7 @@ export async function onRequestPost(context) {
                 throw err;
             }
         }
+        await db.prepare('INSERT OR REPLACE INTO "Cache_App" ("clave", "valor", "timestamp") VALUES (?, ?, ?)').bind(cdKey, String(nowCdMs), nowCdMs).run().catch(() => {});
         if (typeof invalidateIsolateCache === 'function') invalidateIsolateCache();
         return jsonResponse({
             status: "success",
