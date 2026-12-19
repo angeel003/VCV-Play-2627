@@ -1838,6 +1838,11 @@ window.enviarSolicitudRegistro = async function(e) {
     const elapsedVal = Date.now() - (window._solicitudModalOpenedAt || 0);
 
     try {
+        const cDia = (document.getElementById('solicitarCumpleDia') || {}).value || '';
+        const cMes = (document.getElementById('solicitarCumpleMes') || {}).value || '';
+        const cAnio = (document.getElementById('solicitarCumpleAnio') || {}).value || '';
+        const cumpleReg = (cDia && cMes) ? `${String(cDia).padStart(2, '0')}-${cMes}${cAnio ? '-' + String(cAnio).trim() : ''}` : '';
+
         const res = await fetchSeguro(scriptURL, {
             method: 'POST',
             body: JSON.stringify({
@@ -1847,6 +1852,7 @@ window.enviarSolicitudRegistro = async function(e) {
                 new_n: nr || u,
                 new_email: em,
                 equipo_club: equipoFinal,
+                cumple_ddmm: cumpleReg,
                 honeypot: honeypotVal,
                 client_elapsed: elapsedVal
             }),
@@ -2342,7 +2348,7 @@ window.renderPerfilCumpleCard = function(data) {
         sec.appendChild(card);
     }
     const saved = String(data.cumple_ddmm || '');
-    const [sDia, sMes] = /^\d{2}-\d{2}$/.test(saved) ? saved.split('-') : ['', ''];
+    const [sDia, sMes, sAnio] = /^\d{2}-\d{2}(-\d{4})?$/.test(saved) ? saved.split('-') : ['', '', ''];
     const meses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
     const optDias = `<option value="">Día</option>` + Array.from({ length: 31 }, (_, i) => {
         const v = String(i + 1).padStart(2, '0');
@@ -2357,28 +2363,31 @@ window.renderPerfilCumpleCard = function(data) {
       <div class="vcv-card-v2" style="margin-top: 16px; margin-bottom: 16px; padding: 15px 16px; border-radius: 20px; border: 1px solid rgba(245, 197, 66, 0.24);">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
           <div style="font-size:0.9rem; font-weight:800; color:var(--text-main);">🎂 Mi Cumpleaños <span style="font-size:0.7rem; font-weight:600; color:var(--text-muted);">(opcional)</span></div>
-          ${saved ? `<span style="font-size:0.7rem; font-weight:800; color:var(--secondary-color); background:rgba(245,197,66,0.14); padding:2px 8px; border-radius:999px;">${sDia}/${sMes}</span>` : ''}
+          ${saved ? `<span style="font-size:0.7rem; font-weight:800; color:var(--secondary-color); background:rgba(245,197,66,0.14); padding:2px 8px; border-radius:999px;">${sDia}/${sMes}${sAnio ? '/' + sAnio : ''}</span>` : ''}
         </div>
-        <p style="font-size:0.74rem; color:var(--text-muted); margin:0 0 10px; line-height:1.35;">Sin año, solo día y mes. El día de tu cumple te saldrá una tarta en el Ranking y un regalo sorpresa de <b style="color:var(--secondary-color);">+1 punto</b>.</p>
-        <div style="display:grid; grid-template-columns: 0.9fr 1.3fr auto; gap:8px; align-items:center;">
-          <select id="selPerfilCumpleDia" class="form-control" style="padding:8px; font-size:0.82rem;">${optDias}</select>
-          <select id="selPerfilCumpleMes" class="form-control" style="padding:8px; font-size:0.82rem;">${optMeses}</select>
-          <button type="button" id="btnGuardarCumplePerfil" onclick="window.guardarCumplePerfil()" style="padding:9px 14px; border:none; border-radius:12px; background:var(--secondary-color); color:#140818; font-weight:900; font-size:0.8rem; cursor:pointer; white-space:nowrap;">Guardar</button>
+        <p style="font-size:0.74rem; color:var(--text-muted); margin:0 0 10px; line-height:1.35;">El año es opcional. El día de tu cumple te saldrá una tarta en el Ranking y un regalo sorpresa de <b style="color:var(--secondary-color);">+1 punto</b>.</p>
+        <div style="display:grid; grid-template-columns: 0.85fr 1.25fr 0.9fr; gap:8px; align-items:center; margin-bottom:8px;">
+          <select id="selPerfilCumpleDia" class="form-control" style="padding:8px; font-size:0.8rem;">${optDias}</select>
+          <select id="selPerfilCumpleMes" class="form-control" style="padding:8px; font-size:0.8rem;">${optMeses}</select>
+          <input type="number" id="inpPerfilCumpleAnio" class="form-control" min="1920" max="2026" placeholder="Año (opc.)" value="${sAnio || ''}" style="padding:8px; font-size:0.8rem;">
         </div>
+        <button type="button" id="btnGuardarCumplePerfil" onclick="window.guardarCumplePerfil()" style="width:100%; padding:9px 14px; border:none; border-radius:12px; background:var(--secondary-color); color:#140818; font-weight:900; font-size:0.8rem; cursor:pointer;">Guardar cumpleaños</button>
         <div id="msgPerfilCumple" style="font-size:0.74rem; margin-top:6px; display:none;"></div>
       </div>`;
 };
 
-window.guardarCumplePerfil = async function() {
-    const d = (document.getElementById('selPerfilCumpleDia') || {}).value || '';
-    const m = (document.getElementById('selPerfilCumpleMes') || {}).value || '';
-    const msg = document.getElementById('msgPerfilCumple');
-    const btn = document.getElementById('btnGuardarCumplePerfil');
+window.guardarCumplePerfil = async function(source = 'perfil') {
+    const isBanner = (source === 'banner');
+    const d = (document.getElementById(isBanner ? 'selBannerCumpleDia' : 'selPerfilCumpleDia') || {}).value || '';
+    const m = (document.getElementById(isBanner ? 'selBannerCumpleMes' : 'selPerfilCumpleMes') || {}).value || '';
+    const y = ((document.getElementById(isBanner ? 'inpBannerCumpleAnio' : 'inpPerfilCumpleAnio') || {}).value || '').trim();
+    const msg = document.getElementById(isBanner ? 'msgBannerCumple' : 'msgPerfilCumple');
+    const btn = document.getElementById(isBanner ? 'btnGuardarCumpleBanner' : 'btnGuardarCumplePerfil');
     if ((d && !m) || (!d && m)) {
-        if (msg) { msg.style.display = 'block'; msg.style.color = '#f5c542'; msg.textContent = 'Elige día y mes (o deja ambos vacíos para quitarlo).'; }
+        if (msg) { msg.style.display = 'block'; msg.style.color = '#f5c542'; msg.textContent = 'Elige día y mes (el año es opcional).'; }
         return;
     }
-    const val = (d && m) ? `${d}-${m}` : '';
+    const val = (d && m) ? `${d}-${m}${y ? '-' + y : ''}` : '';
     if (btn) { btn.disabled = true; btn.textContent = '...'; }
     try {
         const res = await fetchSeguro(scriptURL, {
@@ -2391,17 +2400,55 @@ window.guardarCumplePerfil = async function() {
             if (window.appData) window.appData.cumple_ddmm = data.cumple_ddmm || '';
             if (msg) { msg.style.display = 'block'; msg.style.color = '#10b981'; msg.textContent = data.message; }
             window.renderPerfilCumpleCard(window.appData);
+            if (isBanner && data.cumple_ddmm) {
+                const bw = document.getElementById('cumpleBannerPartidos');
+                if (bw) setTimeout(() => { bw.innerHTML = ''; }, 900);
+            }
         } else if (msg) {
             msg.style.display = 'block'; msg.style.color = '#ef4444'; msg.textContent = (data && data.message) || 'Error guardando.';
         }
     } catch (_) {
         if (msg) { msg.style.display = 'block'; msg.style.color = '#ef4444'; msg.textContent = 'Error de conexión.'; }
     } finally {
-        if (btn) { btn.disabled = false; btn.textContent = 'Guardar'; }
+        if (btn) { btn.disabled = false; btn.textContent = isBanner ? 'Guardar' : 'Guardar cumpleaños'; }
     }
 };
 
-// Auto-mostrar el regalo de Navidad (desde 24 dic hasta abrirlo), el de cumpleaños o vistas previas (?preview_navidad=1 / ?preview_cumple=1)
+window.cerrarBannerCumplePartidos = function() {
+    try { localStorage.setItem('vcv_hide_cumple_banner', '1'); } catch (_) {}
+    const bw = document.getElementById('cumpleBannerPartidos');
+    if (bw) {
+        bw.innerHTML = `<div style="margin: 8px 0 12px; padding: 9px 13px; border-radius: 12px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); font-size: 0.76rem; color: var(--text-muted); text-align: center;">👍 Sin problema, podrás añadir tu cumpleaños cuando quieras desde tu <b style="color:var(--secondary-color);">Perfil</b>.</div>`;
+        setTimeout(() => { if (bw) bw.innerHTML = ''; }, 4000);
+    }
+};
+
+window.renderBannerCumplePartidos = function(data, forcePreview = false) {
+    const bw = document.getElementById('cumpleBannerPartidos');
+    if (!bw || !data || window.isGuestMode) return;
+    if (!forcePreview && (data.cumple_ddmm || localStorage.getItem('vcv_hide_cumple_banner') === '1')) {
+        bw.innerHTML = '';
+        return;
+    }
+    const meses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+    const optDias = `<option value="">Día</option>` + Array.from({ length: 31 }, (_, i) => `<option value="${String(i + 1).padStart(2, '0')}">${i + 1}</option>`).join('');
+    const optMeses = `<option value="">Mes</option>` + meses.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}">${m}</option>`).join('');
+    bw.innerHTML = `
+      <div style="position:relative; margin: 8px auto 12px; max-width: 600px; padding: 13px 14px; border-radius: 16px; background: linear-gradient(135deg, rgba(64, 20, 88, 0.85) 0%, rgba(20, 6, 30, 0.96) 100%); border: 1px solid rgba(245, 197, 66, 0.30); border-left: 3px solid var(--secondary-color); box-shadow: 0 8px 20px rgba(0,0,0,0.28);">
+        <button type="button" onclick="window.cerrarBannerCumplePartidos()" aria-label="Cerrar" style="position:absolute; top:9px; right:9px; width:26px; height:26px; border-radius:50%; border:1px solid rgba(255,255,255,0.14); background:rgba(255,255,255,0.06); color:var(--text-muted); font-size:0.78rem; cursor:pointer; display:flex; align-items:center; justify-content:center;">✕</button>
+        <div style="font-size:0.86rem; font-weight:800; color:var(--text-main); padding-right:28px; margin-bottom:3px;">🎂 ¡Añade tu cumpleaños!</div>
+        <div style="font-size:0.73rem; color:var(--text-muted); margin-bottom:10px; line-height:1.35;">Es opcional (y el año también). Ese día tendrás una tarta en el Ranking y un regalo de <b style="color:var(--secondary-color);">+1 punto</b>.</div>
+        <div style="display:grid; grid-template-columns: 0.78fr 1.15fr 0.85fr auto; gap:6px; align-items:center;">
+          <select id="selBannerCumpleDia" class="form-control" style="padding:7px 6px; font-size:0.76rem;">${optDias}</select>
+          <select id="selBannerCumpleMes" class="form-control" style="padding:7px 6px; font-size:0.76rem;">${optMeses}</select>
+          <input type="number" id="inpBannerCumpleAnio" class="form-control" min="1920" max="2026" placeholder="Año" style="padding:7px 6px; font-size:0.76rem;">
+          <button type="button" id="btnGuardarCumpleBanner" onclick="window.guardarCumplePerfil('banner')" style="padding:8px 11px; border:none; border-radius:10px; background:var(--secondary-color); color:#140818; font-weight:900; font-size:0.76rem; cursor:pointer; white-space:nowrap;">Guardar</button>
+        </div>
+        <div id="msgBannerCumple" style="font-size:0.72rem; margin-top:6px; display:none;"></div>
+      </div>`;
+};
+
+// Auto-mostrar banner de cumple, regalo de Navidad, regalo de cumpleaños o vistas previas
 (function() {
     let tries = 0;
     const t = setInterval(() => {
@@ -2409,8 +2456,10 @@ window.guardarCumplePerfil = async function() {
         const qs = window.location.search || '';
         const isPrevXmas = qs.includes('preview_navidad=1');
         const isPrevBday = qs.includes('preview_cumple=1');
+        const isPrevBanner = qs.includes('preview_cumple_banner=1');
         if (window.appData && !window.isGuestMode) {
             window.renderPerfilCumpleCard(window.appData);
+            window.renderBannerCumplePartidos(window.appData, isPrevBanner);
             if (isPrevXmas) {
                 window.mostrarModalRegaloNavidad(window.appData.regalo_navidad || {}, true);
             } else if (isPrevBday) {

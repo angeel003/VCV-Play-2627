@@ -385,14 +385,19 @@ export async function onRequestPost(context) {
         const raw = String(body.cumple_ddmm || "").trim();
         let cleanVal = "";
         if (raw) {
-            const m = raw.match(/^(\d{1,2})[-\/](\d{1,2})$/);
-            if (!m) return jsonResponse({ status: "error", message: "Formato inválido (usa día y mes)." }, 400);
+            const m = raw.match(/^(\d{1,2})[-\/](\d{1,2})(?:[-\/](\d{4}))?$/);
+            if (!m) return jsonResponse({ status: "error", message: "Formato inválido (día, mes y año opcional)." }, 400);
             const dd = parseInt(m[1], 10);
             const mm = parseInt(m[2], 10);
+            const yy = m[3] ? parseInt(m[3], 10) : 0;
+            const curYearNow = new Date().getUTCFullYear();
             if (mm < 1 || mm > 12 || dd < 1 || dd > 31) {
                 return jsonResponse({ status: "error", message: "Día o mes no válido." }, 400);
             }
-            cleanVal = `${String(dd).padStart(2, '0')}-${String(mm).padStart(2, '0')}`;
+            if (yy && (yy < 1920 || yy > curYearNow)) {
+                return jsonResponse({ status: "error", message: "Año no válido." }, 400);
+            }
+            cleanVal = `${String(dd).padStart(2, '0')}-${String(mm).padStart(2, '0')}${yy ? '-' + yy : ''}`;
         }
         try {
             await db.prepare('UPDATE "Usuarios" SET "Fecha_Cumple" = ? WHERE "Usuario" = ?').bind(cleanVal, user.Usuario).run();
@@ -407,7 +412,7 @@ export async function onRequestPost(context) {
         return jsonResponse({
             status: "success",
             cumple_ddmm: cleanVal,
-            message: cleanVal ? `🎂 Cumpleaños guardado (${cleanVal.replace('-', '/')}).` : "Cumpleaños eliminado de tu perfil."
+            message: cleanVal ? `🎂 Cumpleaños guardado (${cleanVal.replace(/-/g, '/')}).` : "Cumpleaños eliminado de tu perfil."
         });
     }
 
@@ -423,7 +428,7 @@ export async function onRequestPost(context) {
         const savedCumple = String(user.Fecha_Cumple || "").trim();
         const isAdm = await isAdminUser(db, user.Usuario);
         if (!isAdm) {
-            if (!savedCumple || !/^\d{2}-\d{2}$/.test(savedCumple)) {
+            if (!savedCumple || !/^\d{2}-\d{2}(-\d{4})?$/.test(savedCumple)) {
                 return jsonResponse({ status: "error", message: "Primero guarda tu fecha de cumpleaños en Perfil." }, 400);
             }
             const [ddStr, mmStr] = savedCumple.split('-');
@@ -1860,7 +1865,7 @@ export async function onRequestPost(context) {
             }
         } catch (_) {}
         try {
-            const cRows = await db.prepare('SELECT "Usuario", "Fecha_Cumple" FROM "Usuarios" WHERE "Fecha_Cumple" = ?').bind(todayDdMm).all();
+            const cRows = await db.prepare('SELECT "Usuario", "Fecha_Cumple" FROM "Usuarios" WHERE "Fecha_Cumple" LIKE ?').bind(todayDdMm + '%').all();
             for (const cr of (cRows && cRows.results) || []) {
                 if (cr && cr.Usuario) cumplesHoyMap[cr.Usuario] = true;
             }
@@ -1870,7 +1875,7 @@ export async function onRequestPost(context) {
         const myBdayClaimed = bdayClaimedSet.has(String(canonicalUsuario).trim().toLowerCase());
         const myCumpleDdMm = String(userRow.Fecha_Cumple || "").trim();
         let myBdayAvailable = false;
-        if (/^\d{2}-\d{2}$/.test(myCumpleDdMm)) {
+        if (/^\d{2}-\d{2}(-\d{4})?$/.test(myCumpleDdMm)) {
             const [ddStr, mmStr] = myCumpleDdMm.split('-');
             const myBdayTs = getMadridTimestamp(curYearMadrid, parseInt(mmStr, 10) - 1, parseInt(ddStr, 10), 0, 0);
             myBdayAvailable = (xmasNowMs >= myBdayTs);

@@ -719,6 +719,27 @@ export async function handleAdmin(action, ctx) {
 
         await flushBatch(db, stmts);
 
+        // Guardar fecha de cumpleaños opcional si la rellenó al registrarse
+        const rawCumpleReg = String(body.cumple_ddmm || '').trim();
+        if (rawCumpleReg) {
+            const cm = rawCumpleReg.match(/^(\d{1,2})[-\/](\d{1,2})(?:[-\/](\d{4}))?$/);
+            if (cm) {
+                const dd = parseInt(cm[1], 10);
+                const mm = parseInt(cm[2], 10);
+                const yy = cm[3] ? parseInt(cm[3], 10) : 0;
+                const curY = new Date().getUTCFullYear();
+                if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 && (!yy || (yy >= 1920 && yy <= curY))) {
+                    const cleanC = `${String(dd).padStart(2, '0')}-${String(mm).padStart(2, '0')}${yy ? '-' + yy : ''}`;
+                    try {
+                        await db.prepare('UPDATE "Usuarios" SET "Fecha_Cumple" = ? WHERE "Usuario" = ?').bind(cleanC, cleanUser).run();
+                    } catch (_) {
+                        await db.prepare('ALTER TABLE "Usuarios" ADD COLUMN "Fecha_Cumple" TEXT').run().catch(() => {});
+                        await db.prepare('UPDATE "Usuarios" SET "Fecha_Cumple" = ? WHERE "Usuario" = ?').bind(cleanC, cleanUser).run().catch(() => {});
+                    }
+                }
+            }
+        }
+
         // Notificación Push nativa ÚNICAMENTE para Administradores
         const eqLabel = equipo_club ? ` (${equipo_club})` : '';
         const notifTitle = '🏐 Nueva Solicitud de Registro';
