@@ -3711,3 +3711,8 @@ input.form-control:focus {
   gap: 6px !important;
   flex-wrap: nowrap !important;
 }
+
+/* Ocultar botón "Viendo" cuando el reproductor de streaming ya está abierto */
+.btn-streaming-v2.is-playing {
+  display: none !important;
+}
