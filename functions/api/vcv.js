@@ -1786,29 +1786,35 @@ export async function onRequestPost(context) {
             }
 
             // Caché incremental por partido: solo lee de "Porras" los partidos nuevos o modificados
-            // (detectados automáticamente mediante match_sig = reglas + sets + parciales + mvp_oficial)
+            // (compara columnas separadas: reglas_sig, sets_oficial, parciales_oficial y mvp_oficial)
             const finishedPartidos = partidos.filter(p => p && p.oficial_sets && p.oficial_parciales);
             const mapPartidos = {};
-            const matchSigMap = {};
             for (const p of finishedPartidos) {
                 mapPartidos[p.id_partido] = p;
-                matchSigMap[p.id_partido] = `${rulesCacheSig}|${p.oficial_sets}|${p.oficial_parciales}|${p.mvp_oficial || ''}`;
             }
 
             const cachedMatchPoints = {};
-            let needPuntosTableCreate = false;
+            let needPuntosTableReset = false;
             try {
-                const { results: ppRows } = await db.prepare('SELECT "id_partido", "match_sig", "payload" FROM "Puntos_Partido"').all();
+                const { results: ppRows } = await db.prepare('SELECT "id_partido", "reglas_sig", "sets_oficial", "parciales_oficial", "mvp_oficial", "payload" FROM "Puntos_Partido"').all();
                 for (const row of ppRows || []) {
                     if (!row || !row.id_partido) continue;
-                    if (matchSigMap[row.id_partido] && row.match_sig === matchSigMap[row.id_partido]) {
+                    const p = mapPartidos[row.id_partido];
+                    if (!p) continue;
+                    const isSame = (
+                        String(row.reglas_sig || '') === String(rulesCacheSig) &&
+                        String(row.sets_oficial || '') === String(p.oficial_sets || '') &&
+                        String(row.parciales_oficial || '') === String(p.oficial_parciales || '') &&
+                        String(row.mvp_oficial || '') === String(p.mvp_oficial || '')
+                    );
+                    if (isSame) {
                         try {
                             cachedMatchPoints[row.id_partido] = JSON.parse(row.payload || '{}');
                         } catch (_) {}
                     }
                 }
             } catch (err) {
-                if (isSchemaMissingErr(err)) needPuntosTableCreate = true;
+                if (isSchemaMissingErr(err)) needPuntosTableReset = true;
             }
 
             const staleMatchIds = finishedPartidos
@@ -1929,24 +1935,24 @@ export async function onRequestPost(context) {
                 db.prepare("INSERT OR REPLACE INTO Cache_App (clave, valor, timestamp) VALUES (?, ?, ?)").bind(statsCacheKey, JSON.stringify(statsLigas), writeTs).run()
             ];
             if (staleMatchIds.length > 0) {
+                const CREATE_PUNTOS_PARTIDO_SQL = 'CREATE TABLE IF NOT EXISTS "Puntos_Partido" ("id_partido" TEXT PRIMARY KEY, "reglas_sig" TEXT NOT NULL, "sets_oficial" TEXT NOT NULL, "parciales_oficial" TEXT NOT NULL, "mvp_oficial" TEXT NOT NULL, "payload" TEXT NOT NULL, "updated_ts" INTEGER)';
+                const buildPpStmts = () => staleMatchIds.map(id => {
+                    const p = mapPartidos[id];
+                    return db.prepare('INSERT OR REPLACE INTO "Puntos_Partido" ("id_partido", "reglas_sig", "sets_oficial", "parciales_oficial", "mvp_oficial", "payload", "updated_ts") VALUES (?, ?, ?, ?, ?, ?, ?)')
+                        .bind(id, String(rulesCacheSig), String((p && p.oficial_sets) || ''), String((p && p.oficial_parciales) || ''), String((p && p.mvp_oficial) || ''), JSON.stringify(freshMatchPoints[id] || {}), writeTs);
+                });
                 bgSaveTasks.push((async () => {
                     try {
-                        if (needPuntosTableCreate) {
-                            await db.prepare('CREATE TABLE IF NOT EXISTS "Puntos_Partido" ("id_partido" TEXT PRIMARY KEY, "match_sig" TEXT NOT NULL, "payload" TEXT NOT NULL, "updated_ts" INTEGER)').run();
+                        if (needPuntosTableReset) {
+                            await db.prepare('DROP TABLE IF EXISTS "Puntos_Partido"').run();
+                            await db.prepare(CREATE_PUNTOS_PARTIDO_SQL).run();
                         }
-                        const ppStmts = staleMatchIds.map(id =>
-                            db.prepare('INSERT OR REPLACE INTO "Puntos_Partido" ("id_partido", "match_sig", "payload", "updated_ts") VALUES (?, ?, ?, ?)')
-                                .bind(id, matchSigMap[id], JSON.stringify(freshMatchPoints[id] || {}), writeTs)
-                        );
-                        await flushBatch(db, ppStmts);
+                        await flushBatch(db, buildPpStmts());
                     } catch (ppErr) {
                         try {
-                            await db.prepare('CREATE TABLE IF NOT EXISTS "Puntos_Partido" ("id_partido" TEXT PRIMARY KEY, "match_sig" TEXT NOT NULL, "payload" TEXT NOT NULL, "updated_ts" INTEGER)').run();
-                            const ppStmts = staleMatchIds.map(id =>
-                                db.prepare('INSERT OR REPLACE INTO "Puntos_Partido" ("id_partido", "match_sig", "payload", "updated_ts") VALUES (?, ?, ?, ?)')
-                                    .bind(id, matchSigMap[id], JSON.stringify(freshMatchPoints[id] || {}), writeTs)
-                            );
-                            await flushBatch(db, ppStmts);
+                            await db.prepare('DROP TABLE IF EXISTS "Puntos_Partido"').run();
+                            await db.prepare(CREATE_PUNTOS_PARTIDO_SQL).run();
+                            await flushBatch(db, buildPpStmts());
                         } catch (_) {}
                     }
                 })());
