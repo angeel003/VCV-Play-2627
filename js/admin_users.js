@@ -99,10 +99,10 @@ window.cargarListaPermisosUsuarios = function() {
                 </div>
 
                 <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px; flex-wrap:wrap;">
-                    <button type="button" class="btn" onclick="window.adminRestablecerPasswordUsuario('${u.usuario.replace(/'/g, "\\'")}')" style="padding:6px 12px; font-size:0.75rem; background:rgba(231,76,60,0.12); border:1px solid #e74c3c; color:#e74c3c; font-weight:800; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:5px;" title="Restablecer contraseña de este usuario">
+                    <button type="button" class="btn" onclick="window.adminRestablecerPasswordUsuario('${window.vcvEscAttr(u.usuario)}')" style="padding:6px 12px; font-size:0.75rem; background:rgba(231,76,60,0.12); border:1px solid #e74c3c; color:#e74c3c; font-weight:800; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:5px;" title="Restablecer contraseña de este usuario">
                         🔑 Cambiar Contraseña
                     </button>
-                    <button type="button" id="btn_save_perm_${idx}" class="btn" onclick="window.guardarPermisosUsuarioEspecifico('${u.usuario.replace(/'/g, "\\'")}', ${idx})" style="padding:6px 14px; font-size:0.75rem; background:rgba(230,126,34,0.15); border:1px solid #e67e22; color:#e67e22; font-weight:800; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+                    <button type="button" id="btn_save_perm_${idx}" class="btn" onclick="window.guardarPermisosUsuarioEspecifico('${window.vcvEscAttr(u.usuario)}', ${idx})" style="padding:6px 14px; font-size:0.75rem; background:rgba(230,126,34,0.15); border:1px solid #e67e22; color:#e67e22; font-weight:800; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
                         💾 Guardar Permisos
                     </button>
                 </div>
@@ -1245,10 +1245,10 @@ window.adminOnSelectUsuarioLigas = async function() {
             // Render avatar preview
             const avPrev = document.getElementById('adminEditAvatarPreview');
             if (avPrev) {
-                if (p.avatar_url) {
-                    avPrev.innerHTML = `<img src="${p.avatar_url}" style="width:100%; height:100%; object-fit:cover;">`;
-                } else if (p.avatar && p.avatar.startsWith('data:image')) {
-                    avPrev.innerHTML = `<img src="${p.avatar}" style="width:100%; height:100%; object-fit:cover;">`;
+                if (p.avatar_url && window.vcvSafeUrl(p.avatar_url)) {
+                    avPrev.innerHTML = `<img src="${window.vcvSafeUrl(p.avatar_url)}" style="width:100%; height:100%; object-fit:cover;">`;
+                } else if (p.avatar && p.avatar.startsWith('data:image') && window.vcvSafeUrl(p.avatar)) {
+                    avPrev.innerHTML = `<img src="${window.vcvSafeUrl(p.avatar)}" style="width:100%; height:100%; object-fit:cover;">`;
                 } else {
                     avPrev.innerHTML = `<span style="font-size:1.4rem;">👤</span>`;
                 }

@@ -237,6 +237,15 @@ window.detectarModeloDispositivo = detectarModeloDispositivo;
 // LOGICA DE BOTON VOLVER ATRAS / SALIR
 // ------------------------------------------------------------------
 window.cerrarSesionApp = function() {
+    if (window.vcvSessionToken && typeof fetchSeguro === 'function' && typeof scriptURL !== 'undefined') {
+        const tokToRevoke = window.vcvSessionToken;
+        fetchSeguro(scriptURL, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'logout', session_token: tokToRevoke }),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+        }).catch(() => {});
+    }
+    window.vcvSessionToken = null;
     localStorage.removeItem('vcv_saved_session');
     sessionStorage.removeItem('vcv_cached_app_data');
     sessionStorage.setItem('vcv_just_logged_out', 'true');
@@ -719,17 +728,21 @@ const btnLoginEl = document.getElementById('btnLogin');
 if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
     const usr = document.getElementById('loginUsuario').value.trim();
     const pwd = document.getElementById('loginPassword').value.trim();
+    const pendingToken = window._autoLoginSessionToken || '';
     const msgBox = document.getElementById('loginMessage');
     const btn = this;
 
-    if(!usr || !pwd) { document.documentElement.classList.remove('vcv-auto-logging-in'); msgBox.className = "alert-box alert-danger"; msgBox.innerText = "Rellena usuario y contraseña."; msgBox.style.display = "block";
+    if (!usr || (!pwd && !pendingToken)) { document.documentElement.classList.remove('vcv-auto-logging-in'); msgBox.className = "alert-box alert-danger"; msgBox.innerText = "Rellena usuario y contraseña."; msgBox.style.display = "block";
           updateProgressBar(); return; }
     
     btn.disabled = true; 
     btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Accediendo...'; 
     msgBox.style.display = "none";
 
-    const payloadLogin = { action: 'login', usuario: usr, password: pwd };
+    const payloadLogin = pendingToken && !pwd
+        ? { action: 'login', usuario: usr, session_token: pendingToken }
+        : { action: 'login', usuario: usr, password: pwd };
+    window._autoLoginSessionToken = '';
     if (window._esAutoLogin) {
         payloadLogin.is_auto_reconnect = true;
         window._esAutoLogin = false;
@@ -742,7 +755,11 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
     .then(data => {
         if(data.status === "success") {
             const canonicalUser = data.usuario || usr;
-            currentUser = canonicalUser; currentPassword = pwd;
+            currentUser = canonicalUser;
+            if (pwd) currentPassword = pwd;
+            if (data.session_token) {
+                window.vcvSessionToken = data.session_token;
+            }
             currentJornadaGlobal = data.jornada;
             window.appData = data;
             window.appData.usuario = canonicalUser;
@@ -760,15 +777,23 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
                 window.mostrarAvisoModeracion(data.aviso_moderacion, canonicalUser);
             }
             
-            // Guardar sesión persistente si el checkbox está marcado
+            // Guardar sesión persistente usando token opaco (nunca guardar contraseña en texto plano)
             const chkRec = document.getElementById('chkRecordarSesion');
             if (!chkRec || chkRec.checked) {
                 try {
-                    localStorage.setItem('vcv_saved_session', JSON.stringify({
+                    const sessionObj = {
                         usuario: canonicalUser,
-                        password: pwd,
                         ts: Date.now()
-                    }));
+                    };
+                    if (data.session_token) {
+                        sessionObj.session_token = data.session_token;
+                    } else if (window.vcvSessionToken) {
+                        sessionObj.session_token = window.vcvSessionToken;
+                    } else if (pwd) {
+                        // Compatibilidad solo cuando el backend remoto aún no emite session_token
+                        sessionObj.password = pwd;
+                    }
+                    localStorage.setItem('vcv_saved_session', JSON.stringify(sessionObj));
                 } catch(e) {}
             } else {
                 localStorage.removeItem('vcv_saved_session');
@@ -1485,7 +1510,7 @@ window.verificarAutoLogin = function() {
             return;
         }
         const ses = JSON.parse(raw);
-        if (!ses || !ses.usuario || !ses.password) {
+        if (!ses || !ses.usuario || (!ses.session_token && !ses.password)) {
             if (typeof window.ocultarOverlayAutoLogin === 'function') window.ocultarOverlayAutoLogin(true);
             else document.documentElement.classList.remove('vcv-auto-logging-in');
             return;
@@ -1513,7 +1538,13 @@ window.verificarAutoLogin = function() {
 
         if (inputUsr && inputPwd && btn) {
             inputUsr.value = ses.usuario;
-            inputPwd.value = ses.password;
+            if (ses.session_token) {
+                window.vcvSessionToken = ses.session_token;
+                window._autoLoginSessionToken = ses.session_token;
+                inputPwd.value = '';
+            } else if (ses.password) {
+                inputPwd.value = ses.password;
+            }
             if (chk) chk.checked = true;
 
             // Renderizado instantáneo (0ms) desde caché de sesión mientras la red verifica en segundo plano

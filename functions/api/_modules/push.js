@@ -1,11 +1,10 @@
 // ============================================================================
 // PUSH MODULE: WEB PUSH (RFC 8291 / 8292), CRONS Y NOTIFICACIONES
 // ============================================================================
-import { jsonResponse, flushBatch, runInBg, runInChunks, isSchemaMissingErr, formatMadridClock } from './shared.js';
+import { jsonResponse, flushBatch, runInBg, runInChunks, isSchemaMissingErr, formatMadridClock, requireCronOrAdmin } from './shared.js';
 import { formatMatch, handleMatches } from './matches.js';
 
 export const DEFAULT_VAPID_PUBLIC = "BC2qOrSTAHeNqSis_RChG_ycGZ0SY1bTIgJbRr7etA9D6z0XgIZqNdR-1jwLn99sKtaJvuganWgIwUnFRUYd_1U";
-export const DEFAULT_VAPID_PRIVATE = "RdKwpMLygVN-810zd21qVNUx93NKqMGmqL8CQmuCLvE";
 export const DEFAULT_VAPID_SUBJECT = "mailto:soporte@vcvplay.com";
 
 export function b64url(buf) {
@@ -155,8 +154,11 @@ export async function sendWebPushNotification(subObj, payloadObj, env) {
         }
 
         const pubKeyStr = (env && env.VAPID_PUBLIC_KEY) || DEFAULT_VAPID_PUBLIC;
-        const privKeyStr = (env && env.VAPID_PRIVATE_KEY) || DEFAULT_VAPID_PRIVATE;
+        const privKeyStr = (env && env.VAPID_PRIVATE_KEY) || "";
         const subject = (env && env.VAPID_SUBJECT) || DEFAULT_VAPID_SUBJECT;
+        if (!privKeyStr) {
+            return { success: false, error: "VAPID_PRIVATE_KEY no configurada en el entorno" };
+        }
 
         const pubKeyBytes = fromB64url(pubKeyStr);
         const privKeyBytes = fromB64url(privKeyStr);
@@ -961,7 +963,9 @@ export async function handlePush(action, ctx) {
 
     if (action === 'guardar_suscripcion_push') {
         const { suscripcion, opciones_2horas, opciones_viernes, opciones_solo_olvidos, opciones_descongelacion, opciones_mvp, equipos_config, equipos_permitidos, solo_preferencias } = body;
-        if (!usuario) return jsonResponse({ status: 'error', message: 'Usuario no autenticado' }, 401);
+        const authUser = await getAuthUser();
+        if (!authUser) return jsonResponse({ status: 'error', message: 'Usuario no autenticado' }, 401);
+        const canonicalUsuario = authUser.Usuario;
 
         try {
             const op2h = (opciones_2horas !== undefined) ? (opciones_2horas ? 1 : 0) : 1;
@@ -977,7 +981,7 @@ export async function handlePush(action, ctx) {
                 const runPrefUpdate = () => db.prepare(`UPDATE "Suscripciones_Push_Dispositivos" 
                     SET "Opciones_Viernes" = ?, "Opciones_2Horas" = ?, "Opciones_SoloOlvidos" = ?, "Opciones_Descongelacion" = ?, "Opciones_Mvp" = ?, "Equipos_Permitidos" = ?, "Ultima_Actualizacion" = ?
                     WHERE "Usuario" = ?`
-                ).bind(opVie, op2h, opOlv, opDescong, opMvp, eqPerm, nowIso, usuario).run();
+                ).bind(opVie, op2h, opOlv, opDescong, opMvp, eqPerm, nowIso, canonicalUsuario).run();
                 try {
                     await runPrefUpdate();
                 } catch (err) {
@@ -995,18 +999,18 @@ export async function handlePush(action, ctx) {
 
             let subObj = null;
             try { subObj = (typeof suscripcion === 'string') ? JSON.parse(suscripcion) : suscripcion; } catch(e){}
-            const endpoint = (subObj && subObj.endpoint) ? subObj.endpoint : (usuario + '_pref_only');
+            const endpoint = (subObj && subObj.endpoint) ? subObj.endpoint : (canonicalUsuario + '_pref_only');
             const subJson = typeof suscripcion === 'string' ? suscripcion : JSON.stringify(suscripcion);
 
             const subStmts = [
                 db.prepare(`INSERT OR REPLACE INTO "Suscripciones_Push_Dispositivos" 
                     ("Endpoint", "Usuario", "Suscripcion_JSON", "Opciones_Viernes", "Opciones_2Horas", "Opciones_SoloOlvidos", "Opciones_Descongelacion", "Opciones_Mvp", "Equipos_Permitidos", "Ultima_Actualizacion")
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-                ).bind(endpoint, usuario, subJson, opVie, op2h, opOlv, opDescong, opMvp, eqPerm, nowIso),
+                ).bind(endpoint, canonicalUsuario, subJson, opVie, op2h, opOlv, opDescong, opMvp, eqPerm, nowIso),
                 db.prepare(`UPDATE "Suscripciones_Push_Dispositivos" 
                     SET "Opciones_Viernes" = ?, "Opciones_2Horas" = ?, "Opciones_SoloOlvidos" = ?, "Opciones_Descongelacion" = ?, "Opciones_Mvp" = ?, "Equipos_Permitidos" = ?
                     WHERE "Usuario" = ?`
-                ).bind(opVie, op2h, opOlv, opDescong, opMvp, eqPerm, usuario)
+                ).bind(opVie, op2h, opOlv, opDescong, opMvp, eqPerm, canonicalUsuario)
             ];
 
             try {
@@ -1022,12 +1026,14 @@ export async function handlePush(action, ctx) {
 
             return jsonResponse({ status: 'success', message: 'Dispositivo y preferencias multidispositivo guardadas' });
         } catch(e) {
-            return jsonResponse({ status: 'error', message: 'Error guardando suscripción: ' + e.message }, 500);
+            return jsonResponse({ status: 'error', message: 'Error guardando suscripción.' }, 500);
         }
     }
 
     if (action === 'obtener_config_push') {
-        if (!usuario) return jsonResponse({ status: 'error', message: 'Usuario no autenticado' }, 401);
+        const authUser = await getAuthUser();
+        if (!authUser) return jsonResponse({ status: 'error', message: 'Usuario no autenticado' }, 401);
+        const canonicalUsuario = authUser.Usuario;
         const pubKey = (env && env.VAPID_PUBLIC_KEY) || DEFAULT_VAPID_PUBLIC;
 
         try {
@@ -1035,14 +1041,14 @@ export async function handlePush(action, ctx) {
             let rowModo = null;
             try {
                 [row, rowModo] = await Promise.all([
-                    db.prepare('SELECT Endpoint, Usuario, Suscripcion_JSON, Opciones_Viernes, Opciones_2Horas, Opciones_SoloOlvidos, Opciones_Descongelacion, Opciones_Mvp, Equipos_Permitidos, Ultima_Actualizacion FROM "Suscripciones_Push_Dispositivos" WHERE "Usuario" = ? ORDER BY "Ultima_Actualizacion" DESC LIMIT 1').bind(usuario).first(),
+                    db.prepare('SELECT Endpoint, Usuario, Suscripcion_JSON, Opciones_Viernes, Opciones_2Horas, Opciones_SoloOlvidos, Opciones_Descongelacion, Opciones_Mvp, Equipos_Permitidos, Ultima_Actualizacion FROM "Suscripciones_Push_Dispositivos" WHERE "Usuario" = ? ORDER BY "Ultima_Actualizacion" DESC LIMIT 1').bind(canonicalUsuario).first(),
                     db.prepare("SELECT valor FROM Cache_App WHERE clave = 'NOTIF_SOLO_ADMIN'").first().catch(() => null)
                 ]);
             } catch (eQuery) {
                 if (isSchemaMissingErr(eQuery)) {
                     await ensureSuscripcionesPushSchema(db);
                     [row, rowModo] = await Promise.all([
-                        db.prepare('SELECT * FROM "Suscripciones_Push_Dispositivos" WHERE "Usuario" = ? ORDER BY "Ultima_Actualizacion" DESC LIMIT 1').bind(usuario).first(),
+                        db.prepare('SELECT * FROM "Suscripciones_Push_Dispositivos" WHERE "Usuario" = ? ORDER BY "Ultima_Actualizacion" DESC LIMIT 1').bind(canonicalUsuario).first(),
                         db.prepare("SELECT valor FROM Cache_App WHERE clave = 'NOTIF_SOLO_ADMIN'").first().catch(() => null)
                     ]);
                 } else {
@@ -1073,15 +1079,17 @@ export async function handlePush(action, ctx) {
             };
             return jsonResponse({ status: 'success', config });
         } catch(e) {
-            return jsonResponse({ status: 'error', message: e.message }, 500);
+            return jsonResponse({ status: 'error', message: 'Error obteniendo configuración push.' }, 500);
         }
     }
 
     if (action === 'eliminar_suscripcion_push') {
-        if (!usuario) return jsonResponse({ status: 'error', message: 'Usuario no autenticado' }, 401);
+        const authUser = await getAuthUser();
+        if (!authUser) return jsonResponse({ status: 'error', message: 'Usuario no autenticado' }, 401);
+        const canonicalUsuario = authUser.Usuario;
         const execDelete = () => body.endpoint
-            ? db.prepare('DELETE FROM "Suscripciones_Push_Dispositivos" WHERE "Endpoint" = ?').bind(body.endpoint).run()
-            : db.prepare('DELETE FROM "Suscripciones_Push_Dispositivos" WHERE "Usuario" = ?').bind(usuario).run();
+            ? db.prepare('DELETE FROM "Suscripciones_Push_Dispositivos" WHERE "Endpoint" = ? AND "Usuario" = ?').bind(body.endpoint, canonicalUsuario).run()
+            : db.prepare('DELETE FROM "Suscripciones_Push_Dispositivos" WHERE "Usuario" = ?').bind(canonicalUsuario).run();
         try {
             await execDelete();
             return jsonResponse({ status: 'success', message: 'Notificaciones desactivadas para este dispositivo' });
@@ -1092,10 +1100,10 @@ export async function handlePush(action, ctx) {
                     await execDelete();
                     return jsonResponse({ status: 'success', message: 'Notificaciones desactivadas para este dispositivo' });
                 } catch(e2) {
-                    return jsonResponse({ status: 'error', message: e2.message }, 500);
+                    return jsonResponse({ status: 'error', message: 'Error desactivando notificaciones.' }, 500);
                 }
             }
-            return jsonResponse({ status: 'error', message: e.message }, 500);
+            return jsonResponse({ status: 'error', message: 'Error desactivando notificaciones.' }, 500);
         }
     }
 
@@ -1204,6 +1212,8 @@ export async function handlePush(action, ctx) {
     }
 
     if (action === 'cron_recordatorio_2horas' || action === 'cron_recordatorio_mvp_1hora' || action === 'cron_resumen_viernes') {
+        const cronAuth = await requireCronOrAdmin(ctx);
+        if (cronAuth.error) return cronAuth.error;
         try {
         const now = Date.now();
         const margenMinutos = parseInt(body.margen_minutos) || 121;

@@ -260,22 +260,35 @@ export async function handleMvp(action, ctx) {
         }
 
         // Leer estado de votación y voto previo en paralelo
+        const canonicalU = user.Usuario;
         let [roMatch, prevVote] = await Promise.all([
-            db.prepare('SELECT mvp_cierre_votacion_ts, mvp_publicacion_ts, mvp_oficial, mvp_visible FROM Resultados_Oficiales WHERE "ID Partido" = ?').bind(id_partido).first()
+            db.prepare('SELECT mvp_cierre_votacion_ts, mvp_publicacion_ts, mvp_oficial, mvp_visible, mvp_candidatos FROM Resultados_Oficiales WHERE "ID Partido" = ?').bind(id_partido).first()
                 .catch(async (err) => {
                     if (isSchemaMissingErr(err)) {
                         await ensureResultadosMvpSchema(db);
-                        return db.prepare('SELECT mvp_cierre_votacion_ts, mvp_publicacion_ts, mvp_oficial, mvp_visible FROM Resultados_Oficiales WHERE "ID Partido" = ?').bind(id_partido).first();
+                        return db.prepare('SELECT mvp_cierre_votacion_ts, mvp_publicacion_ts, mvp_oficial, mvp_visible, mvp_candidatos FROM Resultados_Oficiales WHERE "ID Partido" = ?').bind(id_partido).first();
                     }
                     throw err;
                 }),
-            db.prepare('SELECT jugador, timestamp FROM MVP_Votos WHERE id_partido = ? AND usuario = ?').bind(id_partido, usuario).first()
+            db.prepare('SELECT jugador, timestamp FROM MVP_Votos WHERE id_partido = ? AND usuario = ?').bind(id_partido, canonicalU).first()
                 .catch(() => null)
         ]);
 
         if (roMatch) {
             if (roMatch.mvp_visible === 0 || roMatch.mvp_visible === '0' || roMatch.mvp_visible === false) {
                 return jsonResponse({ status: 'error', message: 'Las votaciones para el MVP no están activas.' }, 403);
+            }
+            if (roMatch.mvp_candidatos && String(roMatch.mvp_candidatos).trim().length > 2) {
+                let cands = [];
+                try {
+                    const parsed = JSON.parse(roMatch.mvp_candidatos);
+                    if (Array.isArray(parsed)) cands = parsed;
+                } catch (_) {
+                    cands = String(roMatch.mvp_candidatos).split(',').map(s => s.trim()).filter(Boolean);
+                }
+                if (cands.length > 0 && !cands.some(c => isSameMvpPlayer(c, jugador))) {
+                    return jsonResponse({ status: 'error', message: 'El jugador seleccionado no es un candidato válido para este partido.' }, 400);
+                }
             }
             const nowMs = Date.now();
             let cTs = roMatch.mvp_cierre_votacion_ts ? parseInt(roMatch.mvp_cierre_votacion_ts) : 0;
@@ -304,7 +317,7 @@ export async function handleMvp(action, ctx) {
 
         const formatter = new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
         const fechaHoraStr = formatter.format(new Date(now));
-        const saveVote = () => db.prepare('INSERT OR REPLACE INTO MVP_Votos (id_partido, usuario, jugador, timestamp, fecha_hora) VALUES (?, ?, ?, ?, ?)').bind(id_partido, usuario, jugador, now, fechaHoraStr).run();
+        const saveVote = () => db.prepare('INSERT OR REPLACE INTO MVP_Votos (id_partido, usuario, jugador, timestamp, fecha_hora) VALUES (?, ?, ?, ?, ?)').bind(id_partido, canonicalU, jugador, now, fechaHoraStr).run();
         try {
             await saveVote();
         } catch(err) {

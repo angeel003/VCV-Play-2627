@@ -1,7 +1,9 @@
 // Service Worker de Fantasy VCV
-// Escucha notificaciones Push nativas (RFC 8291 / RFC 8292) y cachea estáticos en modo stale-while-revalidate
+// Escucha notificaciones Push nativas (RFC 8291 / RFC 8292)
+// HTML/CSS/JS: network-first (cambios inmediatos y sin desajuste de versiones)
+// Imágenes y fuentes: stale-while-revalidate (carga ultrarrápida)
 
-const STATIC_CACHE_NAME = 'vcv-static-v2';
+const STATIC_CACHE_NAME = 'vcv-static-v3';
 
 self.addEventListener('install', function(event) {
     self.skipWaiting();
@@ -48,12 +50,28 @@ self.addEventListener('fetch', function(event) {
         return;
     }
 
-    // Estáticos (CSS, JS, imágenes, fuentes): Stale-While-Revalidate
-    const isStaticAsset = url.pathname.startsWith('/css/') ||
-        url.pathname.startsWith('/js/') ||
-        url.pathname.startsWith('/files/images/') ||
+    // CSS y JS: red primero con respaldo en caché (evita desajustes HTML nuevo vs JS viejo)
+    const isCodeAsset = url.pathname.startsWith('/css/') || url.pathname.startsWith('/js/');
+    if (isCodeAsset) {
+        event.respondWith(
+            caches.open(STATIC_CACHE_NAME).then(function(cache) {
+                return fetch(req).then(function(networkRes) {
+                    if (networkRes && networkRes.ok) {
+                        cache.put(req, networkRes.clone()).catch(() => {});
+                    }
+                    return networkRes;
+                }).catch(function() {
+                    return cache.match(req);
+                });
+            })
+        );
+        return;
+    }
+
+    // Imágenes y fuentes: Stale-While-Revalidate
+    const isMediaAsset = url.pathname.startsWith('/files/images/') ||
         url.pathname.startsWith('/files/fonts/');
-    if (!isStaticAsset) return;
+    if (!isMediaAsset) return;
 
     event.respondWith(
         caches.open(STATIC_CACHE_NAME).then(function(cache) {
@@ -120,13 +138,14 @@ self.addEventListener('push', function(event) {
         body = applyLocalTimes(body, payloadData.local_times);
     }
 
+    const notifTag = payloadData.tag || (payloadData.id_partido ? 'vcv-match-' + payloadData.id_partido : (payloadData.tipo ? 'vcv-' + payloadData.tipo : 'vcv-match-alert'));
     const options = {
         body: body,
         icon: 'files/images/icon_192.png',
         badge: 'files/images/icon_192.png',
         vibrate: [200, 100, 200, 100, 200, 100, 200],
         data: payloadData,
-        tag: 'vcv-match-alert-' + Date.now(),
+        tag: notifTag,
         renotify: true
     };
 

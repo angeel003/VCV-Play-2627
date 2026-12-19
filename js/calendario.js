@@ -365,7 +365,7 @@ function renderMatchCardHtml(eq) {
         <div class="teams-versus-container-v2" style="margin-top: 15px;">
             <div class="team-box-v2">
                 <div class="team-avatar-v2">${localLogo}</div>
-                <span class="team-name-v2">${localTeamName}</span>
+                <span class="team-name-v2" title="${window.vcvEsc(localTeamName)}">${window.vcvEsc(window.formatTeamShort(localTeamName))}</span>
                 ${localRoleHtml}
             </div>
             <div class="vs-divider-v2" style="display:flex; flex-direction:column; align-items:center; gap:10px;">
@@ -375,7 +375,7 @@ function renderMatchCardHtml(eq) {
             </div>
             <div class="team-box-v2">
                 <div class="team-avatar-v2">${visitLogo}</div>
-                <span class="team-name-v2">${visitTeamName}</span>
+                <span class="team-name-v2" title="${window.vcvEsc(visitTeamName)}">${window.vcvEsc(window.formatTeamShort(visitTeamName))}</span>
                 ${visitRoleHtml}
             </div>
         </div>
@@ -658,7 +658,7 @@ function renderMatchResultCardHtml(eq) {
         <div class="teams-versus-container-v2" style="margin-top: 15px;">
             <div class="team-box-v2">
                 <div class="team-avatar-v2">${localLogo}</div>
-                <span class="team-name-v2" style="${localGana ? 'font-weight:900; color:var(--text-main);' : 'font-weight:600; opacity:0.85;'}">${localTeamName}</span>
+                <span class="team-name-v2" title="${window.vcvEsc(localTeamName)}" style="${localGana ? 'font-weight:900; color:var(--text-main);' : 'font-weight:600; opacity:0.85;'}">${window.vcvEsc(window.formatTeamShort(localTeamName))}</span>
                 ${localRoleHtml}
             </div>
             
@@ -679,7 +679,7 @@ function renderMatchResultCardHtml(eq) {
 
             <div class="team-box-v2">
                 <div class="team-avatar-v2">${visitLogo}</div>
-                <span class="team-name-v2" style="${visitGana ? 'font-weight:900; color:var(--text-main);' : 'font-weight:600; opacity:0.85;'}">${visitTeamName}</span>
+                <span class="team-name-v2" title="${window.vcvEsc(visitTeamName)}" style="${visitGana ? 'font-weight:900; color:var(--text-main);' : 'font-weight:600; opacity:0.85;'}">${window.vcvEsc(window.formatTeamShort(visitTeamName))}</span>
                 ${visitRoleHtml}
             </div>
         </div>

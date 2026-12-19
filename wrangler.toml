@@ -3,6 +3,9 @@ pages_build_output_dir = "."
 compatibility_date = "2024-09-30"
 compatibility_flags = ["nodejs_compat"]
 
+[vars]
+VAPID_PUBLIC_KEY = "BDjj89ovSrHJETapDzfFm3yumfAtm_BrhC_VTRf3pFugEorSgbLZziTgi8t2mogEGuVkpI1OEnzJfhE89LH1BJ4"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "vcv_database"

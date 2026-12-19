@@ -4,6 +4,58 @@
 
 window._imgCacheBust = '20261214_v1';
 
+// Helpers globales de seguridad XSS (HTML, atributos JS y URLs)
+window.vcvEsc = function(val) {
+    if (val === null || val === undefined) return '';
+    return String(val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+};
+window.vcvEscAttr = function(val) {
+    if (val === null || val === undefined) return '';
+    return String(val)
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\r/g, '')
+        .replace(/\n/g, ' ');
+};
+window.vcvSafeUrl = function(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    if (/^(https?:\/\/|\/|files\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(raw)) {
+        return window.vcvEsc(raw);
+    }
+    return '';
+};
+
+// Helper global para acortar nombres de equipo largos en pantallas móviles (sin tocar los datos reales de BD)
+window.formatTeamShort = function(name) {
+    if (!name) return '';
+    const raw = String(name).trim();
+    const norm = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+    if (norm.includes('burgos') && norm.includes('universidad')) return 'CV Burgos UBU';
+    if (norm.includes('canada real') && norm.includes('santo domingo')) return 'Sto. Domingo';
+    if (norm.includes('club deportivo voleibol salamanca')) return 'CDV Salamanca';
+    if (norm.includes('universidad de valladolid') && norm.includes('vcv')) return raw;
+    if (norm.includes('rivas ciudad del deporte')) return 'Rivas CD';
+    if (norm.includes('galdakao boleibol taldea')) return 'Galdakao BT';
+    if (norm.includes('club voleibol las rozas')) return 'CV Las Rozas';
+
+    let out = raw
+        .replace(/^Club Deportivo Voleibol\s+/i, 'CDV ')
+        .replace(/^Club Voleibol\s+/i, 'CV ')
+        .replace(/^Club Deportivo\s+/i, 'CD ')
+        .replace(/^Asociaci[oó]n Deportiva\s+/i, 'AD ')
+        .replace(/^Universidad de\s+/i, 'Univ. ');
+    return out;
+};
+
 // Helper global para renderizar iconos Lucide de forma acotada a un contenedor
 window.renderLucideIcons = function(root) {
     try {
@@ -144,7 +196,17 @@ window.isMatchDerbyForUser = function(match, data) {
 // POLYFILL PARA REINTENTOS AUTOMATICOS (Soluciona los errores 500 y timeouts del primer login)
 var fetchSeguro = (url, options, retries = 1) => {
     const bustUrl = url + (url.includes('?') ? '&' : '?') + 't=' + new Date().getTime();
-    return fetch(bustUrl, options)
+    let reqOpts = options;
+    if (window.vcvSessionToken && reqOpts && typeof reqOpts.body === 'string' && String(url || '').includes('/api/vcv')) {
+        try {
+            const parsed = JSON.parse(reqOpts.body);
+            if (parsed && typeof parsed === 'object' && !parsed.session_token) {
+                parsed.session_token = window.vcvSessionToken;
+                reqOpts = Object.assign({}, reqOpts, { body: JSON.stringify(parsed) });
+            }
+        } catch (_) {}
+    }
+    return fetch(bustUrl, reqOpts)
         .then(async res => {
             const text = await res.text();
             let data;

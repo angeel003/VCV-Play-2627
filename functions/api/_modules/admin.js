@@ -8,6 +8,8 @@ import {
     isSchemaMissingErr,
     hashPassword,
     verifyPasswordHash,
+    requireAdminUser,
+    getTableColumns,
     isModoMantenimientoActivo,
     deduplicateEntityRows,
     ensureSingleEntityRow
@@ -301,8 +303,8 @@ export async function handleAdmin(action, ctx) {
     }
 
     if (action === 'sync_permisos') {
-        const user = await getAuthUser();
-        if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
+        const adm = await requireAdminUser(ctx, 'No tienes permisos de administrador.');
+        if (adm.error) return adm.error;
         
         // 1. Fetch Ligas, Ligas_Equipos
         const { results: ligasRows } = await db.prepare('SELECT * FROM "Ligas"').all();
@@ -345,6 +347,8 @@ export async function handleAdmin(action, ctx) {
     }
     
     if (action === 'fix_timestamps') {
+        const adm = await requireAdminUser(ctx, 'No tienes permisos de administrador.');
+        if (adm.error) return adm.error;
         const { results: rawPartidos } = await db.prepare('SELECT "ID_Partido", "Fecha", "Estado", "timestamp" FROM "Ajustes"').all();
         const fixStmts = [];
         for (const r of rawPartidos || []) {
@@ -489,8 +493,8 @@ export async function handleAdmin(action, ctx) {
     }
 
     if (action === 'clear_cache') {
-        const user = await getAuthUser();
-        if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
+        const adm = await requireAdminUser(ctx, 'No tienes permisos de administrador.');
+        if (adm.error) return adm.error;
         
         try { 
             const autoKeyActual = 'AUTO_UNFREEZE_' + getLunesSemanaClave(new Date());
@@ -514,8 +518,8 @@ export async function handleAdmin(action, ctx) {
     // ADMIN: ADD USER
     if (action === 'add_user') {
         const { new_u, new_p, new_n, ligas_seleccionadas } = body;
-        const user = await getAuthUser();
-        if (!user) return jsonResponse({ status: 'error', message: 'No tienes permisos de administrador.' }, 401);
+        const adm = await requireAdminUser(ctx, 'No tienes permisos de administrador.');
+        if (adm.error) return adm.error;
         
         const checkU = await isUsernameTakenOrReserved(db, new_u);
         if (checkU.taken) return jsonResponse({ status: 'error', message: checkU.reason }, 400);
@@ -533,10 +537,17 @@ export async function handleAdmin(action, ctx) {
             db.prepare('INSERT INTO "Ligas" ("Jugador") VALUES (?)').bind(cleanUser)
         ];
 
-        // Ligas and Auto-Assign Permissions
+        // Ligas and Auto-Assign Permissions (allowlisted against real DB schema)
         if (hasSelectedLigas) {
+            const [ligasCols, permEqCols, permSecCols] = await Promise.all([
+                getTableColumns(db, 'Ligas'),
+                getTableColumns(db, 'Permisos_Equipos'),
+                getTableColumns(db, 'Permisos_Secreta')
+            ]);
             for (const l of ligas_seleccionadas) {
-                addStmts.push(db.prepare(`UPDATE "Ligas" SET "${l}" = 'X' WHERE lower(trim("Jugador")) = lower(trim(?))`).bind(cleanUser));
+                if (l && l !== 'Jugador' && ligasCols.has(l)) {
+                    addStmts.push(db.prepare(`UPDATE "Ligas" SET "${l}" = 'X' WHERE lower(trim("Jugador")) = lower(trim(?))`).bind(cleanUser));
+                }
             }
             const allLigasEquipos = (ligasEqRes && ligasEqRes.results) || [];
             const equiposToPermit = new Set();
@@ -551,8 +562,12 @@ export async function handleAdmin(action, ctx) {
                 }
             }
             for (const team of equiposToPermit) {
-                addStmts.push(db.prepare(`UPDATE "Permisos_Equipos" SET "${team}" = 'X' WHERE lower(trim("Jugador")) = lower(trim(?))`).bind(cleanUser));
-                addStmts.push(db.prepare(`UPDATE "Permisos_Secreta" SET "${team}" = 'X' WHERE lower(trim("Usuario")) = lower(trim(?))`).bind(cleanUser));
+                if (permEqCols.has(team)) {
+                    addStmts.push(db.prepare(`UPDATE "Permisos_Equipos" SET "${team}" = 'X' WHERE lower(trim("Jugador")) = lower(trim(?))`).bind(cleanUser));
+                }
+                if (permSecCols.has(team)) {
+                    addStmts.push(db.prepare(`UPDATE "Permisos_Secreta" SET "${team}" = 'X' WHERE lower(trim("Usuario")) = lower(trim(?))`).bind(cleanUser));
+                }
             }
         }
 
@@ -1866,7 +1881,11 @@ export async function handleAdmin(action, ctx) {
                     .bind(payloadObj.genero || 'M', payloadObj.jugador_de || '', payloadObj.entrenador_de || '', payloadObj.exjugador || '', payloadObj.staff || '', payloadObj.lesionado || '', payloadObj.lesionado_desc || '', cBadgeReq, cEmojiReq, payloadObj.custom_desc || '', avtrReq, avtrUrlReq, userToUpdate).run();
             } else {
                 const userToUpdate = peticion.Usuario;
-                const tipo = peticion.Tipo; 
+                const tipo = peticion.Tipo;
+                const allowedInsigniaCols = new Set(['Jugador de', 'Entrenador de', 'Exjugador', 'Directiva / Staff', 'Lesionado', 'Lesion_Desc', 'Custom_Badge', 'Custom_Emoji', 'Custom_Desc', 'Avatar', 'Avatar_Url']);
+                if (!allowedInsigniaCols.has(tipo)) {
+                    return jsonResponse({ status: 'error', message: 'Tipo de insignia no permitido.' }, 400);
+                }
                 const eqExt = peticion.Equipo_Externo;
                 const userInsignias = await db.prepare('SELECT * FROM "Insignias" WHERE "Usuario" = ?').bind(userToUpdate).first();
                 let current = (userInsignias && userInsignias[tipo]) ? userInsignias[tipo] : '';
@@ -1889,7 +1908,7 @@ export async function handleAdmin(action, ctx) {
         if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
         
         try {
-            await db.prepare('UPDATE "Usuarios" SET "Correo" = ? WHERE "Usuario" = ?').bind(email, usuario).run();
+            await db.prepare('UPDATE "Usuarios" SET "Correo" = ? WHERE "Usuario" = ?').bind(email, user.Usuario).run();
             return jsonResponse({ status: 'success', message: 'Correo guardado con éxito.' });
         } catch(e) {
             if (e.message && e.message.includes('no such column')) {

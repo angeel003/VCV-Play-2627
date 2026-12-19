@@ -16,7 +16,13 @@ import {
     parseReglasPuntuacion,
     isModoMantenimientoActivo,
     deduplicateEntityRows,
-    healDuplicateEntityRowsInDb
+    healDuplicateEntityRowsInDb,
+    timingSafeEqualStr,
+    createSessionToken,
+    verifySessionToken,
+    revokeSessionToken,
+    isAdminUser,
+    requireAdminUser
 } from './_modules/shared.js';
 
 import {
@@ -195,7 +201,7 @@ export async function onRequestOptions() {
         headers: {
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
-            "Access-Control-Allow-Headers": "Content-Type",
+            "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Cron-Secret",
         }
     });
 }
@@ -208,15 +214,25 @@ export async function onRequestGet(context) {
         const cronParam = url.searchParams.get("cron") || url.searchParams.get("action");
         if (cronParam === "2horas" || cronParam === "cron_recordatorio_2horas" || cronParam === "mvp" || cronParam === "mvp_1hora" || cronParam === "viernes" || cronParam === "cron_resumen_viernes" || cronParam === "actas" || cronParam === "cron_sync_actas" || cronParam === "resultados" || cronParam === "cron_sync_resultados") {
             isCronReq = true;
+            const expectedSecret = (env && env.CRON_SECRET) ? String(env.CRON_SECRET).trim() : '';
+            const providedSecret = (request.headers.get('X-Cron-Secret') || url.searchParams.get('key') || '').trim();
+            const authHeader = request.headers.get('Authorization') || '';
+            const bearerSecret = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+            const secretMatch = Boolean(expectedSecret && ((providedSecret && timingSafeEqualStr(providedSecret, expectedSecret)) || (bearerSecret && timingSafeEqualStr(bearerSecret, expectedSecret))));
+            if (!secretMatch) {
+                return jsonResponse({ status: "error", message: "No autorizado para ejecutar tareas programadas." }, 401);
+            }
             let targetAction = "cron_recordatorio_2horas";
             if (cronParam === "mvp" || cronParam === "mvp_1hora") targetAction = "cron_recordatorio_mvp_1hora";
             else if (cronParam === "viernes" || cronParam === "cron_resumen_viernes") targetAction = "cron_resumen_viernes";
             else if (cronParam === "actas" || cronParam === "cron_sync_actas") targetAction = "cron_sync_actas";
             else if (cronParam === "resultados" || cronParam === "cron_sync_resultados") targetAction = "cron_sync_resultados";
+            const headers = { "Content-Type": "application/json" };
+            if (expectedSecret) headers["X-Cron-Secret"] = expectedSecret;
             const fakeContext = {
                 request: new Request(request.url, {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    headers,
                     body: JSON.stringify({ action: targetAction })
                 }),
                 env: env,
@@ -227,7 +243,7 @@ export async function onRequestGet(context) {
     } catch (e) {
         console.error("Error en onRequestGet (cron):", e);
         if (isCronReq) {
-            return jsonResponse({ status: "error", message: "Error ejecutando cron: " + (e && e.message ? e.message : String(e)) }, 500);
+            return jsonResponse({ status: "error", message: "Error interno ejecutando tarea programada." }, 500);
         }
     }
     return jsonResponse({ status: "ok", message: "VCV Cloudflare D1 API is online." });
@@ -256,14 +272,26 @@ export async function onRequestPost(context) {
     const action = body.action || "";
     const usuario = (body.usuario || "").trim();
     const password = (body.password || "").trim();
+    const authHeader = request.headers.get("Authorization") || "";
+    const sessionToken = (body.session_token || (authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7) : "") || "").trim();
 
     let authUserCache = undefined;
     async function getAuthUser(targetU = usuario, targetP = password) {
-        if (!targetU || !targetP) return null;
-        if (targetU === usuario && targetP === password && authUserCache !== undefined) {
+        const isDefaultCaller = (targetU === usuario && targetP === password);
+        if (isDefaultCaller && authUserCache !== undefined) {
             return authUserCache;
         }
-        const res = await verifyAndMigrateUser(db, targetU, targetP);
+        let res = null;
+        if (isDefaultCaller && sessionToken) {
+            res = await verifySessionToken(db, sessionToken);
+        }
+        if (!res && targetU && targetP) {
+            res = await verifyAndMigrateUser(db, targetU, targetP);
+        }
+        if (!res) {
+            if (isDefaultCaller) authUserCache = null;
+            return null;
+        }
         if (res && res.Usuario) {
             const insBan = await db.prepare('SELECT "Baneado", "Motivo_Baneo", "Verificado" FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(res.Usuario).first().catch(() => null);
             if (insBan && (insBan.Baneado === 1 || insBan.Baneado === '1' || insBan.Verificado === 'BANEADO')) {
@@ -271,19 +299,20 @@ export async function onRequestPost(context) {
                 res.motivo_baneo = insBan.Motivo_Baneo || 'Tu cuenta ha sido bloqueada temporal o indefinidamente por la administración del club.';
             }
         }
-        if (targetU === usuario && targetP === password) {
+        if (isDefaultCaller) {
             authUserCache = res;
         }
         return res;
     }
 
-
     const ctx = {
         db,
         env,
         body,
+        request,
         usuario,
         password,
+        sessionToken,
         getAuthUser,
         context,
         waitUntil: (typeof context.waitUntil === 'function') ? context.waitUntil.bind(context) : undefined,
@@ -291,6 +320,11 @@ export async function onRequestPost(context) {
         broadcastPushToAll,
         invalidateIsolateCache
     };
+
+    if (action === "logout") {
+        if (sessionToken) await revokeSessionToken(db, sessionToken);
+        return jsonResponse({ status: "success", message: "Sesión cerrada correctamente." });
+    }
 
     // Delegación modular a módulos independientes
     let modRes = await handleMvp(action, ctx);
@@ -309,6 +343,8 @@ export async function onRequestPost(context) {
 
     // Acciones principales del núcleo (Migraciones, Sincronización, Ping, Partidas, Pronósticos y Login)
     if (action === 'migrate_db' || action === 'apply_indexes') {
+        const adm = await requireAdminUser(ctx, 'No tienes permisos para ejecutar migraciones.');
+        if (adm.error) return adm.error;
         try { await db.prepare("ALTER TABLE Insignias ADD COLUMN Genero TEXT DEFAULT 'M'").run(); } catch(e) {}
         try { await db.prepare("ALTER TABLE Insignias ADD COLUMN Avatar TEXT").run(); } catch(e) {}
         try { await db.prepare("ALTER TABLE Insignias ADD COLUMN Avatar_Url TEXT").run(); } catch(e) {}
@@ -479,6 +515,8 @@ export async function onRequestPost(context) {
         });
     }
     if (action === "sync_official_matches_now") {
+        const adm = await requireAdminUser(ctx, 'No tienes permisos para sincronizar partidos.');
+        if (adm.error) return adm.error;
         try {
             // Sincronizar columnas de equipos en Porras y eliminar columnas redundantes
             try { await db.prepare('ALTER TABLE "Porras" ADD COLUMN "Equipo_Local" TEXT').run(); } catch(e) {}
@@ -515,7 +553,8 @@ export async function onRequestPost(context) {
 
             return jsonResponse({ status: "success", message: "Todos los partidos y datos han sido sincronizados en la base de datos." });
         } catch(err) {
-            return jsonResponse({ status: "error", message: err.message }, 500);
+            console.error("Error sync_official_matches_now:", err);
+            return jsonResponse({ status: "error", message: "Error interno sincronizando partidos." }, 500);
         }
     }
 
@@ -686,8 +725,8 @@ export async function onRequestPost(context) {
         if (!user) {
             return jsonResponse({ status: "error", message: "La contraseña actual no es correcta." });
         }
-        if (!newPwd || newPwd.length < 3) {
-            return jsonResponse({ status: "error", message: "La nueva contraseña debe tener al menos 3 caracteres." });
+        if (!newPwd || newPwd.length < 6) {
+            return jsonResponse({ status: "error", message: "La nueva contraseña debe tener al menos 6 caracteres." });
         }
         const hashedNew = await hashPassword(newPwd);
         try {
@@ -695,7 +734,8 @@ export async function onRequestPost(context) {
         } catch (_) {
             await db.prepare('UPDATE "Usuarios" SET "Password" = ? WHERE "Usuario" = ?').bind(hashedNew, user.Usuario).run();
         }
-        return jsonResponse({ status: "success", message: "¡Contraseña actualizada con éxito!" });
+        const newToken = await createSessionToken(db, user.Usuario).catch(() => null);
+        return jsonResponse({ status: "success", message: "¡Contraseña actualizada con éxito!", session_token: newToken });
     }
 
     // 4. GUARDAR PREDICCIONES (Porras)
@@ -727,8 +767,9 @@ export async function onRequestPost(context) {
         // Optimización: agrupar sentencias DELETE e INSERT en db.batch para ejecutarlas en 1 solo viaje a SQLite
         const batchStmts = [];
         const nowStr = new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
+        const canonicalU = user.Usuario;
         for (const idPart of predIds) {
-            batchStmts.push(db.prepare('DELETE FROM "Porras" WHERE "Usuario" = ? AND "ID Partido" = ?').bind(usuario, idPart));
+            batchStmts.push(db.prepare('DELETE FROM "Porras" WHERE "Usuario" = ? AND "ID Partido" = ?').bind(canonicalU, idPart));
             const p = preds[idPart];
             if (p && p.sets) {
                 const m = matchInfoMap[idPart] || {};
@@ -736,7 +777,7 @@ export async function onRequestPost(context) {
                 const eqCasa = isVis ? (m.Rival || '') : (m.Equipo_Local || '');
                 const eqFuera = isVis ? (m.Equipo_Local || '') : (m.Rival || '');
                 batchStmts.push(db.prepare('INSERT INTO "Porras" ("Timestamp", "Usuario", "ID Partido", "Sets", "Puntos Dif", "a favor o en contra del local", "Equipo_Local", "Equipo_Visitante") VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-                    .bind(nowStr, usuario, idPart, p.sets, p.puntos, p.signo, eqCasa, eqFuera));
+                    .bind(nowStr, canonicalU, idPart, p.sets, p.puntos, p.signo, eqCasa, eqFuera));
             }
         }
         await flushBatch(db, batchStmts);
@@ -751,20 +792,21 @@ export async function onRequestPost(context) {
             return jsonResponse({ status: "error", code: "USUARIO_BANEADO", message: "Tu cuenta ha sido bloqueada / suspendida.", motivo_baneo: user.motivo_baneo }, 403);
         }
 
-        const deadline = new Date("2026-10-10T12:00:00").getTime();
+        const deadline = getMadridTimestamp(2026, 9, 10, 12, 0);
         if (Date.now() >= deadline) {
             return jsonResponse({ status: "error", message: "El plazo para enviar predicciones totales ha cerrado." });
         }
 
+        const canonicalU = user.Usuario;
         const totals = body.predicciones_totales || {};
         const batchTotales = [];
-        const nowStrTotales = new Date().toLocaleString("es-ES");
+        const nowStrTotales = new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
         for (const eq in totals) {
-            batchTotales.push(db.prepare('DELETE FROM "Predicciones_Secretas" WHERE "Usuario" = ? AND "Equipo" = ?').bind(usuario, eq));
+            batchTotales.push(db.prepare('DELETE FROM "Predicciones_Secretas" WHERE "Usuario" = ? AND "Equipo" = ?').bind(canonicalU, eq));
             const pts = totals[eq];
             if (pts !== "" && !isNaN(parseInt(pts))) {
                 batchTotales.push(db.prepare('INSERT INTO "Predicciones_Secretas" ("Fecha", "Usuario", "Equipo", "Puntos Predichos") VALUES (?, ?, ?, ?)')
-                    .bind(nowStrTotales, usuario, eq, pts.toString()));
+                    .bind(nowStrTotales, canonicalU, eq, pts.toString()));
             }
         }
         await flushBatch(db, batchTotales);
@@ -779,7 +821,7 @@ export async function onRequestPost(context) {
         const [rawPartidosRes, resOfRes, misPorrasRes, ligasEqRes] = await Promise.all([
             db.prepare('SELECT * FROM "Ajustes" ORDER BY "timestamp" ASC').all(),
             db.prepare('SELECT * FROM "Resultados_Oficiales"').all(),
-            db.prepare('SELECT "ID Partido", "Sets", "Puntos Dif", "a favor o en contra del local" FROM "Porras" WHERE "Usuario" = ?').bind(usuario).all(),
+            db.prepare('SELECT "ID Partido", "Sets", "Puntos Dif", "a favor o en contra del local" FROM "Porras" WHERE "Usuario" = ?').bind(user.Usuario).all(),
             db.prepare('SELECT * FROM "Ligas_Equipos"').all()
         ]);
 
@@ -1746,9 +1788,12 @@ export async function onRequestPost(context) {
             avisoModeracionFinal = avisoModDb;
         }
 
+        const issuedToken = sessionToken && !password ? sessionToken : await createSessionToken(db, canonicalUsuario).catch(() => null);
+
         return jsonResponse({
             status: "success",
             usuario: canonicalUsuario,
+            session_token: issuedToken,
             alias_migrado: Boolean(userRow.alias_migrado),
             usuario_anterior: userRow.alias_antiguo || null,
             aviso_cambio_usuario: avisoAliasMigrado || avisoNombrePendiente || null,

@@ -1,4 +1,10 @@
-# Reglas de caché estático para Cloudflare Pages
+# Cabeceras de seguridad globales y caché estático para Cloudflare Pages
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
 
 # Escudos e imágenes estáticas
 /files/images/*

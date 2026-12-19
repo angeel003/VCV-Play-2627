@@ -1504,13 +1504,17 @@ if(btnAdminSyncEl) btnAdminSyncEl.addEventListener('click', function(e) {
                     } else {
                         let h = '';
                         d.requests.forEach(r => {
+                            const rU = window.vcvEsc(r.Usuario);
+                            const rUAttr = window.vcvEscAttr(r.Usuario);
+                            const rNU = window.vcvEsc(r.Nuevo_Usuario);
+                            const rNN = window.vcvEsc(r.Nuevo_Nombre);
                             h += `<div style="background:var(--bg-lighter); padding:10px; border-radius:6px; border:1px solid #333;">
-                                <div><b>Actual:</b> ${r.Usuario} ➡️ <b>Nuevo:</b> ${r.Nuevo_Usuario}</div>
-                                ${r.Nuevo_Nombre ? `<div><b>Nombre Real:</b> ${r.Nuevo_Nombre}</div>` : ''}
+                                <div><b>Actual:</b> ${rU} ➡️ <b>Nuevo:</b> ${rNU}</div>
+                                ${r.Nuevo_Nombre ? `<div><b>Nombre Real:</b> ${rNN}</div>` : ''}
                                 <div style="font-size:0.7rem; color:#888;">Fecha: ${new Date(r.Fecha).toLocaleString()}</div>
                                 <div style="margin-top:8px; display:flex; gap:8px;">
-                                    <button class="btn btn-primary" onclick="resolveNameChange('${r.Usuario}', 'approve')" style="flex:1; padding:5px; font-size:0.8rem; background:green; border:none; cursor:pointer;">Aprobar</button>
-                                    <button class="btn btn-primary" onclick="resolveNameChange('${r.Usuario}', 'reject')" style="flex:1; padding:5px; font-size:0.8rem; background:red; border:none; cursor:pointer;">Rechazar</button>
+                                    <button class="btn btn-primary" onclick="resolveNameChange('${rUAttr}', 'approve')" style="flex:1; padding:5px; font-size:0.8rem; background:green; border:none; cursor:pointer;">Aprobar</button>
+                                    <button class="btn btn-primary" onclick="resolveNameChange('${rUAttr}', 'reject')" style="flex:1; padding:5px; font-size:0.8rem; background:red; border:none; cursor:pointer;">Rechazar</button>
                                 </div>
                             </div>`;
                         });
@@ -2111,12 +2115,14 @@ if (btnChangePwdEl) btnChangePwdEl.addEventListener('click', function(e) {
             document.getElementById('cpOldPwd').value = ""; document.getElementById('cpNewPwd').value = ""; document.getElementById('cpNewPwd2').value = "";
             if (typeof currentUser !== 'undefined' && currentUser && usr.toLowerCase() === String(currentUser).toLowerCase()) {
                 currentPassword = newP1;
+                if (data.session_token) window.vcvSessionToken = data.session_token;
                 try {
                     const rawSes = localStorage.getItem('vcv_saved_session');
                     if (rawSes) {
                         const ses = JSON.parse(rawSes);
                         if (ses && String(ses.usuario || '').toLowerCase() === usr.toLowerCase()) {
-                            ses.password = newP1;
+                            delete ses.password;
+                            if (data.session_token) ses.session_token = data.session_token;
                             ses.ts = Date.now();
                             localStorage.setItem('vcv_saved_session', JSON.stringify(ses));
                         }
@@ -2454,17 +2460,21 @@ window.cargarDatosMonitor = function(selectedUser) {
         h += '<span style="font-weight:bold; color:var(--text-muted); font-size:0.75rem;">Vigilados:</span>';
         vigilados.forEach(v => {
             let isCurrent = (v.usuario === activeTarget);
-            h += `<button type="button" onclick="window.cargarDatosMonitor('${v.usuario}')" style="padding:4px 10px; border-radius:20px; font-size:0.75rem; font-weight:bold; cursor:pointer; border:1px solid ${isCurrent ? '#2ecc71' : 'var(--border-color)'}; background:${isCurrent ? 'rgba(46,204,113,0.2)' : 'var(--bg-input)'}; color:${isCurrent ? '#2ecc71' : 'var(--text-main)'};">
-                @${v.usuario}
+            const vuAttr = window.vcvEscAttr(v.usuario);
+            const vuHtml = window.vcvEsc(v.usuario);
+            h += `<button type="button" onclick="window.cargarDatosMonitor('${vuAttr}')" style="padding:4px 10px; border-radius:20px; font-size:0.75rem; font-weight:bold; cursor:pointer; border:1px solid ${isCurrent ? '#2ecc71' : 'var(--border-color)'}; background:${isCurrent ? 'rgba(46,204,113,0.2)' : 'var(--bg-input)'}; color:${isCurrent ? '#2ecc71' : 'var(--text-main)'};">
+                @${vuHtml}
             </button>`;
         });
         h += '</div>';
 
         // Detalle del usuario seleccionado
+        const atAttr = window.vcvEscAttr(activeTarget);
+        const atHtml = window.vcvEsc(activeTarget);
         h += `<div style="background:rgba(0,0,0,0.2); border:1px solid var(--border-color); border-radius:8px; padding:10px; margin-bottom:10px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                <span style="font-weight:900; color:#2ecc71; font-size:0.82rem;">📊 Accesos de @${activeTarget} (${logs.length} registrados)</span>
-                <button type="button" onclick="window.eliminarUsuarioMonitor('${activeTarget}')" style="background:transparent; color:#e74c3c; border:1px solid rgba(231,76,60,0.3); border-radius:4px; padding:2px 6px; font-size:0.68rem; cursor:pointer;">
+                <span style="font-weight:900; color:#2ecc71; font-size:0.82rem;">📊 Accesos de @${atHtml} (${logs.length} registrados)</span>
+                <button type="button" onclick="window.eliminarUsuarioMonitor('${atAttr}')" style="background:transparent; color:#e74c3c; border:1px solid rgba(231,76,60,0.3); border-radius:4px; padding:2px 6px; font-size:0.68rem; cursor:pointer;">
                     Dejar de vigilar
                 </button>
             </div>`;

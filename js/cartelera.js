@@ -544,7 +544,7 @@ window.renderCarteleraHTML = function(data) {
                         <div class="teams-versus-container-v2" style="margin-bottom: 12px;">
                             <div class="team-box-v2">
                                 <div class="team-avatar-v2">${localLogo}</div>
-                                <span class="team-name-v2" style="${hasOfficialSets && localGana ? 'font-weight:900; color:var(--text-main);' : ''}">${localTeamName}</span>
+                                <span class="team-name-v2" title="${window.vcvEsc(localTeamName)}" style="${hasOfficialSets && localGana ? 'font-weight:900; color:var(--text-main);' : ''}">${window.vcvEsc(window.formatTeamShort(localTeamName))}</span>
                                 <span class="team-role-v2" style="color: var(--success); font-weight:800;">🏠 LOCAL</span>
                                 ${isDerby && localGana ? '<span class="derby-win-pill">🏆 GANA</span>' : ''}
                             </div>
@@ -569,7 +569,7 @@ window.renderCarteleraHTML = function(data) {
                             </div>
                             <div class="team-box-v2">
                                 <div class="team-avatar-v2">${visitLogo}</div>
-                                <span class="team-name-v2" style="${hasOfficialSets && visitGana ? 'font-weight:900; color:var(--text-main);' : ''}">${visitTeamName}</span>
+                                <span class="team-name-v2" title="${window.vcvEsc(visitTeamName)}" style="${hasOfficialSets && visitGana ? 'font-weight:900; color:var(--text-main);' : ''}">${window.vcvEsc(window.formatTeamShort(visitTeamName))}</span>
                                 <span class="team-role-v2" style="color: var(--text-muted); font-weight:800;">✈️ VISITANTE</span>
                                 ${isDerby && visitGana ? '<span class="derby-win-pill">🏆 GANA</span>' : ''}
                             </div>
@@ -655,11 +655,11 @@ window.renderCarteleraHTML = function(data) {
                                       <button type="button" class="btn-step-v2" id="btn-step-plus-${eq.id_partido}" onclick="cambiarPuntosV2('${eq.id_partido}', 1)">+</button>
                                     </div>
                                     <div class="sign-selector-v2">
-                                      <button type="button" class="sign-btn-v2 sign-plus-v2 ${pSig === 'A favor' ? 'selected' : ''}" id="signo-plus-v2-${eq.id_partido}" onclick="cambiarSignoV2('${eq.id_partido}', this, true)">
-                                        <span style="font-size:0.7rem;">${localTeamName}</span>
+                                      <button type="button" class="sign-btn-v2 sign-plus-v2 ${pSig === 'A favor' ? 'selected' : ''}" id="signo-plus-v2-${eq.id_partido}" title="${window.vcvEsc(localTeamName)}" onclick="cambiarSignoV2('${eq.id_partido}', this, true)">
+                                        <span style="font-size:0.72rem;">${window.vcvEsc(window.formatTeamShort(localTeamName))}</span>
                                       </button>
-                                      <button type="button" class="sign-btn-v2 sign-minus-v2 ${pSig === 'En contra' ? 'selected' : ''}" id="signo-minus-v2-${eq.id_partido}" onclick="cambiarSignoV2('${eq.id_partido}', this, false)">
-                                        <span style="font-size:0.7rem;">${visitTeamName}</span>
+                                      <button type="button" class="sign-btn-v2 sign-minus-v2 ${pSig === 'En contra' ? 'selected' : ''}" id="signo-minus-v2-${eq.id_partido}" title="${window.vcvEsc(visitTeamName)}" onclick="cambiarSignoV2('${eq.id_partido}', this, false)">
+                                        <span style="font-size:0.72rem;">${window.vcvEsc(window.formatTeamShort(visitTeamName))}</span>
                                       </button>
                                     </div>
                                   </div>
@@ -731,7 +731,7 @@ window.renderCarteleraHTML = function(data) {
                         <div class="teams-versus-container-v2">
                             <div class="team-box-v2">
                               <div class="team-avatar-v2">${localLogo}</div>
-                              <span class="team-name-v2">${localTeamName}</span>
+                              <span class="team-name-v2" title="${window.vcvEsc(localTeamName)}">${window.vcvEsc(window.formatTeamShort(localTeamName))}</span>
                               <span class="team-role-v2" style="color: var(--success)">LOCAL</span>
                             </div>
                             <div class="vs-divider-v2" style="display:flex; flex-direction:column; align-items:center; gap:5px;">
@@ -742,7 +742,7 @@ window.renderCarteleraHTML = function(data) {
                             </div>
                             <div class="team-box-v2">
                               <div class="team-avatar-v2">${visitLogo}</div>
-                              <span class="team-name-v2">${visitTeamName}</span>
+                              <span class="team-name-v2" title="${window.vcvEsc(visitTeamName)}">${window.vcvEsc(window.formatTeamShort(visitTeamName))}</span>
                               <span class="team-role-v2" style="color: var(--text-muted)">VISITANTE</span>
                             </div>
                         </div>

@@ -988,7 +988,7 @@ window.getPodioBadgesForUser = function(targetUser, currentLigaContext = null) {
             ligaPillsHtml = `<div style="display:flex; gap:6px; justify-content:center; flex-wrap:wrap; margin-bottom:14px;">` +
                 playerLigas.map(l => {
                     let isAct = (l === ligaName);
-                    return `<button type="button" onclick="openPlayerInfo('${jugador}', '${l}')" style="font-size:0.75rem; padding:4px 10px; border-radius:20px; border:1px solid ${isAct ? 'var(--secondary-color)' : 'var(--border-color)'}; background:${isAct ? 'rgba(212, 175, 55, 0.2)' : 'rgba(255,255,255,0.05)'}; color:${isAct ? 'var(--secondary-color)' : 'var(--text-muted)'}; font-weight:${isAct ? '700' : '500'}; cursor:pointer;">${l}</button>`;
+                    return `<button type="button" onclick="openPlayerInfo('${window.vcvEscAttr(jugador)}', '${window.vcvEscAttr(l)}')" style="font-size:0.75rem; padding:4px 10px; border-radius:20px; border:1px solid ${isAct ? 'var(--secondary-color)' : 'var(--border-color)'}; background:${isAct ? 'rgba(212, 175, 55, 0.2)' : 'rgba(255,255,255,0.05)'}; color:${isAct ? 'var(--secondary-color)' : 'var(--text-muted)'}; font-weight:${isAct ? '700' : '500'}; cursor:pointer;">${window.vcvEsc(l)}</button>`;
                 }).join('') +
             `</div>`;
         } else if (ligaName) {
@@ -1410,7 +1410,7 @@ window.renderRankingV2 = function() {
         html += `<div id="league-slider-container" style="display: flex; gap: 8px; overflow-x: auto; margin-bottom: 10px; padding-bottom: 4px; scrollbar-width: none;">`;
         data.ligas.forEach(l => {
             let activeClass = l === ligaName ? 'active' : '';
-            html += `<button class="cat-filter-btn ${activeClass}" onclick="cambiarLiga('${l}')">Liga ${l}</button>`;
+            html += `<button class="cat-filter-btn ${activeClass}" onclick="cambiarLiga('${window.vcvEscAttr(l)}')">Liga ${window.vcvEsc(l)}</button>`;
         });
         html += `</div>`;
 

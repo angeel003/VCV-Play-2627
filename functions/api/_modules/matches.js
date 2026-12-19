@@ -1,7 +1,7 @@
 // ============================================================================
 // MATCHES MODULE: FORMAT MATCH, OFICIAL SCRAPER & RESULTADOS
 // ============================================================================
-import { jsonResponse, flushBatch, getMadridTimestamp, formatTsToMadridStr, formatMadridClock, isSchemaMissingErr, fetchJson, fetchText, runInChunks } from './shared.js';
+import { jsonResponse, flushBatch, getMadridTimestamp, formatTsToMadridStr, formatMadridClock, isSchemaMissingErr, fetchJson, fetchText, runInChunks, requireCronOrAdmin, requireAdminUser } from './shared.js';
 import { buildMvpVotesRecuento, ensureResultadosMvpSchema } from './mvp.js';
 
 export     function formatMatch(r, resOficialMap = {}, mvpVotesMap = null, includeMvpVotes = false) {
@@ -729,16 +729,14 @@ export async function handleMatches(action, ctx) {
 
             if (!idPartido) return jsonResponse({ status: 'error', message: 'ID de partido requerido o no encontrado.' }, 400);
 
-            if (usuario && password) {
-                const user = await getAuthUser();
-                if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
-                const canonicalUser = user.Usuario || usuario;
-                const adminCheck = await db.prepare('SELECT "Admin Web", "Permiso_MVP", "Permiso_Resultados" FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(canonicalUser).first();
-                const isAdmin = adminCheck && adminCheck["Admin Web"] === "X";
-                const hasPerm = adminCheck && (adminCheck["Permiso_MVP"] === "X" || !!adminCheck["Permiso_Resultados"]);
-                if (!isAdmin && !hasPerm) {
-                    return jsonResponse({ status: 'error', message: 'No tienes permisos de administrador.' }, 403);
-                }
+            const user = await getAuthUser();
+            if (!user) return jsonResponse({ status: 'error', message: 'Credenciales incorrectas' }, 401);
+            const canonicalUser = user.Usuario;
+            const adminCheck = await db.prepare('SELECT "Admin Web", "Permiso_MVP", "Permiso_Resultados" FROM "Insignias" WHERE lower("Usuario") = lower(?)').bind(canonicalUser).first();
+            const isAdmin = adminCheck && adminCheck["Admin Web"] === "X";
+            const hasPerm = adminCheck && (adminCheck["Permiso_MVP"] === "X" || !!adminCheck["Permiso_Resultados"]);
+            if (!isAdmin && !hasPerm) {
+                return jsonResponse({ status: 'error', message: 'No tienes permisos de administrador.' }, 403);
             }
 
             const { results: rawPronosticos } = await db.prepare(`
@@ -782,7 +780,8 @@ export async function handleMatches(action, ctx) {
                 pronosticos: pronosticos
             });
         } catch(err) {
-            return jsonResponse({ status: 'error', message: err.message, stack: err.stack }, 500);
+            console.error("Error get_pronosticos_partido_data:", err);
+            return jsonResponse({ status: 'error', message: 'Error interno obteniendo pronósticos.' }, 500);
         }
     }
 
@@ -1716,6 +1715,8 @@ export async function handleMatches(action, ctx) {
     }
 
     if (action === 'cron_sync_resultados') {
+        const cronAuth = await requireCronOrAdmin(ctx);
+        if (cronAuth.error) return cronAuth.error;
         const nowMs = Date.now();
         const nowFechaHora = new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
 
@@ -1802,6 +1803,13 @@ export async function handleMatches(action, ctx) {
     }
 
     if (action === 'cron_sync_actas' || action === 'admin_sync_actas') {
+        if (action === 'admin_sync_actas') {
+            const adm = await requireAdminUser(ctx, 'No tienes permisos para sincronizar actas.');
+            if (adm.error) return adm.error;
+        } else {
+            const cronAuth = await requireCronOrAdmin(ctx);
+            if (cronAuth.error) return cronAuth.error;
+        }
         const nowMs = Date.now();
         const nowFechaHora = new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid" });
         const sm2StatsPromise = syncSm2DataProjectStats(db, nowMs, nowFechaHora)

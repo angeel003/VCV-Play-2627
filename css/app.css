@@ -152,21 +152,27 @@ html {
        1. VARIABLES DE COLOR OFICIALES DEL VCV
        --------------------------------------------------- */
     :root {
-      --primary-color: #7b3382;
-      --primary-hover: #8e3c96;
-      --secondary-color: #d4af37;
-      --secondary-hover: #e5bf43;
-      --bg-surface: #190c1f;
-      --bg-card: #271330;
-      --bg-card-alt: #32193d;
-      --bg-input: #1f0f26;
-      --border-color: #4c2659;
-      --border-glow: rgba(212, 175, 55, 0.4);
-      --text-main: #f9f5fa;
-      --text-muted: #b7a4be;
-      --text-gold: #f3ce5e;
-      --success: #2ecc71;
-      --danger: #e74c3c;
+      --primary-color: #7b2cbf;
+      --primary-hover: #9333ea;
+      --secondary-color: #f5c542;
+      --secondary-hover: #ffd766;
+      --bg-general: #07020d;
+      --bg-surface: #0e0416;
+      --bg-card: #1b0827;
+      --bg-card-alt: #250b36;
+      --bg-input: #12051c;
+      --border-color: rgba(192, 132, 252, 0.18);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-glow: rgba(245, 197, 66, 0.4);
+      --text-main: #fcfaff;
+      --text-muted: #c4b3cf;
+      --text-gold: #f5c542;
+      --vcv-morado: #7b2cbf;
+      --vcv-dorado: #f5c542;
+      --vcv-blanco: #ffffff;
+      --vcv-negro: #0d0314;
+      --success: #10b981;
+      --danger: #ef4444;
     }
 
     html { scroll-behavior: smooth; }
@@ -1311,11 +1317,11 @@ html {
       --primary-hover: #9333ea;
       --secondary-color: #f5c542;
       --secondary-hover: #ffd766;
-      --bg-general: #0d0314;
-      --bg-surface: #12051b;
-      --bg-card: #1c0829;
-      --bg-card-alt: #260c38;
-      --bg-input: #160621;
+      --bg-general: #07020d;
+      --bg-surface: #0e0416;
+      --bg-card: #1b0827;
+      --bg-card-alt: #250b36;
+      --bg-input: #12051c;
       --border-color: rgba(192, 132, 252, 0.18);
       --border-glow: rgba(245, 197, 66, 0.4);
       --text-main: #fcfaff;
@@ -1330,8 +1336,9 @@ html {
     }
     
     body {
-      background-color: #120517 !important;
-      background-image: none !important;
+      background-color: var(--bg-general) !important;
+      background-image: radial-gradient(circle at 50% -15%, rgba(123, 44, 191, 0.22), transparent 52%) !important;
+      background-attachment: fixed !important;
       font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif !important;
       color: var(--text-main) !important;
       letter-spacing: -0.01em !important;
@@ -3156,3 +3163,96 @@ details#adminMainDetails summary::-webkit-details-marker { display: none; }
 
 
 
+
+
+/* ==========================================================================
+   VCV 2026 POLISH & ACCESSIBILITY IMPROVEMENTS
+   ========================================================================== */
+
+/* Números tabulares alineados en marcadores, rankings, puntos y temporizadores */
+.match-score,
+.score-val,
+.ranking-pts,
+.pts-badge,
+.points-pill,
+.countdown-text,
+.stepper-value,
+.btn-step-v2,
+.tabla-clasificacion td,
+.ranking-table td,
+[data-score],
+.vcv-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Indicadores de foco accesibles para teclado y lectores */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--secondary-color) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(245, 197, 66, 0.18) !important;
+}
+
+/* Respetar preferencia del sistema para reducir animaciones */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Refinamiento sutil de banners de mantenimiento y tarjetas modales */
+#mantenimientoBannerLogin {
+  border: 1px solid rgba(245, 197, 66, 0.25) !important;
+  border-left: 3px solid var(--secondary-color) !important;
+  background: rgba(245, 197, 66, 0.08) !important;
+  backdrop-filter: blur(8px);
+}
+
+.modal-card-v2 {
+  border: 1px solid var(--border-subtle) !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(192, 132, 252, 0.08) !important;
+}
+
+/* Mejor área táctil en controles pequeños de ayuda y navegación móvil */
+.vcv-pwd-toggle {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+/* Nombres de equipo equilibrados sin cortar con puntos suspensivos en móvil */
+.team-name-v2 {
+  text-wrap: balance;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.22;
+}
+
+/* Contraste limpio y respiración entre tarjetas frente al fondo #07020d */
+.match-card-v2,
+.calendar-card-v2,
+.ranking-card-v2 {
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* Suelo mínimo legible para etiquetas y roles en móvil */
+.team-role-v2,
+.derby-win-pill {
+  font-size: 0.72rem !important;
+}
+
+/* Unificación de banners informativos y avisos (sin bordes discontinuos chillones) */
+#bannerClaveTemporal,
+#bannerModoInvitado,
+#bannerVerificacionPendiente {
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-left: 3px solid var(--secondary-color) !important;
+  backdrop-filter: blur(8px);
+}

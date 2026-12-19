@@ -9,10 +9,140 @@ export function jsonResponse(data, status = 200) {
             "Content-Type": "application/json;charset=utf-8",
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
-            "Access-Control-Allow-Headers": "Content-Type",
+            "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Cron-Secret",
+            "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store"
         }
     });
+}
+
+export function timingSafeEqualStr(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string') return false;
+    const enc = new TextEncoder();
+    const ba = enc.encode(a);
+    const bb = enc.encode(b);
+    if (ba.length !== bb.length) return false;
+    let diff = 0;
+    for (let i = 0; i < ba.length; i++) diff |= (ba[i] ^ bb[i]);
+    return diff === 0;
+}
+
+export async function sha256Hex(str) {
+    const data = new TextEncoder().encode(String(str || ''));
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function ensureSesionesSchema(db) {
+    await db.prepare(`CREATE TABLE IF NOT EXISTS "Sesiones" (
+        "token_hash" TEXT PRIMARY KEY,
+        "usuario" TEXT NOT NULL,
+        "created_at" INTEGER NOT NULL,
+        "expires_at" INTEGER NOT NULL
+    )`).run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_sesiones_usuario ON "Sesiones"("usuario")').run().catch(() => {});
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_sesiones_expires ON "Sesiones"("expires_at")').run().catch(() => {});
+}
+
+export async function createSessionToken(db, usuario, ttlDays = 30) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    const token = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+    const tokenHash = await sha256Hex(token);
+    const now = Date.now();
+    const expiresAt = now + (ttlDays * 86400000);
+    try {
+        await db.prepare('INSERT INTO "Sesiones" ("token_hash", "usuario", "created_at", "expires_at") VALUES (?, ?, ?, ?)')
+            .bind(tokenHash, usuario, now, expiresAt).run();
+    } catch (err) {
+        if (isSchemaMissingErr(err)) {
+            await ensureSesionesSchema(db);
+            await db.prepare('INSERT INTO "Sesiones" ("token_hash", "usuario", "created_at", "expires_at") VALUES (?, ?, ?, ?)')
+                .bind(tokenHash, usuario, now, expiresAt).run();
+        } else {
+            throw err;
+        }
+    }
+    return token;
+}
+
+export async function verifySessionToken(db, token) {
+    if (!token || typeof token !== 'string' || token.length < 32) return null;
+    try {
+        const tokenHash = await sha256Hex(token);
+        const row = await db.prepare('SELECT "usuario", "expires_at" FROM "Sesiones" WHERE "token_hash" = ?')
+            .bind(tokenHash).first();
+        if (!row) return null;
+        if (!row.expires_at || Date.now() > Number(row.expires_at)) {
+            await db.prepare('DELETE FROM "Sesiones" WHERE "token_hash" = ?').bind(tokenHash).run().catch(() => {});
+            return null;
+        }
+        return await db.prepare('SELECT * FROM "Usuarios" WHERE lower("Usuario") = lower(?)')
+            .bind(row.usuario).first();
+    } catch (err) {
+        return null;
+    }
+}
+
+export async function revokeSessionToken(db, token) {
+    if (!token || typeof token !== 'string') return;
+    try {
+        const tokenHash = await sha256Hex(token);
+        await db.prepare('DELETE FROM "Sesiones" WHERE "token_hash" = ?').bind(tokenHash).run();
+    } catch (err) {}
+}
+
+export async function isAdminUser(db, canonicalUsuario) {
+    if (!canonicalUsuario) return false;
+    try {
+        const ins = await db.prepare('SELECT "Admin Web" FROM "Insignias" WHERE lower("Usuario") = lower(?)')
+            .bind(canonicalUsuario).first();
+        return Boolean(ins && ins["Admin Web"] === "X");
+    } catch (e) {
+        return false;
+    }
+}
+
+export async function requireAdminUser(ctx, msg = 'No tienes permisos de administrador.') {
+    const user = await ctx.getAuthUser();
+    if (!user) return { error: jsonResponse({ status: 'error', message: 'Credenciales incorrectas o sesión caducada.' }, 401) };
+    if (user.is_banned) return { error: jsonResponse({ status: 'error', code: 'USUARIO_BANEADO', message: 'Tu cuenta ha sido bloqueada / suspendida.', motivo_baneo: user.motivo_baneo }, 403) };
+    const isAdm = await isAdminUser(ctx.db, user.Usuario);
+    if (!isAdm) return { error: jsonResponse({ status: 'error', message: msg }, 403) };
+    return { user };
+}
+
+export function isValidCronRequest(ctx) {
+    if (ctx._internalCronAuth === true) return true;
+    const expected = (ctx.env && ctx.env.CRON_SECRET) ? String(ctx.env.CRON_SECRET).trim() : '';
+    if (!expected) return false;
+    const req = ctx.request;
+    const headerSecret = req && req.headers ? (req.headers.get('X-Cron-Secret') || '') : '';
+    const authHeader = req && req.headers ? (req.headers.get('Authorization') || '') : '';
+    const bearerSecret = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    if (headerSecret && timingSafeEqualStr(headerSecret.trim(), expected)) return true;
+    if (bearerSecret && timingSafeEqualStr(bearerSecret, expected)) return true;
+    if (ctx.body && ctx.body.cron_secret && timingSafeEqualStr(String(ctx.body.cron_secret).trim(), expected)) return true;
+    return false;
+}
+
+export async function requireCronOrAdmin(ctx) {
+    if (isValidCronRequest(ctx)) return { ok: true, isCron: true };
+    const user = await ctx.getAuthUser();
+    if (!user) return { error: jsonResponse({ status: 'error', message: 'No autorizado.' }, 401) };
+    const isAdm = await isAdminUser(ctx.db, user.Usuario);
+    if (!isAdm) return { error: jsonResponse({ status: 'error', message: 'No tienes permisos de administrador.' }, 403) };
+    return { ok: true, user, isCron: false };
+}
+
+export async function getTableColumns(db, tableName) {
+    const allowedTables = new Set(['Ligas', 'Insignias', 'Permisos_Equipos', 'Permisos_Secreta', 'Ligas_Equipos']);
+    if (!allowedTables.has(tableName)) return new Set();
+    try {
+        const res = await db.prepare(`PRAGMA table_info("${tableName}")`).all();
+        return new Set(((res && res.results) || []).map(c => c.name));
+    } catch (e) {
+        return new Set();
+    }
 }
 
 export function getMadridTimestamp(year, month, day, hour, minute) {
@@ -90,7 +220,7 @@ export async function verifyPasswordHash(password, storedHash) {
         keyMaterial, 256
     );
     const derivedHex = Array.from(new Uint8Array(derivedBits)).map(b => b.toString(16).padStart(2, '0')).join('');
-    return derivedHex === expectedHashHex;
+    return timingSafeEqualStr(derivedHex, expectedHashHex);
 }
 
 export async function flushBatch(db, stmts, chunkSize = 50) {

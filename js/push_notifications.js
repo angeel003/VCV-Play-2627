@@ -1293,7 +1293,7 @@ window.adminCargarLogsNotificaciones = async function() {
                 tableContainer.innerHTML = html;
             }
         } catch(e) {
-            tableContainer.innerHTML = `<div style="padding:10px; color:#ef4444; text-align:center;">Error al cargar registros: ${e.message}</div>`;
+            tableContainer.innerHTML = `<div style="padding:10px; color:#ef4444; text-align:center;">Error al cargar registros: ${window.vcvEsc(e && e.message)}</div>`;
         }
     };
 
