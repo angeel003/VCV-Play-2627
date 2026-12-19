@@ -194,7 +194,12 @@ export async function sendWebPushNotification(subObj, payloadObj, env) {
             return { success: true, status: resp.status };
         } else {
             const errText = await resp.text();
-            return { success: false, status: resp.status, error: errText, isExpired: (resp.status === 404 || resp.status === 410) };
+            return {
+                success: false,
+                status: resp.status,
+                error: errText,
+                isExpired: (resp.status === 404 || resp.status === 410 || resp.status === 403 || (resp.status === 400 && /vapid|pk|key|mismatch|credential|unsubscrib|invalid/i.test(errText || '')))
+            };
         }
     } catch (e) {
         console.error("sendWebPushNotification exception:", e);
@@ -1189,7 +1194,7 @@ export async function handlePush(action, ctx) {
                     );
                 } else {
                     errores.push(pushRes.error || pushRes.status);
-                    if (pushRes.status === 404 || pushRes.status === 410) {
+                    if (pushRes.isExpired || pushRes.status === 404 || pushRes.status === 410) {
                         expiredEndpoints.push(t.row.Endpoint);
                     }
                     logStmts.push(
