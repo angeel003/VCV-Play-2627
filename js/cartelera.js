@@ -561,8 +561,10 @@ window.renderCarteleraHTML = function(data) {
                                 <span style="font-size:0.62rem; font-weight:800; letter-spacing:0.5px; padding:1px 6px; border-radius:4px; background:rgba(255,255,255,0.08); color:var(--text-muted);">
                                     FINAL
                                 </span>` : `
-                                <div style="font-size: 0.85rem; font-weight:900; color:var(--text-muted); opacity:0.45;">VS</div>
-                                <span style="font-size:0.62rem; font-weight:800; padding:1px 6px; border-radius:4px; background:rgba(230,126,34,0.15); color:#e67e22; border:1px solid rgba(230,126,34,0.3);">EN JUEGO</span>
+                                <div class="vcv-live-slot" data-live-id="${eq.id_partido}" style="display:flex; flex-direction:column; align-items:center; gap:3px;">
+                                    <div style="font-size: 0.85rem; font-weight:900; color:var(--text-muted); opacity:0.45;">VS</div>
+                                    <span style="font-size:0.62rem; font-weight:800; padding:1px 6px; border-radius:4px; background:rgba(230,126,34,0.15); color:#e67e22; border:1px solid rgba(230,126,34,0.3);">EN JUEGO</span>
+                                </div>
                                 `}
                                 ${idaSubHtml}
                                 ${btnStreaming}
@@ -601,13 +603,10 @@ window.renderCarteleraHTML = function(data) {
                         if (isPlazoFinalizado) {
                             if (isPredicted) {
                                 inputsControlHtml = `
-                                <div class="summary-v2" id="summary-v2-${eq.id_partido}" style="display:block; margin-bottom: 8px;">
+                                <div class="summary-v2" id="summary-v2-${eq.id_partido}" style="display:block; margin-bottom: 4px;">
                                     <div id="summary-text-${eq.id_partido}">
                                         <div style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 8px; padding: 12px; display: flex; align-items: center; gap: 10px; font-size: 0.95rem; color: var(--text-main); text-align: left; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.1); border-left: 4px solid var(--success);"><i data-lucide="check-circle-2" style="width: 20px; height: 20px; color: var(--success); flex-shrink: 0;"></i><span><strong style="color: var(--success); text-transform: uppercase; font-size: 0.75rem; display: block; margin-bottom: 2px;">Predicción Registrada</strong><strong style="color: var(--text-main); font-weight:900;">${savedLocalName} ${formattedSets} ${savedVisitName} ${formStr}</strong></span></div>
                                     </div>
-                                </div>
-                                <div style="text-align:center; padding: 7px 10px; background: rgba(231,76,60,0.08); border-radius: 8px; border: 1px dashed rgba(231,76,60,0.3); font-size: 0.75rem; font-weight: 800; color: var(--danger); margin-top: 4px;">
-                                    🔒 Plazo de modificación cerrado
                                 </div>`;
                             } else {
                                 inputsControlHtml = `
@@ -907,6 +906,81 @@ window.renderCarteleraHTML = function(data) {
     else if(window.lucide) lucide.createIcons();
     if (typeof window.autoPlayLiveStreamsIfNeeded === 'function') {
         requestAnimationFrame(() => window.autoPlayLiveStreamsIfNeeded());
+    }
+    if (typeof window.initLiveScoresPolling === 'function') {
+        window.initLiveScoresPolling();
+    }
+};
+
+// -------------------------------------------------------------
+// MARCADORES EN DIRECTO (Superliga 2 & Primera División RFEVB)
+// Consulta cada 25s solo si hay partidos EN JUEGO y la pestaña está visible
+// -------------------------------------------------------------
+window.actualizarMarcadoresEnVivo = async function() {
+    try {
+        if (document.visibilityState && document.visibilityState !== 'visible') return;
+        const slots = document.querySelectorAll('.vcv-live-slot[data-live-id]');
+        if (!slots || slots.length === 0) return;
+        if (typeof fetchSeguro !== 'function' || typeof scriptURL === 'undefined') return;
+
+        const res = await fetchSeguro(scriptURL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'get_live_scores' })
+        }, 0);
+        const data = await res.json();
+        if (!data || data.status !== 'success' || !data.live) return;
+
+        slots.forEach(slot => {
+            const id = slot.getAttribute('data-live-id');
+            const info = data.live[id];
+            if (!info) return;
+            const sL = Number(info.sets_local || 0);
+            const sV = Number(info.sets_visit || 0);
+            const cur = info.current_set;
+            const isFin = Boolean(info.is_finished);
+            const curHtml = (!isFin && cur && (cur.l > 0 || cur.v > 0))
+                ? `<div style="font-size:0.72rem; font-weight:800; color:#fff; background:rgba(239,68,68,0.18); border:1px solid rgba(239,68,68,0.4); padding:2px 8px; border-radius:999px; font-family:'Space Grotesk', sans-serif; font-variant-numeric:tabular-nums;">Set ${cur.set} · ${cur.l}-${cur.v}</div>`
+                : '';
+            const parcsHtml = (Array.isArray(info.parciales) && info.parciales.length > 0)
+                ? `<div style="font-size:0.64rem; font-weight:700; color:var(--text-muted); font-variant-numeric:tabular-nums; text-align:center; line-height:1.2;">${info.parciales.join(' · ')}</div>`
+                : '';
+            const badgeHtml = isFin
+                ? `<span style="font-size:0.62rem; font-weight:800; letter-spacing:0.5px; padding:1px 7px; border-radius:999px; background:rgba(255,255,255,0.10); color:var(--text-muted);">FINAL (prov.)</span>`
+                : `<span class="vcv-live-badge"><span class="vcv-live-dot"></span>EN DIRECTO</span>`;
+            slot.innerHTML = `
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <span style="font-size:1.85rem; font-weight:900; color:${sL > sV ? 'var(--secondary-color)' : 'var(--text-main)'}; line-height:1; font-family:'Space Grotesk', sans-serif; font-variant-numeric:tabular-nums;">${sL}</span>
+                    <span style="font-size:1.1rem; font-weight:800; color:var(--text-muted); opacity:0.6;">-</span>
+                    <span style="font-size:1.85rem; font-weight:900; color:${sV > sL ? 'var(--secondary-color)' : 'var(--text-main)'}; line-height:1; font-family:'Space Grotesk', sans-serif; font-variant-numeric:tabular-nums;">${sV}</span>
+                </div>
+                ${badgeHtml}
+                ${curHtml}
+                ${parcsHtml}
+            `;
+        });
+    } catch (_) {}
+};
+
+window.initLiveScoresPolling = function() {
+    const slots = document.querySelectorAll('.vcv-live-slot[data-live-id]');
+    if (!slots || slots.length === 0) {
+        if (window._vcvLivePollTimer) {
+            clearInterval(window._vcvLivePollTimer);
+            window._vcvLivePollTimer = null;
+        }
+        return;
+    }
+    window.actualizarMarcadoresEnVivo();
+    if (!window._vcvLivePollTimer) {
+        window._vcvLivePollTimer = setInterval(() => {
+            if (document.querySelectorAll('.vcv-live-slot[data-live-id]').length > 0) {
+                window.actualizarMarcadoresEnVivo();
+            } else {
+                clearInterval(window._vcvLivePollTimer);
+                window._vcvLivePollTimer = null;
+            }
+        }, 25000);
     }
 };
 
