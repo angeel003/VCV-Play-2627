@@ -2189,3 +2189,101 @@ window.mostrarPantallaBaneo = function(motivo) {
     }
     modal.style.display = 'flex';
 };
+
+
+// ==================================================================
+// 🎁 REGALO SORPRESA DE NAVIDAD 2026 (+1 punto en todas las ligas)
+// ==================================================================
+window.mostrarModalRegaloNavidad = function(regaloCfg, isPreview = false) {
+    if (document.getElementById('vcvNavidadGiftModal')) return;
+    if (!isPreview && (!regaloCfg || !regaloCfg.disponible || regaloCfg.reclamado)) return;
+
+    const modal = document.createElement('div');
+    modal.id = 'vcvNavidadGiftModal';
+    modal.style.cssText = 'position:fixed; inset:0; z-index:100000; background:rgba(7,2,13,0.82); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); display:flex; align-items:center; justify-content:center; padding:20px; animation:vcvTabEnter 0.3s ease both;';
+    modal.innerHTML = `
+      <div style="width:100%; max-width:340px; border-radius:26px; padding:28px 22px 24px; text-align:center; background:linear-gradient(160deg, rgba(64,18,86,0.97) 0%, rgba(20,6,30,0.99) 100%); border:1px solid rgba(245,197,66,0.45); box-shadow:0 24px 60px rgba(0,0,0,0.7), 0 0 40px rgba(245,197,66,0.16); position:relative;">
+        <button type="button" onclick="document.getElementById('vcvNavidadGiftModal')?.remove();" aria-label="Cerrar" style="position:absolute; top:12px; right:12px; width:30px; height:30px; border-radius:50%; border:1px solid rgba(255,255,255,0.14); background:rgba(255,255,255,0.06); color:#fff; font-size:0.9rem; cursor:pointer; display:flex; align-items:center; justify-content:center;">✕</button>
+        <div id="vcvGiftStage">
+          <div style="font-size:4.4rem; line-height:1; margin:6px 0 14px; animation:vcvGiftShake 1.6s ease-in-out infinite; display:inline-block; filter:drop-shadow(0 8px 20px rgba(245,197,66,0.4));">🎁</div>
+          <div style="font-family:'Space Grotesk', sans-serif; font-size:1.35rem; font-weight:900; color:#fff; letter-spacing:-0.02em; margin-bottom:6px;">¡Feliz Navidad!</div>
+          <p style="font-size:0.84rem; color:var(--text-muted); margin:0 0 20px; line-height:1.45;">
+            Tienes un <strong style="color:var(--secondary-color);">regalo sorpresa</strong> de VCV Play por Navidad.<br>Ábrelo para descubrir qué te ha tocado.
+          </p>
+          <button type="button" id="btnAbrirRegaloNavidad" style="width:100%; padding:13px 16px; border:none; border-radius:14px; font-weight:900; font-size:0.92rem; color:#140818; background:linear-gradient(135deg, #ffd766, #f5c542); box-shadow:0 8px 22px rgba(245,197,66,0.35); cursor:pointer;">
+            🎁 Abrir regalo
+          </button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+
+    const btn = document.getElementById('btnAbrirRegaloNavidad');
+    if (btn) {
+        btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            btn.textContent = 'Abriendo...';
+            let ok = isPreview;
+            if (!isPreview) {
+                try {
+                    const res = await fetchSeguro(scriptURL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify({
+                            action: 'claim_regalo_navidad',
+                            usuario: currentUser,
+                            password: currentPassword
+                        })
+                    });
+                    const d = await res.json();
+                    if (d && d.status === 'success') ok = true;
+                    else {
+                        btn.disabled = false;
+                        btn.textContent = '🎁 Reintentar';
+                        return;
+                    }
+                } catch (_) {
+                    btn.disabled = false;
+                    btn.textContent = '🎁 Reintentar';
+                    return;
+                }
+            }
+            if (ok) {
+                if (typeof confetti === 'function') {
+                    confetti({ particleCount: 95, spread: 75, origin: { y: 0.55 }, colors: ['#f5c542', '#ef4444', '#10b981', '#ffffff'] });
+                }
+                const stage = document.getElementById('vcvGiftStage');
+                if (stage) {
+                    stage.innerHTML = `
+                      <div style="font-size:3.6rem; line-height:1; margin:4px 0 12px;">🎄</div>
+                      <div style="display:inline-block; padding:6px 16px; border-radius:999px; background:rgba(16,185,129,0.18); border:1px solid rgba(16,185,129,0.45); color:#6ee7b7; font-family:'Space Grotesk', sans-serif; font-size:1.85rem; font-weight:900; margin-bottom:10px;">+1 PUNTO</div>
+                      <div style="font-size:0.95rem; font-weight:800; color:#fff; margin-bottom:6px;">¡En todas tus ligas!</div>
+                      <p style="font-size:0.8rem; color:var(--text-muted); margin:0 0 18px; line-height:1.4;">Pero nada más eh, no te vengas arriba.<br>¡Felices fiestas y a seguir acertando! 🏐</p>
+                      <button type="button" onclick="document.getElementById('vcvNavidadGiftModal')?.remove(); if(typeof window.recargarDatosAppSilencioso==='function' && !${isPreview}) window.recargarDatosAppSilencioso(true);" style="width:100%; padding:11px 16px; border:1px solid rgba(255,255,255,0.16); border-radius:14px; font-weight:800; font-size:0.86rem; color:#fff; background:rgba(255,255,255,0.08); cursor:pointer;">¡Gracias! 🎉</button>
+                    `;
+                }
+                if (window.appData && window.appData.regalo_navidad) {
+                    window.appData.regalo_navidad.reclamado = true;
+                }
+            }
+        });
+    }
+};
+
+// Auto-mostrar el regalo en Navidad (24–26 dic) o al probar con ?preview_navidad=1
+(function() {
+    let tries = 0;
+    const t = setInterval(() => {
+        tries++;
+        const isPreview = window.location.search.includes('preview_navidad=1');
+        if (window.appData && !window.isGuestMode) {
+            if (isPreview) {
+                window.mostrarModalRegaloNavidad(window.appData.regalo_navidad || {}, true);
+            } else if (window.appData.regalo_navidad && window.appData.regalo_navidad.disponible && !window.appData.regalo_navidad.reclamado) {
+                window.mostrarModalRegaloNavidad(window.appData.regalo_navidad, false);
+            }
+            clearInterval(t);
+        } else if (tries > 50) {
+            clearInterval(t);
+        }
+    }, 500);
+})();

@@ -326,6 +326,57 @@ export async function onRequestPost(context) {
         return jsonResponse({ status: "success", message: "Sesión cerrada correctamente." });
     }
 
+    // ------------------------------------------------------------------------
+    // REGALO SORPRESA DE NAVIDAD 2026 (+1 punto en todas las ligas)
+    // Ventana oficial: 24 Dic 2026 00:00 -> 26 Dic 2026 23:59 (Europe/Madrid)
+    // ------------------------------------------------------------------------
+    if (action === "claim_regalo_navidad") {
+        const user = await getAuthUser();
+        if (!user) return jsonResponse({ status: "error", message: "Sesión no válida." }, 401);
+        if (user.is_banned) {
+            return jsonResponse({ status: "error", code: "USUARIO_BANEADO", message: "Tu cuenta está suspendida." }, 403);
+        }
+        const nowMs = Date.now();
+        const startTs = getMadridTimestamp(2026, 11, 24, 0, 0);
+        const endTs = getMadridTimestamp(2026, 11, 26, 23, 59) + 59999;
+        const isAdm = await isAdminUser(db, user.Usuario);
+        if (!isAdm && (nowMs < startTs || nowMs > endTs)) {
+            return jsonResponse({ status: "error", message: "El regalo de Navidad solo se puede abrir del 24 al 26 de diciembre." }, 403);
+        }
+
+        const ensureGiftTable = () => db.prepare('CREATE TABLE IF NOT EXISTS "Regalos_Navidad" ("usuario" TEXT, "anio" INTEGER, "claimed_ts" INTEGER, PRIMARY KEY ("usuario", "anio"))').run();
+        const canonicalU = user.Usuario;
+        let alreadyClaimed = false;
+        try {
+            const existing = await db.prepare('SELECT "claimed_ts" FROM "Regalos_Navidad" WHERE lower("usuario") = lower(?) AND "anio" = 2026').bind(canonicalU).first();
+            if (existing) alreadyClaimed = true;
+            else {
+                await db.prepare('INSERT OR IGNORE INTO "Regalos_Navidad" ("usuario", "anio", "claimed_ts") VALUES (?, 2026, ?)').bind(canonicalU, nowMs).run();
+            }
+        } catch (err) {
+            if (isSchemaMissingErr(err)) {
+                await ensureGiftTable();
+                await db.prepare('INSERT OR IGNORE INTO "Regalos_Navidad" ("usuario", "anio", "claimed_ts") VALUES (?, 2026, ?)').bind(canonicalU, nowMs).run();
+            } else {
+                throw err;
+            }
+        }
+
+        if (!alreadyClaimed) {
+            await db.prepare("DELETE FROM Cache_App WHERE clave LIKE 'userPointsInLiga%' OR clave LIKE 'statsLigas%'").run().catch(() => {});
+            if (typeof invalidateIsolateCache === 'function') invalidateIsolateCache();
+        }
+        return jsonResponse({
+            status: "success",
+            already_claimed: alreadyClaimed,
+            bonus: 1,
+            anio: 2026,
+            message: alreadyClaimed
+                ? "Ya habías abierto tu regalo de Navidad (+1 punto aplicado)."
+                : "🎄 ¡Feliz Navidad! Has conseguido +1 punto en todas tus ligas."
+        });
+    }
+
     // Delegación modular a módulos independientes
     let modRes = await handleMvp(action, ctx);
     if (modRes) return modRes;
@@ -1697,6 +1748,20 @@ export async function onRequestPost(context) {
             if (b.Usuario) userVerificadoMap[b.Usuario] = b.Verificado || 'APROBADO';
         }
 
+        // Regalo de Navidad 2026: +1 punto en todas las ligas para quienes ya lo reclamaron
+        const xmasStartTs = getMadridTimestamp(2026, 11, 24, 0, 0);
+        const xmasEndTs = getMadridTimestamp(2026, 11, 26, 23, 59) + 59999;
+        const xmasNowMs = Date.now();
+        const xmasWindowOpen = (xmasNowMs >= xmasStartTs && xmasNowMs <= xmasEndTs);
+        const xmasClaimedSet = new Set();
+        try {
+            const xmasRows = await db.prepare('SELECT "usuario" FROM "Regalos_Navidad" WHERE "anio" = 2026').all();
+            for (const xr of (xmasRows && xmasRows.results) || []) {
+                if (xr && xr.usuario) xmasClaimedSet.add(String(xr.usuario).trim().toLowerCase());
+            }
+        } catch (_) {}
+        const myXmasClaimed = xmasClaimedSet.has(String(canonicalUsuario).trim().toLowerCase());
+
         // Formatear clasificaciones por liga (reutilizando allLigasRows prefetched y ya deduplicado)
         const clasificacionesFormateadas = {};
         for (const lName of misLigas) {
@@ -1713,10 +1778,12 @@ export async function onRequestPost(context) {
                         continue;
                     }
                     seenInLiga.add(uKey);
+                    const basePtsLiga = (userPointsInLiga[uName] && userPointsInLiga[uName][lName]) || 0;
+                    const xmasBonusLiga = xmasClaimedSet.has(uKey) ? 1 : 0;
                     ranking.push({
                         jugador: uName,
                         nombre_real: mapNombresReales[uName] || uName,
-                        puntos: (userPointsInLiga[uName] && userPointsInLiga[uName][lName]) || 0,
+                        puntos: basePtsLiga + xmasBonusLiga,
                         puntos_pendientes: isThisLigaFrozen ? ((userPointsInLiga[uName] && userPointsInLiga[uName]["_pendientes_" + lName]) || 0) : 0
                     });
                 }
@@ -1822,6 +1889,12 @@ export async function onRequestPost(context) {
             nombre_real: userRow["Nombre Real"] || userRow.Usuario,
             correo: userRow["Correo"] || "",
             clave_temporal: Boolean(userRow && (userRow.Clave_Temporal === 1 || userRow.Clave_Temporal === '1')),
+            regalo_navidad: {
+                disponible: xmasWindowOpen,
+                reclamado: myXmasClaimed,
+                anio: 2026,
+                bonus: 1
+            },
             insignias: insigniasMap,
             mi_insignia_raw: allInsignias ? allInsignias.find(i => i.Usuario === canonicalUsuario) : null,
             mis_equipos_siguiendo: Object.keys(misPermisos),
