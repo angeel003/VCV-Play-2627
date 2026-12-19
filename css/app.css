@@ -3464,3 +3464,13 @@ textarea:focus-visible,
   width: 25px !important;
   height: 25px !important;
 }
+
+/* Distancia inferior adaptativa según safe-area de cada dispositivo */
+.bottom-nav-v2 {
+  bottom: max(12px, calc(env(safe-area-inset-bottom, 0px) - 8px)) !important;
+}
+@media (min-width: 768px) {
+  .bottom-nav-v2 {
+    bottom: 18px !important;
+  }
+}
