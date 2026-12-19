@@ -3437,3 +3437,30 @@ textarea:focus-visible,
 #guestInfoSection:not([style*="display: none"]):not([style*="display:none"]) {
   animation: vcvTabEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* Dock inferior solo iconos (más limpio, grande y estilo Apple) */
+.bottom-nav-v2 {
+  padding: 7px !important;
+  max-width: 390px !important;
+}
+.bottom-nav-v2 .nav-item-v2 {
+  min-height: 48px !important;
+  padding: 10px 4px !important;
+  gap: 0 !important;
+}
+.bottom-nav-v2 .nav-item-v2 span {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+.bottom-nav-v2 .nav-item-v2 i,
+.bottom-nav-v2 .nav-item-v2 svg {
+  width: 25px !important;
+  height: 25px !important;
+}
