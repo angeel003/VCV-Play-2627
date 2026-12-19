@@ -154,6 +154,7 @@ function renderAdminPanel(equiposParam) {
             }
         }
 
+        const isAdminRoot = Boolean(window._userAdminRoles && window._userAdminRoles.isAdmin);
         if (canUserSeeThisMatch && shouldShow) {
             let adminLocal = (eq.ubicacion === 'LOCAL') ? eq.equipo_local : eq.rival;
             let adminVisit = (eq.ubicacion === 'LOCAL') ? eq.rival : eq.equipo_local;
@@ -161,7 +162,7 @@ function renderAdminPanel(equiposParam) {
             let visBadge = eq.visibilidad === "OCULTAR" ? `<span style="font-size:0.65rem; padding:1px 5px; border-radius:4px; background:rgba(231,76,60,0.2); color:#ff4757; font-weight:bold; margin-left:4px;">Oculto</span>` : '';
             
             html += `
-            ${(ts < now && !yaTieneResultado && ts > 0) ? `
+            ${(isAdminRoot && ts < now && !yaTieneResultado && ts > 0) ? `
             <div class="admin-match-box alerta-pendiente-resultado" style="background: linear-gradient(to right, rgba(231, 76, 60, 0.12), var(--bg-general)); border: 2px solid #e74c3c; border-radius: 8px; padding: 12px; margin-bottom: 14px; box-shadow: 0 0 15px rgba(231, 76, 60, 0.25); max-width: 100%; box-sizing: border-box; overflow-x: hidden;">
                 <div style="background:#e74c3c; color:#fff; font-size:0.72rem; font-weight:900; padding:3px 8px; border-radius:4px; display:inline-flex; align-items:center; gap:5px; margin-bottom:8px; text-transform:uppercase; letter-spacing:0.5px; max-width: 100%; flex-wrap: wrap;">
                     <i class="fas fa-exclamation-triangle"></i> PARTIDO FINALIZADO SIN RESULTADO OFICIAL
@@ -175,7 +176,8 @@ function renderAdminPanel(equiposParam) {
                     </div>
                 </div>
                 
-                <!-- SECCIÓN RESULTADOS -->
+                ${isAdminRoot ? `
+                <!-- SECCIÓN RESULTADOS (solo admin) -->
                 <div style="margin-bottom: 8px; border-left: 2px solid var(--vcv-morado); padding-left: 8px;">
                     <label style="font-size: 0.7rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Resultado Final (Sets)</label>
                     <div style="display:flex; align-items:center; gap:8px;">
@@ -184,7 +186,10 @@ function renderAdminPanel(equiposParam) {
                         <input type="number" id="adm_sets_vis_${eq.id_partido}" class="form-control" placeholder="Sets Visitante" value="${eq.oficial_sets ? (eq.oficial_sets.split('-')[1] || '') : ''}" style="flex:1 1 50px; min-width:0; width: 100%; padding: 8px; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-main); text-align:center;">
                     </div>
                     <input type="text" id="adm_parc_${eq.id_partido}" class="form-control" placeholder="Parciales (ej: 25-20, 25-22...)" value="${eq.oficial_parciales || ''}" style="width: 100%; max-width: 100%; box-sizing: border-box; padding: 8px; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-main); margin-top: 6px;">
-                </div>
+                </div>` : `
+                <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:8px; padding:6px 8px; border-radius:6px; background:rgba(52,152,219,0.08); border:1px solid rgba(52,152,219,0.22); line-height:1.35;">
+                    ℹ️ Los resultados se actualizan automáticamente por el acta oficial. Aquí puedes gestionar los <b>enlaces</b> del partido.
+                </div>`}
 
                 <!-- SECCIÓN STREAMING -->
                 <div style="margin-bottom: 8px; border-left: 2px solid #e67e22; padding-left: 8px;">
@@ -206,7 +211,7 @@ function renderAdminPanel(equiposParam) {
 
 ${eq.actualizado_por ? `<div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:6px; display:flex; align-items:center; gap:4px;">
                     <i class="fas fa-user-edit" style="color:#e67e22;"></i>
-                    <span>Resultado anotado por <strong style="color:var(--text-main);">@${eq.actualizado_por}</strong>${eq.actualizado_fecha ? ` (${eq.actualizado_fecha})` : ''}</span>
+                    <span>Actualizado por <strong style="color:var(--text-main);">@${eq.actualizado_por}</strong>${eq.actualizado_fecha ? ` (${eq.actualizado_fecha})` : ''}</span>
                 </div>` : ''}
                 <button class="btn" style="width: 100%; padding: 8px; font-size: 0.8rem; background: #e67e22; color: #fff; border: none; border-radius: 6px; font-weight: bold; margin-top: 4px; box-shadow: 0 4px 6px rgba(230,126,34,0.2);" onclick="guardarResultadoAdmin(event, '${eq.id_partido}')">
                     Guardar Cambios
@@ -1686,46 +1691,55 @@ if(btnAdminSyncEl) btnAdminSyncEl.addEventListener('click', function(e) {
     const elActa = document.getElementById(`adm_acta_${idPart}`);
     const elStats = document.getElementById(`adm_stats_${idPart}`);
     
-    let sets = "";
-    if (elSetsLoc && elSetsVis && elSetsLoc.value.trim() !== "" && elSetsVis.value.trim() !== "") {
-        sets = `${elSetsLoc.value.trim()}-${elSetsVis.value.trim()}`;
+    const isAdminRoot = Boolean(window._userAdminRoles && window._userAdminRoles.isAdmin);
+    let sets = undefined;
+    if (isAdminRoot && elSetsLoc && elSetsVis) {
+        sets = (elSetsLoc.value.trim() !== "" && elSetsVis.value.trim() !== "")
+            ? `${elSetsLoc.value.trim()}-${elSetsVis.value.trim()}`
+            : "";
     }
-    const parc = elParc ? elParc.value.trim() : "";
+    const parc = (isAdminRoot && elParc) ? elParc.value.trim() : undefined;
     const stream = elStream ? elStream.value.trim() : "";
     const acta = elActa ? elActa.value.trim() : "";
     const statsUrl = elStats ? elStats.value.trim() : "";
+
+    const payload = {
+        action: 'save_resultado_admin',
+        usuario: currentUser,
+        password: currentPassword,
+        id_partido: idPart,
+        streaming: stream,
+        acta: acta,
+        stats: statsUrl
+    };
+    if (isAdminRoot && sets !== undefined) payload.sets = sets;
+    if (isAdminRoot && parc !== undefined) payload.parciales = parc;
 
     btn.disabled = true; btn.innerText = "Subiendo...";
     
     fetchSeguro(scriptURL, { 
         method: 'POST', 
-        body: JSON.stringify({ 
-            action: 'save_resultado_admin', 
-            usuario: currentUser, 
-            password: currentPassword, 
-            id_partido: idPart, 
-            sets: sets, 
-            parciales: parc, 
-            streaming: stream,
-            acta: acta,
-            stats: statsUrl
-        }), 
+        body: JSON.stringify(payload), 
         headers: { 'Content-Type': 'text/plain;charset=utf-8' } 
     })
     .then(res => res.json())
     .then(d => {
         btn.disabled = false; btn.innerText = "Guardar Cambios";
+        if (d.status !== "success") {
+            mostrarToast("⚠️ " + (d.message || "Error al guardar en el servidor"));
+            return;
+        }
         if(window.appData) {
             ['equipos', 'todos_partidos'].forEach(arrKey => {
                 if (Array.isArray(window.appData[arrKey])) {
                     let eq = window.appData[arrKey].find(p => p.id_partido === idPart);
                     if (eq) {
-                        if (sets) {
+                        if (isAdminRoot && sets) {
                             eq.oficial_sets = sets;
                             eq.estado = 'CERRADO';
                         }
-                        if (parc) eq.oficial_parciales = parc;
-                        if (stream) eq.streaming = stream;
+                        if (isAdminRoot && parc !== undefined) eq.oficial_parciales = parc;
+                        if (stream !== undefined) eq.streaming = stream;
                         if (acta !== undefined) eq.acta = acta;
                         if (statsUrl !== undefined) eq.stats_url = statsUrl;
                         eq.actualizado_por = currentUser;
@@ -1737,13 +1751,9 @@ if(btnAdminSyncEl) btnAdminSyncEl.addEventListener('click', function(e) {
         if (typeof window.renderCarteleraHTML === 'function' && window.appData) {
             window.renderCarteleraHTML(window.appData);
         }
-        if(d.status === "success") { 
-            mostrarToast("Guardado correctamente en la BD"); 
-            if (window.appData && Array.isArray(window.appData.equipos) && typeof renderAdminPanel === 'function') {
-                renderAdminPanel(window.appData.equipos);
-            }
-        } else { 
-            mostrarToast("⚠️ " + (d.message || "Error al guardar en el servidor")); 
+        mostrarToast("Guardado correctamente en la BD");
+        if (window.appData && Array.isArray(window.appData.equipos) && typeof renderAdminPanel === 'function') {
+            renderAdminPanel(window.appData.equipos);
         }
     })
     .catch(err => {

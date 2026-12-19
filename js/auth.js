@@ -954,10 +954,12 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
                     if (searchCont) searchCont.style.display = 'block';
                     if (catInfo) catInfo.style.display = 'block';
                     allCollapsibles.forEach(sec => { sec.style.display = "block"; });
+                    const resSum = document.querySelector('#secAdminResultados > summary > span');
+                    if (resSum) resSum.textContent = '🏐 Subir Resultados y Enlaces';
                     return;
                 }
 
-                // Usuario con permisos limitados (solo MVP y/o Resultados): ocultar navegación y paneles de administrador
+                // Usuario con permisos limitados (solo MVP y/o Enlaces): ocultar navegación y paneles de administrador
                 if (catNav) catNav.style.display = 'none';
                 if (searchCont) searchCont.style.display = 'none';
                 if (catInfo) catInfo.style.display = 'none';
@@ -975,6 +977,8 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
                         sec.style.display = "block";
                     } else if (sec.id === 'secAdminResultados' && roles.hasPermisoResultados) {
                         sec.style.display = "block";
+                        const resSum = sec.querySelector(':scope > summary > span');
+                        if (resSum) resSum.textContent = '🔗 Subir Enlaces de Partidos';
                     } else {
                         sec.style.display = "none";
                     }
@@ -996,8 +1000,8 @@ if (btnLoginEl) btnLoginEl.addEventListener('click', function() {
                     if (titleEl) titleEl.innerText = "Gestor MVP Superliga 2";
                     if (badgeEl) { badgeEl.innerText = "MVP"; badgeEl.style.background = "var(--secondary-color)"; badgeEl.style.color = "#000"; }
                 } else if (hasPermisoResultados) {
-                    if (titleEl) titleEl.innerText = "Gestor de Resultados y Enlaces";
-                    if (badgeEl) { badgeEl.innerText = "RESULTADOS"; badgeEl.style.background = "#3498db"; badgeEl.style.color = "#fff"; }
+                    if (titleEl) titleEl.innerText = "Gestor de Enlaces de Partidos";
+                    if (badgeEl) { badgeEl.innerText = "ENLACES"; badgeEl.style.background = "#3498db"; badgeEl.style.color = "#fff"; }
                 }
 
                 window.aplicarVisibilidadIntranet();

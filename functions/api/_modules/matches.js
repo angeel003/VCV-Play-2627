@@ -799,12 +799,14 @@ export async function handleMatches(action, ctx) {
         const hasMvpPerm = adminCheck && (adminCheck["Admin Web"] === "X" || adminCheck["Permiso_MVP"] === "X");
         const resPermStr = (adminCheck && adminCheck["Permiso_Resultados"]) ? adminCheck["Permiso_Resultados"] : "";
         
-        // Verificar si tiene permiso de resultados para este partido
-        let canEditResults = isAdmin;
+        // Los resultados oficiales (sets/parciales) solo pueden editarlos los administradores.
+        // Los usuarios con Permiso_Resultados delegado solo pueden editar enlaces (streaming, acta, stats).
+        const canEditResults = Boolean(isAdmin);
+        let canEditLinks = Boolean(isAdmin);
         let preloadedMatchRow = null;
-        if (!canEditResults && resPermStr) {
+        if (!canEditLinks && resPermStr) {
             if (resPermStr === "TODOS" || resPermStr === "X") {
-                canEditResults = true;
+                canEditLinks = true;
             } else {
                 preloadedMatchRow = await db.prepare('SELECT "Equipo_Local", "Rival", "Categoria" FROM "Ajustes" WHERE "ID_Partido" = ?').bind(id_partido).first();
                 if (preloadedMatchRow) {
@@ -812,7 +814,7 @@ export async function handleMatches(action, ctx) {
                     const eqRiv = (preloadedMatchRow["Rival"] || "").toLowerCase();
                     const pList = resPermStr.toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
                     if (pList.some(p => eqLoc.includes(p) || eqRiv.includes(p))) {
-                        canEditResults = true;
+                        canEditLinks = true;
                     }
                 }
             }
@@ -821,8 +823,8 @@ export async function handleMatches(action, ctx) {
         const isMvpAction = (mvp_candidatos !== undefined || body.mvp_visible !== undefined || mvp_oficial !== undefined);
         const canEditMvp = Boolean(hasMvpPerm && isMvpAction);
 
-        if (!canEditResults && !canEditMvp) {
-            return jsonResponse({ status: 'error', message: 'No tienes permisos para modificar los resultados o datos de este equipo/partido.' }, 403);
+        if (!canEditResults && !canEditLinks && !canEditMvp) {
+            return jsonResponse({ status: 'error', message: 'No tienes permisos para modificar los enlaces o datos de este equipo/partido.' }, 403);
         }
 
         const candStr = Array.isArray(mvp_candidatos) ? JSON.stringify(mvp_candidatos) : (mvp_candidatos || '');
@@ -838,31 +840,31 @@ export async function handleMatches(action, ctx) {
             const buildSaveStmt = () => {
                 if (!canEditMvp) {
                     if (exist) {
-                        const finalSets = (sets !== undefined) ? (sets || '') : (exist["Sets Oficial"] || '');
-                        const finalParc = (parciales !== undefined) ? (parciales || '') : (exist["Parciales Oficial"] || '');
-                        const finalStream = (streaming !== undefined) ? (streaming || '') : (exist["Streaming"] || '');
-                        const finalActaStr = (finalActa !== undefined) ? finalActa : (exist["Acta"] || '');
-                        const finalStatsStr = (finalStats !== undefined) ? finalStats : (exist["Stats"] || '');
+                        const finalSets = (canEditResults && sets !== undefined) ? (sets || '') : (exist["Sets Oficial"] || '');
+                        const finalParc = (canEditResults && parciales !== undefined) ? (parciales || '') : (exist["Parciales Oficial"] || '');
+                        const finalStream = (canEditLinks && streaming !== undefined) ? (streaming || '') : (exist["Streaming"] || '');
+                        const finalActaStr = (canEditLinks && finalActa !== undefined) ? finalActa : (exist["Acta"] || '');
+                        const finalStatsStr = (canEditLinks && finalStats !== undefined) ? finalStats : (exist["Stats"] || '');
                         return db.prepare('UPDATE "Resultados_Oficiales" SET "Sets Oficial" = ?, "Parciales Oficial" = ?, "Streaming" = ?, "Acta" = ?, "Stats" = ?, "actualizado_por" = ?, "actualizado_ts" = ?, "actualizado_fecha" = ? WHERE "ID Partido" = ?')
                             .bind(finalSets, finalParc, finalStream, finalActaStr, finalStatsStr, canonicalUser, nowTs, nowFechaHora, id_partido);
                     }
                     return db.prepare('INSERT INTO "Resultados_Oficiales" ("ID Partido", "Sets Oficial", "Parciales Oficial", "Streaming", "Acta", "Stats", "actualizado_por", "actualizado_ts", "actualizado_fecha") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-                        .bind(id_partido, sets || '', parciales || '', streaming || '', finalActa || '', finalStats || '', canonicalUser, nowTs, nowFechaHora);
+                        .bind(id_partido, canEditResults ? (sets || '') : '', canEditResults ? (parciales || '') : '', canEditLinks ? (streaming || '') : '', canEditLinks ? (finalActa || '') : '', canEditLinks ? (finalStats || '') : '', canonicalUser, nowTs, nowFechaHora);
                 }
 
                 if (exist) {
                     const finalSets = (canEditResults && sets !== undefined) ? (sets || '') : (exist["Sets Oficial"] || '');
                     const finalParc = (canEditResults && parciales !== undefined) ? (parciales || '') : (exist["Parciales Oficial"] || '');
-                    const finalStream = (canEditResults && streaming !== undefined) ? (streaming || '') : (exist["Streaming"] || '');
+                    const finalStream = (canEditLinks && streaming !== undefined) ? (streaming || '') : (exist["Streaming"] || '');
                     const finalCand = (mvp_candidatos !== undefined) ? candStr : (exist["mvp_candidatos"] || '');
 
                     let sql = 'UPDATE "Resultados_Oficiales" SET "Sets Oficial" = ?, "Parciales Oficial" = ?, "Streaming" = ?, "mvp_candidatos" = ?, "actualizado_por" = ?, "actualizado_ts" = ?, "actualizado_fecha" = ?';
                     const params = [finalSets, finalParc, finalStream, finalCand, canonicalUser, nowTs, nowFechaHora];
-                    if (canEditResults && finalActa !== undefined) {
+                    if (canEditLinks && finalActa !== undefined) {
                         sql += ', "Acta" = ?';
                         params.push(finalActa);
                     }
-                    if (canEditResults && finalStats !== undefined) {
+                    if (canEditLinks && finalStats !== undefined) {
                         sql += ', "Stats" = ?';
                         params.push(finalStats);
                     }
@@ -896,7 +898,7 @@ export async function handleMatches(action, ctx) {
                 const pubTs = (mvp_publicacion_ts !== undefined) ? (parseInt(mvp_publicacion_ts) || 0) : 0;
                 const cierreTs = (mvp_cierre_votacion_ts !== undefined) ? (parseInt(mvp_cierre_votacion_ts) || 0) : 0;
                 return db.prepare('INSERT INTO "Resultados_Oficiales" ("ID Partido", "Sets Oficial", "Parciales Oficial", "Streaming", "Acta", "Stats", "mvp_candidatos", "mvp_oficial", "mvp_stats", "mvp_visible", "mvp_proclamado_ts", "mvp_cierre_votacion_ts", "mvp_publicacion_ts", "actualizado_por", "actualizado_ts", "actualizado_fecha") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-                    .bind(id_partido, canEditResults ? (sets || '') : '', canEditResults ? (parciales || '') : '', canEditResults ? (streaming || '') : '', canEditResults ? (finalActa || '') : '', canEditResults ? (finalStats || '') : '', candStr, mvp_oficial || '', statsStr, visibleVal, proclamadoTs, cierreTs, pubTs, canonicalUser, nowTs, nowFechaHora);
+                    .bind(id_partido, canEditResults ? (sets || '') : '', canEditResults ? (parciales || '') : '', canEditLinks ? (streaming || '') : '', canEditLinks ? (finalActa || '') : '', canEditLinks ? (finalStats || '') : '', candStr, mvp_oficial || '', statsStr, visibleVal, proclamadoTs, cierreTs, pubTs, canonicalUser, nowTs, nowFechaHora);
             };
 
             const postStmts = [buildSaveStmt()];

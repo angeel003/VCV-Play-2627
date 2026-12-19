@@ -82,7 +82,7 @@ window.cargarListaPermisosUsuarios = function() {
 
                 <div style="display:flex; flex-direction:column; gap:6px; margin-top:4px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                        <span style="font-size:0.72rem; font-weight:700; color:var(--text-main);">🏐 Equipos para Resultados y Links:</span>
+                        <span style="font-size:0.72rem; font-weight:700; color:var(--text-main);">🔗 Equipos para Links de Partidos (Streaming / Acta / Stats):</span>
                         <div style="display:flex; gap:6px;">
                             <button type="button" onclick="window.toggleAllUserTeams(${idx}, true)" class="btn" style="padding:2px 6px; font-size:0.65rem; background:transparent; border:1px solid var(--border-color); border-radius:4px; cursor:pointer; color:var(--text-muted);">
                                 Marcar Todos

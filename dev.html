@@ -593,7 +593,7 @@
                     </select>
                   </div>
                   <div>
-                    <label style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700; display: block; margin-bottom: 3px;">Equipos para Subir Resultados:</label>
+                    <label style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700; display: block; margin-bottom: 3px;">Equipos para Subir Enlaces:</label>
                     <input type="text" id="adminEditPermisoResultados" placeholder="Ej. Superliga 2, Primera Masc" style="width: 100%; padding: 8px 10px; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-main); font-size: 0.82rem; box-sizing: border-box;">
                   </div>
                 </div>
@@ -690,11 +690,11 @@
           <!-- 5.B Gestión de Permisos Especiales (MVP y Resultados) -->
           <details class="admin-collapsible" style="background: linear-gradient(to right, rgba(230, 126, 34, 0.15), var(--bg-card)); border: 1px solid rgba(230, 126, 34, 0.4); border-radius: 12px; margin-bottom: 10px; overflow: hidden;">
             <summary style="padding: 12px 16px; cursor: pointer; font-size: 0.88rem; font-weight: 800; color: #e67e22; display: flex; justify-content: space-between; align-items: center; user-select: none;">
-              <span style="display:flex; align-items:center; gap:6px;">🔑 Concesión de Permisos (MVP y Resultados)</span>
+              <span style="display:flex; align-items:center; gap:6px;">🔑 Concesión de Permisos (MVP y Enlaces)</span>
             </summary>
             <div style="padding: 12px 16px 16px 16px; border-top: 1px solid rgba(230, 126, 34, 0.15);">
               <p style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 10px; line-height: 1.35;">
-                Otorga permisos a usuarios específicos para que puedan gestionar el MVP de Superliga 2 o subir resultados y links de sus equipos, <b>sin darles acceso al resto de la administración</b>.
+                Otorga permisos a usuarios específicos para que puedan gestionar el MVP de Superliga 2 o subir links (streaming, acta y estadísticas) de sus equipos, <b>sin darles acceso al resto de la administración</b>. Los resultados se actualizan automáticamente por el acta.
               </p>
               
               <button type="button" id="btnCargarPermisosUsuarios" class="btn" onclick="window.cargarListaPermisosUsuarios()" style="background: #e67e22; color: white; border: none; font-weight: bold; padding: 9px 12px; border-radius: 8px; cursor: pointer; margin-bottom: 8px; width: 100%; font-size: 0.82rem;">
@@ -2265,8 +2265,8 @@
 
 <!-- Modulos JavaScript cargados en orden de dependencia (cache-busted y diferidos para acelerar carga) -->
 <script defer src="js/config.js?v=20261219_v15"></script>
-<script defer src="js/admin.js?v=20261219_v10"></script>
-<script defer src="js/admin_users.js?v=20261219_v11"></script>
+<script defer src="js/admin.js?v=20261219_v11"></script>
+<script defer src="js/admin_users.js?v=20261219_v12"></script>
 <script defer src="js/admin_federaciones.js?v=20261205_v6"></script>
 <script defer src="js/stream_player.js?v=20261205_v13"></script>
 <script defer src="js/cartelera.js?v=20261219_v29"></script>
@@ -2278,7 +2278,7 @@
 <script defer src="js/share_cards_mvp.js?v=20261129_v3"></script>
 <script defer src="js/share_cards_match.js?v=20261129_v4"></script>
 <script defer src="js/ui_gestures.js?v=20261219_v16"></script>
-<script defer src="js/auth.js?v=20261219_v26"></script>
+<script defer src="js/auth.js?v=20261219_v27"></script>
 <script defer src="js/push_notifications.js?v=20261219_v18"></script>
 
 
