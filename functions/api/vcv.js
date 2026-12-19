@@ -1776,7 +1776,6 @@ export async function onRequestPost(context) {
         if (Object.keys(userPointsInLiga).length === 0 || Object.keys(statsLigas).length === 0) {
             userPointsInLiga = {};
             statsLigas = {};
-            const { results: allPorras } = await db.prepare('SELECT "Usuario", "ID Partido", "Sets", "Puntos Dif", "a favor o en contra del local" FROM "Porras"').all();
             for (const u of allUsers) {
                 userPointsInLiga[u.Usuario] = {};
                 statsLigas[u.Usuario] = {};
@@ -1786,92 +1785,173 @@ export async function onRequestPost(context) {
                 }
             }
 
+            // Caché incremental por partido: solo lee de "Porras" los partidos nuevos o modificados
+            // (detectados automáticamente mediante match_sig = reglas + sets + parciales + mvp_oficial)
+            const finishedPartidos = partidos.filter(p => p && p.oficial_sets && p.oficial_parciales);
             const mapPartidos = {};
-            for (const p of partidos) mapPartidos[p.id_partido] = p;
+            const matchSigMap = {};
+            for (const p of finishedPartidos) {
+                mapPartidos[p.id_partido] = p;
+                matchSigMap[p.id_partido] = `${rulesCacheSig}|${p.oficial_sets}|${p.oficial_parciales}|${p.mvp_oficial || ''}`;
+            }
 
-            for (const pr of allPorras || []) {
-                const p = mapPartidos[pr["ID Partido"]];
-                if (!p || !p.oficial_sets || !p.oficial_parciales || !pr.Sets) continue;
-                if (!userPointsInLiga[pr.Usuario]) continue;
-
-                const oSets = p.oficial_sets.split("-");
-                const oLocalWin = parseInt(oSets[0]) > parseInt(oSets[1]);
-                const uSets = pr.Sets.split("-");
-                const uLocalWin = parseInt(uSets[0]) > parseInt(uSets[1]);
-
-                let pts = 0;
-                if (uLocalWin === oLocalWin) pts += ptsGanador;
-                if (pr.Sets === p.oficial_sets) pts += ptsSets;
-
-                let oDiff = 0;
-                const setsP = p.oficial_parciales.split(",");
-                for (const sp of setsP) {
-                    const nums = sp.split("-");
-                    if (nums.length === 2) oDiff += (parseInt(nums[0]) - parseInt(nums[1]));
-                }
-                let uDiff = parseInt(pr["Puntos Dif"]) || 0;
-                if (pr["a favor o en contra del local"] === "En contra") uDiff = -uDiff;
-
-                const dist = Math.abs(oDiff - uDiff);
-                if (dist === 0) pts += ptsDiffExacta;
-                else if (maxDistancia > 0 && dist < maxDistancia) {
-                    pts += Math.round(ptsDiffExacta * ((maxDistancia - dist) / maxDistancia));
-                }
-
-                // Bonificación MVP: Si acertó el MVP oficial, suma +pctMvp% de los puntos de este partido (redondeado hacia arriba)
-                if (p.mvp_oficial && pts > 0 && pctMvp > 0) {
-                    const prUserLower = String(pr.Usuario || '').trim().toLowerCase();
-                    const uMvpVote = userMvpVotesLookup[`${p.id_partido}_${pr.Usuario}`] || userMvpVotesLowerLookup[`${p.id_partido}_${prUserLower}`];
-                    if (uMvpVote && isSameMvpPlayer(p.mvp_oficial, uMvpVote)) {
-                        pts += Math.ceil(pts * (pctMvp / 100));
+            const cachedMatchPoints = {};
+            let needPuntosTableCreate = false;
+            try {
+                const { results: ppRows } = await db.prepare('SELECT "id_partido", "match_sig", "payload" FROM "Puntos_Partido"').all();
+                for (const row of ppRows || []) {
+                    if (!row || !row.id_partido) continue;
+                    if (matchSigMap[row.id_partido] && row.match_sig === matchSigMap[row.id_partido]) {
+                        try {
+                            cachedMatchPoints[row.id_partido] = JSON.parse(row.payload || '{}');
+                        } catch (_) {}
                     }
                 }
+            } catch (err) {
+                if (isSchemaMissingErr(err)) needPuntosTableCreate = true;
+            }
 
-                // Agrupar puntos por Fin de Semana de competición sincronizado (Base: Viernes 2 Octubre 2026 00:00 CEST)
-                const BASE_SEASON_TS = 1790892000000;
-                const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+            const staleMatchIds = finishedPartidos
+                .map(p => p.id_partido)
+                .filter(id => !Object.prototype.hasOwnProperty.call(cachedMatchPoints, id));
+
+            const freshMatchPoints = {};
+            if (staleMatchIds.length > 0) {
+                const staleSet = new Set(staleMatchIds);
+                let porrasRows = [];
+                if (staleMatchIds.length > 40) {
+                    const resAll = await db.prepare('SELECT "Usuario", "ID Partido", "Sets", "Puntos Dif", "a favor o en contra del local" FROM "Porras"').all();
+                    porrasRows = (resAll && resAll.results) || [];
+                } else {
+                    const placeholders = staleMatchIds.map(() => '?').join(',');
+                    const resStale = await db.prepare(`SELECT "Usuario", "ID Partido", "Sets", "Puntos Dif", "a favor o en contra del local" FROM "Porras" WHERE "ID Partido" IN (${placeholders})`).bind(...staleMatchIds).all();
+                    porrasRows = (resStale && resStale.results) || [];
+                }
+
+                for (const id of staleMatchIds) freshMatchPoints[id] = {};
+
+                for (const pr of porrasRows) {
+                    const idPart = pr["ID Partido"];
+                    if (!staleSet.has(idPart)) continue;
+                    const p = mapPartidos[idPart];
+                    if (!p || !pr.Sets || !pr.Usuario) continue;
+
+                    const oSets = p.oficial_sets.split("-");
+                    const oLocalWin = parseInt(oSets[0]) > parseInt(oSets[1]);
+                    const uSets = pr.Sets.split("-");
+                    const uLocalWin = parseInt(uSets[0]) > parseInt(uSets[1]);
+
+                    let pts = 0;
+                    if (uLocalWin === oLocalWin) pts += ptsGanador;
+                    if (pr.Sets === p.oficial_sets) pts += ptsSets;
+
+                    let oDiff = 0;
+                    const setsP = p.oficial_parciales.split(",");
+                    for (const sp of setsP) {
+                        const nums = sp.split("-");
+                        if (nums.length === 2) oDiff += (parseInt(nums[0]) - parseInt(nums[1]));
+                    }
+                    let uDiff = parseInt(pr["Puntos Dif"]) || 0;
+                    if (pr["a favor o en contra del local"] === "En contra") uDiff = -uDiff;
+
+                    const dist = Math.abs(oDiff - uDiff);
+                    if (dist === 0) pts += ptsDiffExacta;
+                    else if (maxDistancia > 0 && dist < maxDistancia) {
+                        pts += Math.round(ptsDiffExacta * ((maxDistancia - dist) / maxDistancia));
+                    }
+
+                    // Bonificación MVP: Si acertó el MVP oficial, suma +pctMvp% de los puntos de este partido (redondeado hacia arriba)
+                    if (p.mvp_oficial && pts > 0 && pctMvp > 0) {
+                        const prUserLower = String(pr.Usuario || '').trim().toLowerCase();
+                        const uMvpVote = userMvpVotesLookup[`${p.id_partido}_${pr.Usuario}`] || userMvpVotesLowerLookup[`${p.id_partido}_${prUserLower}`];
+                        if (uMvpVote && isSameMvpPlayer(p.mvp_oficial, uMvpVote)) {
+                            pts += Math.ceil(pts * (pctMvp / 100));
+                        }
+                    }
+
+                    freshMatchPoints[idPart][pr.Usuario] = pts;
+                }
+
+                for (const id of staleMatchIds) {
+                    cachedMatchPoints[id] = freshMatchPoints[id];
+                }
+            }
+
+            // Agrupar puntos por Fin de Semana de competición sincronizado (Base: Viernes 2 Octubre 2026 00:00 CEST)
+            const BASE_SEASON_TS = 1790892000000;
+            const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+            const addStatsInLiga = (usrName, lName, jNum, vKey, pts) => {
+                const st = statsLigas[usrName] && statsLigas[usrName][lName];
+                if (!st) return;
+                st.porJornada[jNum] = (st.porJornada[jNum] || 0) + pts;
+                if (!st[vKey]) st[vKey] = {};
+                st[vKey][jNum] = (st[vKey][jNum] || 0) + pts;
+            };
+
+            for (const p of finishedPartidos) {
+                const ptsByUser = cachedMatchPoints[p.id_partido];
+                if (!ptsByUser) continue;
+
                 let jNum = 1;
                 if (p.timestamp && p.timestamp >= BASE_SEASON_TS) {
                     jNum = Math.floor((p.timestamp - BASE_SEASON_TS) / ONE_WEEK_MS) + 1;
                 } else {
                     jNum = parseInt(p.ronda_global) || parseInt(p.jornada_eq) || 1;
                 }
-
                 const vKey = (p.vuelta === 2) ? 'vuelta2' : 'vuelta1';
-                const addStatsInLiga = (usrName, lName) => {
-                    const st = statsLigas[usrName] && statsLigas[usrName][lName];
-                    if (!st) return;
-                    st.porJornada[jNum] = (st.porJornada[jNum] || 0) + pts;
-                    if (!st[vKey]) st[vKey] = {};
-                    st[vKey][jNum] = (st[vKey][jNum] || 0) + pts;
-                };
-
-                if (isFrozen && p.timestamp >= freezeCutoff) {
-                    for (const lName in ligasMap) {
-                        if (ligasMap[lName].includes(p.equipo_local) || ligasMap[lName].includes(p.rival)) {
-                            if (ligasCongeladasSet.has(lName)) {
-                                const pendKey = "_pendientes_" + lName;
-                                userPointsInLiga[pr.Usuario][pendKey] = (userPointsInLiga[pr.Usuario][pendKey] || 0) + pts;
-                            } else {
-                                userPointsInLiga[pr.Usuario][lName] = (userPointsInLiga[pr.Usuario][lName] || 0) + pts;
-                                addStatsInLiga(pr.Usuario, lName);
-                            }
-                        }
-                    }
-                    continue;
-                }
+                const matchLigas = [];
                 for (const lName in ligasMap) {
                     if (ligasMap[lName].includes(p.equipo_local) || ligasMap[lName].includes(p.rival)) {
-                        userPointsInLiga[pr.Usuario][lName] = (userPointsInLiga[pr.Usuario][lName] || 0) + pts;
-                        addStatsInLiga(pr.Usuario, lName);
+                        matchLigas.push(lName);
+                    }
+                }
+                if (matchLigas.length === 0) continue;
+
+                const isMatchFrozen = Boolean(isFrozen && p.timestamp >= freezeCutoff);
+                for (const uName in ptsByUser) {
+                    if (!userPointsInLiga[uName]) continue;
+                    const pts = ptsByUser[uName];
+                    for (const lName of matchLigas) {
+                        if (isMatchFrozen && ligasCongeladasSet.has(lName)) {
+                            const pendKey = "_pendientes_" + lName;
+                            userPointsInLiga[uName][pendKey] = (userPointsInLiga[uName][pendKey] || 0) + pts;
+                        } else {
+                            userPointsInLiga[uName][lName] = (userPointsInLiga[uName][lName] || 0) + pts;
+                            addStatsInLiga(uName, lName, jNum, vKey, pts);
+                        }
                     }
                 }
             }
+
             const writeTs = Date.now();
-            runInBg(context, Promise.all([
+            const bgSaveTasks = [
                 db.prepare("INSERT OR REPLACE INTO Cache_App (clave, valor, timestamp) VALUES (?, ?, ?)").bind(cacheKey, JSON.stringify({ __reglas_sig: rulesCacheSig, data: userPointsInLiga }), writeTs).run(),
                 db.prepare("INSERT OR REPLACE INTO Cache_App (clave, valor, timestamp) VALUES (?, ?, ?)").bind(statsCacheKey, JSON.stringify(statsLigas), writeTs).run()
-            ]));
+            ];
+            if (staleMatchIds.length > 0) {
+                bgSaveTasks.push((async () => {
+                    try {
+                        if (needPuntosTableCreate) {
+                            await db.prepare('CREATE TABLE IF NOT EXISTS "Puntos_Partido" ("id_partido" TEXT PRIMARY KEY, "match_sig" TEXT NOT NULL, "payload" TEXT NOT NULL, "updated_ts" INTEGER)').run();
+                        }
+                        const ppStmts = staleMatchIds.map(id =>
+                            db.prepare('INSERT OR REPLACE INTO "Puntos_Partido" ("id_partido", "match_sig", "payload", "updated_ts") VALUES (?, ?, ?, ?)')
+                                .bind(id, matchSigMap[id], JSON.stringify(freshMatchPoints[id] || {}), writeTs)
+                        );
+                        await flushBatch(db, ppStmts);
+                    } catch (ppErr) {
+                        try {
+                            await db.prepare('CREATE TABLE IF NOT EXISTS "Puntos_Partido" ("id_partido" TEXT PRIMARY KEY, "match_sig" TEXT NOT NULL, "payload" TEXT NOT NULL, "updated_ts" INTEGER)').run();
+                            const ppStmts = staleMatchIds.map(id =>
+                                db.prepare('INSERT OR REPLACE INTO "Puntos_Partido" ("id_partido", "match_sig", "payload", "updated_ts") VALUES (?, ?, ?, ?)')
+                                    .bind(id, matchSigMap[id], JSON.stringify(freshMatchPoints[id] || {}), writeTs)
+                            );
+                            await flushBatch(db, ppStmts);
+                        } catch (_) {}
+                    }
+                })());
+            }
+            runInBg(context, Promise.all(bgSaveTasks));
         }
 
         // Mapeo de estado de verificación de usuarios
