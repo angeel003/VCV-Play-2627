@@ -423,8 +423,7 @@ export async function onRequestPost(context) {
             return jsonResponse({ status: "error", code: "USUARIO_BANEADO", message: "Tu cuenta está suspendida." }, 403);
         }
         const nowMs = Date.now();
-        const dMad = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Madrid" }));
-        const curYear = dMad.getFullYear();
+        const seasonKey = 2627; // Temporada 26/27: máximo 1 regalo de cumpleaños por temporada
         const savedCumple = String(user.Fecha_Cumple || "").trim();
         const isAdm = await isAdminUser(db, user.Usuario);
         if (!isAdm) {
@@ -432,24 +431,27 @@ export async function onRequestPost(context) {
                 return jsonResponse({ status: "error", message: "Primero guarda tu fecha de cumpleaños en Perfil." }, 400);
             }
             const [ddStr, mmStr] = savedCumple.split('-');
-            const bdayTs = getMadridTimestamp(curYear, parseInt(mmStr, 10) - 1, parseInt(ddStr, 10), 0, 0);
+            const mmNum = parseInt(mmStr, 10);
+            const ddNum = parseInt(ddStr, 10);
+            const bdaySeasonYear = mmNum >= 8 ? 2026 : 2027;
+            const bdayTs = getMadridTimestamp(bdaySeasonYear, mmNum - 1, ddNum, 0, 0);
             if (nowMs < bdayTs) {
-                return jsonResponse({ status: "error", message: "Aún no ha llegado tu cumpleaños de este año." }, 403);
+                return jsonResponse({ status: "error", message: "Aún no ha llegado tu cumpleaños de esta temporada." }, 403);
             }
         }
         const ensureBdayTable = () => db.prepare('CREATE TABLE IF NOT EXISTS "Regalos_Cumple" ("usuario" TEXT, "anio" INTEGER, "claimed_ts" INTEGER, PRIMARY KEY ("usuario", "anio"))').run();
         const canonicalU = user.Usuario;
         let alreadyClaimed = false;
         try {
-            const existing = await db.prepare('SELECT "claimed_ts" FROM "Regalos_Cumple" WHERE lower("usuario") = lower(?) AND "anio" = ?').bind(canonicalU, curYear).first();
+            const existing = await db.prepare('SELECT "claimed_ts" FROM "Regalos_Cumple" WHERE lower("usuario") = lower(?) AND "anio" = ?').bind(canonicalU, seasonKey).first();
             if (existing) alreadyClaimed = true;
             else {
-                await db.prepare('INSERT OR IGNORE INTO "Regalos_Cumple" ("usuario", "anio", "claimed_ts") VALUES (?, ?, ?)').bind(canonicalU, curYear, nowMs).run();
+                await db.prepare('INSERT OR IGNORE INTO "Regalos_Cumple" ("usuario", "anio", "claimed_ts") VALUES (?, ?, ?)').bind(canonicalU, seasonKey, nowMs).run();
             }
         } catch (err) {
             if (isSchemaMissingErr(err)) {
                 await ensureBdayTable();
-                await db.prepare('INSERT OR IGNORE INTO "Regalos_Cumple" ("usuario", "anio", "claimed_ts") VALUES (?, ?, ?)').bind(canonicalU, curYear, nowMs).run();
+                await db.prepare('INSERT OR IGNORE INTO "Regalos_Cumple" ("usuario", "anio", "claimed_ts") VALUES (?, ?, ?)').bind(canonicalU, seasonKey, nowMs).run();
             } else {
                 throw err;
             }
@@ -462,9 +464,9 @@ export async function onRequestPost(context) {
             status: "success",
             already_claimed: alreadyClaimed,
             bonus: 1,
-            anio: curYear,
+            anio: seasonKey,
             message: alreadyClaimed
-                ? "Ya habías abierto tu regalo de cumpleaños de este año."
+                ? "Ya habías abierto tu regalo de cumpleaños de esta temporada."
                 : "🎂 ¡Feliz cumpleaños! +1 punto en todas tus ligas."
         });
     }
@@ -1841,12 +1843,12 @@ export async function onRequestPost(context) {
         }
 
         // Regalo de Navidad 2026 (disponible desde el 24 dic hasta que lo abran)
-        // + Regalo de Cumpleaños (disponible desde su cumple de este año hasta que lo abra)
+        // + Regalo de Cumpleaños Temporada 26/27 (máx. 1 por temporada, Aug 2026 -> Jul 2027)
         const xmasStartTs = getMadridTimestamp(2026, 11, 24, 0, 0);
         const xmasNowMs = Date.now();
         const xmasWindowOpen = (xmasNowMs >= xmasStartTs);
         const dMadridToday = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Madrid" }));
-        const curYearMadrid = dMadridToday.getFullYear();
+        const bdaySeasonKey = 2627;
         const todayDdMm = `${String(dMadridToday.getDate()).padStart(2, '0')}-${String(dMadridToday.getMonth() + 1).padStart(2, '0')}`;
 
         const xmasClaimedSet = new Set();
@@ -1859,7 +1861,7 @@ export async function onRequestPost(context) {
             }
         } catch (_) {}
         try {
-            const bdayRows = await db.prepare('SELECT "usuario" FROM "Regalos_Cumple" WHERE "anio" = ?').bind(curYearMadrid).all();
+            const bdayRows = await db.prepare('SELECT "usuario" FROM "Regalos_Cumple" WHERE "anio" = ?').bind(bdaySeasonKey).all();
             for (const br of (bdayRows && bdayRows.results) || []) {
                 if (br && br.usuario) bdayClaimedSet.add(String(br.usuario).trim().toLowerCase());
             }
@@ -1875,10 +1877,15 @@ export async function onRequestPost(context) {
         const myBdayClaimed = bdayClaimedSet.has(String(canonicalUsuario).trim().toLowerCase());
         const myCumpleDdMm = String(userRow.Fecha_Cumple || "").trim();
         let myBdayAvailable = false;
+        let myBdayIsToday = false;
         if (/^\d{2}-\d{2}(-\d{4})?$/.test(myCumpleDdMm)) {
             const [ddStr, mmStr] = myCumpleDdMm.split('-');
-            const myBdayTs = getMadridTimestamp(curYearMadrid, parseInt(mmStr, 10) - 1, parseInt(ddStr, 10), 0, 0);
+            const mmNum = parseInt(mmStr, 10);
+            const ddNum = parseInt(ddStr, 10);
+            const bdaySeasonYear = mmNum >= 8 ? 2026 : 2027;
+            const myBdayTs = getMadridTimestamp(bdaySeasonYear, mmNum - 1, ddNum, 0, 0);
             myBdayAvailable = (xmasNowMs >= myBdayTs);
+            myBdayIsToday = (`${String(ddNum).padStart(2, '0')}-${String(mmNum).padStart(2, '0')}` === todayDdMm);
         }
 
         // Formatear clasificaciones por liga (reutilizando allLigasRows prefetched y ya deduplicado)
@@ -2020,7 +2027,8 @@ export async function onRequestPost(context) {
             regalo_cumple: {
                 disponible: myBdayAvailable,
                 reclamado: myBdayClaimed,
-                anio: curYearMadrid,
+                es_hoy: myBdayIsToday,
+                anio: '26/27',
                 bonus: 1
             },
             insignias: insigniasMap,
