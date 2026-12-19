@@ -903,7 +903,10 @@ export async function handleMatches(action, ctx) {
 
             const postStmts = [buildSaveStmt()];
             if (canEditResults && sets) postStmts.push(db.prepare('UPDATE "Ajustes" SET "Estado" = \'CERRADO\' WHERE "ID_Partido" = ?').bind(id_partido));
-            postStmts.push(db.prepare("DELETE FROM Cache_App WHERE clave LIKE 'userPointsInLiga%' OR clave LIKE 'statsLigas%'"));
+            const affectsScoring = Boolean((canEditResults && (sets !== undefined || parciales !== undefined)) || mvp_oficial !== undefined);
+            if (affectsScoring) {
+                postStmts.push(db.prepare("DELETE FROM Cache_App WHERE clave LIKE 'userPointsInLiga%' OR clave LIKE 'statsLigas%'"));
+            }
             if (visibleVal === 0) {
                 postStmts.push(db.prepare("DELETE FROM Cache_App WHERE clave = ?").bind('NOTIF_MVP_OPEN_' + id_partido));
             }

@@ -70,15 +70,23 @@ import {
 
 import { handleWrapped2026 } from './_modules/wrapped.js';
 
-// Memoria compartida en el Worker isolate para datos de lectura frecuentes (TTL: 45 seg)
+// Memoria compartida en el Worker isolate para datos de lectura frecuentes (TTL: 90 seg)
 let isolateSharedCache = {
     timestamp: 0,
     rawPartidosRes: null,
     resOfRes: null,
+    rawMvpVotesRes: null,
+    allLigasRes: null,
+    allInsigniasRes: null,
     plantillaRowsRes: null,
     ligasEqRes: null,
     regRowsRes: null,
-    ligasCfgRes: null
+    allUsersRes: null,
+    ligasCfgRes: null,
+    rawNotifRes: null,
+    xmasRowsRes: null,
+    bdayRowsRes: null,
+    bdayRowsKey: 0
 };
 
 export function invalidateIsolateCache() {
@@ -86,10 +94,18 @@ export function invalidateIsolateCache() {
         timestamp: 0,
         rawPartidosRes: null,
         resOfRes: null,
+        rawMvpVotesRes: null,
+        allLigasRes: null,
+        allInsigniasRes: null,
         plantillaRowsRes: null,
         ligasEqRes: null,
         regRowsRes: null,
-        ligasCfgRes: null
+        allUsersRes: null,
+        ligasCfgRes: null,
+        rawNotifRes: null,
+        xmasRowsRes: null,
+        bdayRowsRes: null,
+        bdayRowsKey: 0
     };
 }
 
@@ -409,6 +425,7 @@ export async function onRequestPost(context) {
                 throw err;
             }
         }
+        if (typeof invalidateIsolateCache === 'function') invalidateIsolateCache();
         return jsonResponse({
             status: "success",
             cumple_ddmm: cleanVal,
@@ -639,7 +656,12 @@ export async function onRequestPost(context) {
             'CREATE INDEX IF NOT EXISTS idx_log_accesos_ts ON "Log_Accesos"("timestamp" DESC)',
             'CREATE INDEX IF NOT EXISTS idx_push_disp_usuario ON "Suscripciones_Push_Dispositivos"("Usuario")',
             'CREATE INDEX IF NOT EXISTS idx_push_disp_2h ON "Suscripciones_Push_Dispositivos"("Opciones_2Horas")',
-            'CREATE INDEX IF NOT EXISTS idx_log_notif_estado ON "Log_Notificaciones"("Estado", "Usuario", "Tipo")'
+            'CREATE INDEX IF NOT EXISTS idx_log_notif_estado ON "Log_Notificaciones"("Estado", "Usuario", "Tipo")',
+            'CREATE INDEX IF NOT EXISTS idx_usuarios_correo_lower ON "Usuarios"(lower("Correo"))',
+            'CREATE INDEX IF NOT EXISTS idx_usuarios_cumple ON "Usuarios"("Fecha_Cumple")',
+            'CREATE INDEX IF NOT EXISTS idx_regalos_navidad_anio ON "Regalos_Navidad"("anio")',
+            'CREATE INDEX IF NOT EXISTS idx_regalos_cumple_anio ON "Regalos_Cumple"("anio")',
+            'CREATE INDEX IF NOT EXISTS idx_sesiones_token_hash ON "Sesiones"("token_hash")'
         ];
         const created = [];
         const errors = [];
@@ -1138,7 +1160,7 @@ export async function onRequestPost(context) {
         const defaultStatsCacheKey = defaultIsFrozen ? 'statsLigas_FROZEN_v3' : 'statsLigas_v3';
 
         const nowMs = Date.now();
-        const isSharedCacheValid = Boolean(nowMs - isolateSharedCache.timestamp < 45000 && isolateSharedCache.rawPartidosRes);
+        const isSharedCacheValid = Boolean(nowMs - isolateSharedCache.timestamp < 90000 && isolateSharedCache.rawPartidosRes && isolateSharedCache.allUsersRes);
 
         // Paso B: Ola única paralela con lecturas optimizadas y micro-caché en memoria isolate
         const [
@@ -1163,23 +1185,23 @@ export async function onRequestPost(context) {
         ] = await Promise.all([
             isSharedCacheValid ? Promise.resolve(isolateSharedCache.rawPartidosRes) : db.prepare('SELECT * FROM "Ajustes" ORDER BY "timestamp" ASC').all(),
             isSharedCacheValid ? Promise.resolve(isolateSharedCache.resOfRes) : db.prepare('SELECT * FROM "Resultados_Oficiales"').all(),
-            db.prepare('SELECT id_partido, usuario, jugador FROM MVP_Votos').all().catch(() => null),
+            (isSharedCacheValid && isolateSharedCache.rawMvpVotesRes) ? Promise.resolve(isolateSharedCache.rawMvpVotesRes) : db.prepare('SELECT id_partido, usuario, jugador FROM MVP_Votos').all().catch(() => null),
             db.prepare('SELECT * FROM "Permisos_Equipos" WHERE "Jugador" = ?').bind(canonicalUsuario).first(),
-            db.prepare('SELECT * FROM "Ligas"').all(),
+            (isSharedCacheValid && isolateSharedCache.allLigasRes) ? Promise.resolve(isolateSharedCache.allLigasRes) : db.prepare('SELECT * FROM "Ligas"').all(),
             isSharedCacheValid ? Promise.resolve(isolateSharedCache.ligasEqRes) : db.prepare('SELECT * FROM "Ligas_Equipos"').all(),
             db.prepare('SELECT "ID Partido", "Sets", "Puntos Dif", "a favor o en contra del local" FROM "Porras" WHERE "Usuario" = ?').bind(canonicalUsuario).all(),
-            db.prepare('SELECT "Usuario", "Admin Web", "Directiva / Staff", "Entrenador de", "Jugador de", "Exjugador", "Genero", "Avatar", "Avatar_Url", "Lesionado", "Lesion_Desc", "Custom_Badge", "Custom_Emoji", "Custom_Desc", "Permiso_MVP", "Permiso_Resultados", "Verificado", "Equipo_Club", "Aviso_Moderacion" FROM "Insignias"').all(),
+            (isSharedCacheValid && isolateSharedCache.allInsigniasRes) ? Promise.resolve(isolateSharedCache.allInsigniasRes) : db.prepare('SELECT "Usuario", "Admin Web", "Directiva / Staff", "Entrenador de", "Jugador de", "Exjugador", "Genero", "Avatar", "Avatar_Url", "Lesionado", "Lesion_Desc", "Custom_Badge", "Custom_Emoji", "Custom_Desc", "Permiso_MVP", "Permiso_Resultados", "Verificado", "Equipo_Club", "Aviso_Moderacion" FROM "Insignias"').all(),
             isSharedCacheValid ? Promise.resolve(isolateSharedCache.plantillaRowsRes) : db.prepare('SELECT id, dorsal, nombre, apodo, posicion, usuario FROM Plantilla_Superliga_2_Masc ORDER BY dorsal ASC, id ASC').all()
                 .catch(async () => db.prepare('SELECT dorsal, nombre, apodo, posicion, usuario FROM Plantilla_Superliga_2_Masc ORDER BY dorsal ASC').all()
                     .catch(async () => db.prepare('SELECT dorsal, nombre, apodo, posicion FROM Plantilla_Superliga ORDER BY dorsal ASC').all().catch(() => ({ results: [] })))),
             db.prepare('SELECT * FROM "Permisos_Secreta" WHERE "Usuario" = ?').bind(canonicalUsuario).first(),
             db.prepare('SELECT "Usuario", "Equipo", "Puntos Predichos" FROM "Predicciones_Secretas" WHERE "Usuario" = ?').bind(canonicalUsuario).all(),
             isSharedCacheValid ? Promise.resolve(isolateSharedCache.regRowsRes) : db.prepare('SELECT "Regla", "Puntos" FROM "Reglas_Puntuacion"').all(),
-            db.prepare('SELECT "Usuario", "Nombre Real" FROM "Usuarios"').all(),
+            (isSharedCacheValid && isolateSharedCache.allUsersRes) ? Promise.resolve(isolateSharedCache.allUsersRes) : db.prepare('SELECT "Usuario", "Nombre Real", "Fecha_Cumple" FROM "Usuarios"').all().catch(async () => db.prepare('SELECT "Usuario", "Nombre Real" FROM "Usuarios"').all()),
             db.prepare("SELECT clave, valor FROM Cache_App WHERE clave IN ('FREEZE_OVERRIDE', 'NOTIF_SOLO_ADMIN', ?, ?, ?)").bind(autoKeyLogin, defaultCacheKey, defaultStatsCacheKey).all().catch(() => null),
             isSharedCacheValid ? Promise.resolve(isolateSharedCache.ligasCfgRes) : db.prepare('SELECT * FROM "Ligas_Config"').all().catch(() => null),
             db.prepare('SELECT activo FROM "Monitor_Usuarios" WHERE "usuario" = ?').bind(canonicalUsuario).first().catch(() => null),
-            db.prepare('SELECT * FROM "Notificaciones" WHERE "Visibilidad" IS NULL OR ("Visibilidad" != \'OCULTAR\' AND "Visibilidad" != \'BORRADA\' AND "Visibilidad" != \'ELIMINADA\') ORDER BY "timestamp" DESC, "ID" DESC').all().catch(() => null),
+            (isSharedCacheValid && isolateSharedCache.rawNotifRes) ? Promise.resolve(isolateSharedCache.rawNotifRes) : db.prepare('SELECT * FROM "Notificaciones" WHERE "Visibilidad" IS NULL OR ("Visibilidad" != \'OCULTAR\' AND "Visibilidad" != \'BORRADA\' AND "Visibilidad" != \'ELIMINADA\') ORDER BY "timestamp" DESC, "ID" DESC').all().catch(() => null),
             db.prepare('SELECT "Suscripcion_JSON", "Opciones_Viernes", "Opciones_2Horas", "Opciones_SoloOlvidos", "Opciones_Descongelacion", "Opciones_Mvp", "Equipos_Permitidos" FROM "Suscripciones_Push_Dispositivos" WHERE "Usuario" = ? ORDER BY "Ultima_Actualizacion" DESC LIMIT 1').bind(canonicalUsuario).first()
                 .catch(async (err) => isSchemaMissingErr(err)
                     ? db.prepare('SELECT "Suscripcion_JSON", "Opciones_Viernes", "Opciones_2Horas", "Opciones_SoloOlvidos", "Equipos_Permitidos" FROM "Suscripciones_Push_Dispositivos" WHERE "Usuario" = ? ORDER BY "Ultima_Actualizacion" DESC LIMIT 1').bind(canonicalUsuario).first().catch(() => null)
@@ -1191,10 +1213,18 @@ export async function onRequestPost(context) {
                 timestamp: nowMs,
                 rawPartidosRes,
                 resOfRes,
+                rawMvpVotesRes,
+                allLigasRes,
+                allInsigniasRes,
                 plantillaRowsRes,
                 ligasEqRes,
                 regRowsRes,
-                ligasCfgRes
+                allUsersRes,
+                ligasCfgRes,
+                rawNotifRes,
+                xmasRowsRes: null,
+                bdayRowsRes: null,
+                bdayRowsKey: 0
             };
         }
 
@@ -1863,23 +1893,34 @@ export async function onRequestPost(context) {
         const bdayClaimedSet = new Set();
         const cumplesHoyMap = {};
         try {
-            const xmasRows = await db.prepare('SELECT "usuario" FROM "Regalos_Navidad" WHERE "anio" = 2026').all();
+            const xmasRows = (isSharedCacheValid && isolateSharedCache.xmasRowsRes)
+                ? isolateSharedCache.xmasRowsRes
+                : await db.prepare('SELECT "usuario" FROM "Regalos_Navidad" WHERE "anio" = 2026').all();
+            if (xmasRows) isolateSharedCache.xmasRowsRes = xmasRows;
             for (const xr of (xmasRows && xmasRows.results) || []) {
                 if (xr && xr.usuario) xmasClaimedSet.add(String(xr.usuario).trim().toLowerCase());
             }
         } catch (_) {}
         try {
-            const bdayRows = await db.prepare('SELECT "usuario" FROM "Regalos_Cumple" WHERE "anio" = ?').bind(bdaySeasonKey).all();
+            const bdayRows = (isSharedCacheValid && isolateSharedCache.bdayRowsRes && isolateSharedCache.bdayRowsKey === bdaySeasonKey)
+                ? isolateSharedCache.bdayRowsRes
+                : await db.prepare('SELECT "usuario" FROM "Regalos_Cumple" WHERE "anio" = ?').bind(bdaySeasonKey).all();
+            if (bdayRows) {
+                isolateSharedCache.bdayRowsRes = bdayRows;
+                isolateSharedCache.bdayRowsKey = bdaySeasonKey;
+            }
             for (const br of (bdayRows && bdayRows.results) || []) {
                 if (br && br.usuario) bdayClaimedSet.add(String(br.usuario).trim().toLowerCase());
             }
         } catch (_) {}
         try {
-            const cRows = await db.prepare('SELECT "Usuario", "Fecha_Cumple" FROM "Usuarios" WHERE "Fecha_Cumple" LIKE ?').bind(todayDdMm + '%').all();
             const curYearToday = dMadridToday.getFullYear();
-            for (const cr of (cRows && cRows.results) || []) {
-                if (!cr || !cr.Usuario) continue;
-                const fcParts = String(cr.Fecha_Cumple || '').split('-');
+            const userListForBday = (allUsersRes && allUsersRes.results) || [];
+            for (const cr of userListForBday) {
+                if (!cr || !cr.Usuario || !cr.Fecha_Cumple) continue;
+                const fcStr = String(cr.Fecha_Cumple).trim();
+                if (!fcStr.startsWith(todayDdMm)) continue;
+                const fcParts = fcStr.split('-');
                 const bornYear = fcParts.length === 3 ? parseInt(fcParts[2], 10) : 0;
                 const edad = (bornYear >= 1920 && bornYear <= curYearToday) ? (curYearToday - bornYear) : null;
                 cumplesHoyMap[cr.Usuario] = { cumple: true, edad };
