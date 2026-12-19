@@ -328,7 +328,7 @@ export async function onRequestPost(context) {
 
     // ------------------------------------------------------------------------
     // REGALO SORPRESA DE NAVIDAD 2026 (+1 punto en todas las ligas)
-    // Ventana oficial: 24 Dic 2026 00:00 -> 26 Dic 2026 23:59 (Europe/Madrid)
+    // Disponible desde el 24 Dic 2026 00:00 (Europe/Madrid) hasta que lo abran
     // ------------------------------------------------------------------------
     if (action === "claim_regalo_navidad") {
         const user = await getAuthUser();
@@ -338,10 +338,9 @@ export async function onRequestPost(context) {
         }
         const nowMs = Date.now();
         const startTs = getMadridTimestamp(2026, 11, 24, 0, 0);
-        const endTs = getMadridTimestamp(2026, 11, 26, 23, 59) + 59999;
         const isAdm = await isAdminUser(db, user.Usuario);
-        if (!isAdm && (nowMs < startTs || nowMs > endTs)) {
-            return jsonResponse({ status: "error", message: "El regalo de Navidad solo se puede abrir del 24 al 26 de diciembre." }, 403);
+        if (!isAdm && nowMs < startTs) {
+            return jsonResponse({ status: "error", message: "El regalo de Navidad estará disponible a partir del 24 de diciembre." }, 403);
         }
 
         const ensureGiftTable = () => db.prepare('CREATE TABLE IF NOT EXISTS "Regalos_Navidad" ("usuario" TEXT, "anio" INTEGER, "claimed_ts" INTEGER, PRIMARY KEY ("usuario", "anio"))').run();
@@ -374,6 +373,94 @@ export async function onRequestPost(context) {
             message: alreadyClaimed
                 ? "Ya habías abierto tu regalo de Navidad (+1 punto aplicado)."
                 : "🎄 ¡Feliz Navidad! Has conseguido +1 punto en todas tus ligas."
+        });
+    }
+
+    // ------------------------------------------------------------------------
+    // CUMPLEAÑOS OPCIONAL (DD-MM) + REGALO +1 PUNTO EN TODAS LAS LIGAS
+    // ------------------------------------------------------------------------
+    if (action === "save_cumple") {
+        const user = await getAuthUser();
+        if (!user) return jsonResponse({ status: "error", message: "Sesión no válida." }, 401);
+        const raw = String(body.cumple_ddmm || "").trim();
+        let cleanVal = "";
+        if (raw) {
+            const m = raw.match(/^(\d{1,2})[-\/](\d{1,2})$/);
+            if (!m) return jsonResponse({ status: "error", message: "Formato inválido (usa día y mes)." }, 400);
+            const dd = parseInt(m[1], 10);
+            const mm = parseInt(m[2], 10);
+            if (mm < 1 || mm > 12 || dd < 1 || dd > 31) {
+                return jsonResponse({ status: "error", message: "Día o mes no válido." }, 400);
+            }
+            cleanVal = `${String(dd).padStart(2, '0')}-${String(mm).padStart(2, '0')}`;
+        }
+        try {
+            await db.prepare('UPDATE "Usuarios" SET "Fecha_Cumple" = ? WHERE "Usuario" = ?').bind(cleanVal, user.Usuario).run();
+        } catch (err) {
+            if (isSchemaMissingErr(err)) {
+                await db.prepare('ALTER TABLE "Usuarios" ADD COLUMN "Fecha_Cumple" TEXT').run().catch(() => {});
+                await db.prepare('UPDATE "Usuarios" SET "Fecha_Cumple" = ? WHERE "Usuario" = ?').bind(cleanVal, user.Usuario).run();
+            } else {
+                throw err;
+            }
+        }
+        return jsonResponse({
+            status: "success",
+            cumple_ddmm: cleanVal,
+            message: cleanVal ? `🎂 Cumpleaños guardado (${cleanVal.replace('-', '/')}).` : "Cumpleaños eliminado de tu perfil."
+        });
+    }
+
+    if (action === "claim_regalo_cumple") {
+        const user = await getAuthUser();
+        if (!user) return jsonResponse({ status: "error", message: "Sesión no válida." }, 401);
+        if (user.is_banned) {
+            return jsonResponse({ status: "error", code: "USUARIO_BANEADO", message: "Tu cuenta está suspendida." }, 403);
+        }
+        const nowMs = Date.now();
+        const dMad = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Madrid" }));
+        const curYear = dMad.getFullYear();
+        const savedCumple = String(user.Fecha_Cumple || "").trim();
+        const isAdm = await isAdminUser(db, user.Usuario);
+        if (!isAdm) {
+            if (!savedCumple || !/^\d{2}-\d{2}$/.test(savedCumple)) {
+                return jsonResponse({ status: "error", message: "Primero guarda tu fecha de cumpleaños en Perfil." }, 400);
+            }
+            const [ddStr, mmStr] = savedCumple.split('-');
+            const bdayTs = getMadridTimestamp(curYear, parseInt(mmStr, 10) - 1, parseInt(ddStr, 10), 0, 0);
+            if (nowMs < bdayTs) {
+                return jsonResponse({ status: "error", message: "Aún no ha llegado tu cumpleaños de este año." }, 403);
+            }
+        }
+        const ensureBdayTable = () => db.prepare('CREATE TABLE IF NOT EXISTS "Regalos_Cumple" ("usuario" TEXT, "anio" INTEGER, "claimed_ts" INTEGER, PRIMARY KEY ("usuario", "anio"))').run();
+        const canonicalU = user.Usuario;
+        let alreadyClaimed = false;
+        try {
+            const existing = await db.prepare('SELECT "claimed_ts" FROM "Regalos_Cumple" WHERE lower("usuario") = lower(?) AND "anio" = ?').bind(canonicalU, curYear).first();
+            if (existing) alreadyClaimed = true;
+            else {
+                await db.prepare('INSERT OR IGNORE INTO "Regalos_Cumple" ("usuario", "anio", "claimed_ts") VALUES (?, ?, ?)').bind(canonicalU, curYear, nowMs).run();
+            }
+        } catch (err) {
+            if (isSchemaMissingErr(err)) {
+                await ensureBdayTable();
+                await db.prepare('INSERT OR IGNORE INTO "Regalos_Cumple" ("usuario", "anio", "claimed_ts") VALUES (?, ?, ?)').bind(canonicalU, curYear, nowMs).run();
+            } else {
+                throw err;
+            }
+        }
+        if (!alreadyClaimed) {
+            await db.prepare("DELETE FROM Cache_App WHERE clave LIKE 'userPointsInLiga%' OR clave LIKE 'statsLigas%'").run().catch(() => {});
+            if (typeof invalidateIsolateCache === 'function') invalidateIsolateCache();
+        }
+        return jsonResponse({
+            status: "success",
+            already_claimed: alreadyClaimed,
+            bonus: 1,
+            anio: curYear,
+            message: alreadyClaimed
+                ? "Ya habías abierto tu regalo de cumpleaños de este año."
+                : "🎂 ¡Feliz cumpleaños! +1 punto en todas tus ligas."
         });
     }
 
@@ -1748,19 +1835,46 @@ export async function onRequestPost(context) {
             if (b.Usuario) userVerificadoMap[b.Usuario] = b.Verificado || 'APROBADO';
         }
 
-        // Regalo de Navidad 2026: +1 punto en todas las ligas para quienes ya lo reclamaron
+        // Regalo de Navidad 2026 (disponible desde el 24 dic hasta que lo abran)
+        // + Regalo de Cumpleaños (disponible desde su cumple de este año hasta que lo abra)
         const xmasStartTs = getMadridTimestamp(2026, 11, 24, 0, 0);
-        const xmasEndTs = getMadridTimestamp(2026, 11, 26, 23, 59) + 59999;
         const xmasNowMs = Date.now();
-        const xmasWindowOpen = (xmasNowMs >= xmasStartTs && xmasNowMs <= xmasEndTs);
+        const xmasWindowOpen = (xmasNowMs >= xmasStartTs);
+        const dMadridToday = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Madrid" }));
+        const curYearMadrid = dMadridToday.getFullYear();
+        const todayDdMm = `${String(dMadridToday.getDate()).padStart(2, '0')}-${String(dMadridToday.getMonth() + 1).padStart(2, '0')}`;
+
         const xmasClaimedSet = new Set();
+        const bdayClaimedSet = new Set();
+        const cumplesHoyMap = {};
         try {
             const xmasRows = await db.prepare('SELECT "usuario" FROM "Regalos_Navidad" WHERE "anio" = 2026').all();
             for (const xr of (xmasRows && xmasRows.results) || []) {
                 if (xr && xr.usuario) xmasClaimedSet.add(String(xr.usuario).trim().toLowerCase());
             }
         } catch (_) {}
+        try {
+            const bdayRows = await db.prepare('SELECT "usuario" FROM "Regalos_Cumple" WHERE "anio" = ?').bind(curYearMadrid).all();
+            for (const br of (bdayRows && bdayRows.results) || []) {
+                if (br && br.usuario) bdayClaimedSet.add(String(br.usuario).trim().toLowerCase());
+            }
+        } catch (_) {}
+        try {
+            const cRows = await db.prepare('SELECT "Usuario", "Fecha_Cumple" FROM "Usuarios" WHERE "Fecha_Cumple" = ?').bind(todayDdMm).all();
+            for (const cr of (cRows && cRows.results) || []) {
+                if (cr && cr.Usuario) cumplesHoyMap[cr.Usuario] = true;
+            }
+        } catch (_) {}
+
         const myXmasClaimed = xmasClaimedSet.has(String(canonicalUsuario).trim().toLowerCase());
+        const myBdayClaimed = bdayClaimedSet.has(String(canonicalUsuario).trim().toLowerCase());
+        const myCumpleDdMm = String(userRow.Fecha_Cumple || "").trim();
+        let myBdayAvailable = false;
+        if (/^\d{2}-\d{2}$/.test(myCumpleDdMm)) {
+            const [ddStr, mmStr] = myCumpleDdMm.split('-');
+            const myBdayTs = getMadridTimestamp(curYearMadrid, parseInt(mmStr, 10) - 1, parseInt(ddStr, 10), 0, 0);
+            myBdayAvailable = (xmasNowMs >= myBdayTs);
+        }
 
         // Formatear clasificaciones por liga (reutilizando allLigasRows prefetched y ya deduplicado)
         const clasificacionesFormateadas = {};
@@ -1780,10 +1894,11 @@ export async function onRequestPost(context) {
                     seenInLiga.add(uKey);
                     const basePtsLiga = (userPointsInLiga[uName] && userPointsInLiga[uName][lName]) || 0;
                     const xmasBonusLiga = xmasClaimedSet.has(uKey) ? 1 : 0;
+                    const bdayBonusLiga = bdayClaimedSet.has(uKey) ? 1 : 0;
                     ranking.push({
                         jugador: uName,
                         nombre_real: mapNombresReales[uName] || uName,
-                        puntos: basePtsLiga + xmasBonusLiga,
+                        puntos: basePtsLiga + xmasBonusLiga + bdayBonusLiga,
                         puntos_pendientes: isThisLigaFrozen ? ((userPointsInLiga[uName] && userPointsInLiga[uName]["_pendientes_" + lName]) || 0) : 0
                     });
                 }
@@ -1893,6 +2008,14 @@ export async function onRequestPost(context) {
                 disponible: xmasWindowOpen,
                 reclamado: myXmasClaimed,
                 anio: 2026,
+                bonus: 1
+            },
+            cumple_ddmm: myCumpleDdMm,
+            cumples_hoy: cumplesHoyMap,
+            regalo_cumple: {
+                disponible: myBdayAvailable,
+                reclamado: myBdayClaimed,
+                anio: curYearMadrid,
                 bonus: 1
             },
             insignias: insigniasMap,

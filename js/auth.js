@@ -2256,8 +2256,8 @@ window.mostrarModalRegaloNavidad = function(regaloCfg, isPreview = false) {
                     stage.innerHTML = `
                       <div style="font-size:3.6rem; line-height:1; margin:4px 0 12px;">🎄</div>
                       <div style="display:inline-block; padding:6px 16px; border-radius:999px; background:rgba(16,185,129,0.18); border:1px solid rgba(16,185,129,0.45); color:#6ee7b7; font-family:'Space Grotesk', sans-serif; font-size:1.85rem; font-weight:900; margin-bottom:10px;">+1 PUNTO</div>
-                      <div style="font-size:0.95rem; font-weight:800; color:#fff; margin-bottom:6px;">¡En todas tus ligas!</div>
-                      <p style="font-size:0.8rem; color:var(--text-muted); margin:0 0 18px; line-height:1.4;">Pero nada más eh, no te vengas arriba.<br>¡Felices fiestas y a seguir acertando! 🏐</p>
+                      <div style="font-size:0.95rem; font-weight:800; color:#fff; margin-bottom:6px;">¡Tiramos la casa por la ventana!</div>
+                      <p style="font-size:0.8rem; color:var(--text-muted); margin:0 0 18px; line-height:1.45;">Como es Navidad y por nuestra <strong style="color:var(--secondary-color);">gran generosidad</strong>, te regalamos <strong style="color:#fff;">+1 punto en todas tus ligas</strong>.<br>¡No se diga que no somos detallistas! 😂🏐</p>
                       <button type="button" onclick="document.getElementById('vcvNavidadGiftModal')?.remove(); if(typeof window.recargarDatosAppSilencioso==='function' && !${isPreview}) window.recargarDatosAppSilencioso(true);" style="width:100%; padding:11px 16px; border:1px solid rgba(255,255,255,0.16); border-radius:14px; font-weight:800; font-size:0.86rem; color:#fff; background:rgba(255,255,255,0.08); cursor:pointer;">¡Gracias! 🎉</button>
                     `;
                 }
@@ -2269,17 +2269,156 @@ window.mostrarModalRegaloNavidad = function(regaloCfg, isPreview = false) {
     }
 };
 
-// Auto-mostrar el regalo en Navidad (24–26 dic) o al probar con ?preview_navidad=1
+// ==================================================================
+// 🎂 REGALO DE CUMPLEAÑOS (+1 punto en todas las ligas) + SELECTOR OPCIONAL EN PERFIL
+// ==================================================================
+window.mostrarModalRegaloCumple = function(regaloCfg, isPreview = false) {
+    if (document.getElementById('vcvCumpleGiftModal')) return;
+    if (!isPreview && (!regaloCfg || !regaloCfg.disponible || regaloCfg.reclamado)) return;
+
+    const modal = document.createElement('div');
+    modal.id = 'vcvCumpleGiftModal';
+    modal.style.cssText = 'position:fixed; inset:0; z-index:100001; background:rgba(7,2,13,0.82); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); display:flex; align-items:center; justify-content:center; padding:20px; animation:vcvTabEnter 0.3s ease both;';
+    modal.innerHTML = `
+      <div style="width:100%; max-width:340px; border-radius:26px; padding:28px 22px 24px; text-align:center; background:linear-gradient(160deg, rgba(64,18,86,0.97) 0%, rgba(20,6,30,0.99) 100%); border:1px solid rgba(245,197,66,0.45); box-shadow:0 24px 60px rgba(0,0,0,0.7); position:relative;">
+        <button type="button" onclick="document.getElementById('vcvCumpleGiftModal')?.remove();" aria-label="Cerrar" style="position:absolute; top:12px; right:12px; width:30px; height:30px; border-radius:50%; border:1px solid rgba(255,255,255,0.14); background:rgba(255,255,255,0.06); color:#fff; font-size:0.9rem; cursor:pointer; display:flex; align-items:center; justify-content:center;">✕</button>
+        <div id="vcvCumpleStage">
+          <div style="font-size:4.2rem; line-height:1; margin:6px 0 14px; animation:vcvGiftShake 1.6s ease-in-out infinite; display:inline-block;">🎂</div>
+          <div style="font-family:'Space Grotesk', sans-serif; font-size:1.35rem; font-weight:900; color:#fff; margin-bottom:6px;">¡Feliz Cumpleaños!</div>
+          <p style="font-size:0.84rem; color:var(--text-muted); margin:0 0 20px; line-height:1.45;">
+            Como es tu cumple, en VCV Play también tenemos un detallito para ti.
+          </p>
+          <button type="button" id="btnAbrirRegaloCumple" style="width:100%; padding:13px 16px; border:none; border-radius:14px; font-weight:900; font-size:0.92rem; color:#140818; background:linear-gradient(135deg, #ffd766, #f5c542); box-shadow:0 8px 22px rgba(245,197,66,0.35); cursor:pointer;">
+            🎁 Abrir mi regalo
+          </button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+
+    const btn = document.getElementById('btnAbrirRegaloCumple');
+    if (btn) {
+        btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            btn.textContent = 'Abriendo...';
+            let ok = isPreview;
+            if (!isPreview) {
+                try {
+                    const res = await fetchSeguro(scriptURL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify({ action: 'claim_regalo_cumple', usuario: currentUser, password: currentPassword })
+                    });
+                    const d = await res.json();
+                    if (d && d.status === 'success') ok = true;
+                    else { btn.disabled = false; btn.textContent = '🎁 Reintentar'; return; }
+                } catch (_) { btn.disabled = false; btn.textContent = '🎁 Reintentar'; return; }
+            }
+            if (ok) {
+                if (typeof confetti === 'function') {
+                    confetti({ particleCount: 95, spread: 75, origin: { y: 0.55 }, colors: ['#f5c542', '#c084fc', '#38bdf8', '#ffffff'] });
+                }
+                const stage = document.getElementById('vcvCumpleStage');
+                if (stage) {
+                    stage.innerHTML = `
+                      <div style="font-size:3.5rem; line-height:1; margin:4px 0 12px;">🥳</div>
+                      <div style="display:inline-block; padding:6px 16px; border-radius:999px; background:rgba(16,185,129,0.18); border:1px solid rgba(16,185,129,0.45); color:#6ee7b7; font-family:'Space Grotesk', sans-serif; font-size:1.85rem; font-weight:900; margin-bottom:10px;">+1 PUNTO</div>
+                      <div style="font-size:0.95rem; font-weight:800; color:#fff; margin-bottom:6px;">¡En todas tus ligas!</div>
+                      <p style="font-size:0.8rem; color:var(--text-muted); margin:0 0 18px; line-height:1.4;">¡Que pases un día increíble y a ganar la jornada! 🏐🎂</p>
+                      <button type="button" onclick="document.getElementById('vcvCumpleGiftModal')?.remove(); if(typeof window.recargarDatosAppSilencioso==='function' && !${isPreview}) window.recargarDatosAppSilencioso(true);" style="width:100%; padding:11px 16px; border:1px solid rgba(255,255,255,0.16); border-radius:14px; font-weight:800; font-size:0.86rem; color:#fff; background:rgba(255,255,255,0.08); cursor:pointer;">¡Gracias! 🎉</button>`;
+                }
+                if (window.appData && window.appData.regalo_cumple) window.appData.regalo_cumple.reclamado = true;
+            }
+        });
+    }
+};
+
+window.renderPerfilCumpleCard = function(data) {
+    const sec = document.getElementById('enlacesRfevbSection');
+    if (!sec || !data || window.isGuestMode) return;
+    let card = document.getElementById('perfilCumpleCard');
+    if (!card) {
+        card = document.createElement('div');
+        card.id = 'perfilCumpleCard';
+        sec.appendChild(card);
+    }
+    const saved = String(data.cumple_ddmm || '');
+    const [sDia, sMes] = /^\d{2}-\d{2}$/.test(saved) ? saved.split('-') : ['', ''];
+    const meses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+    const optDias = `<option value="">Día</option>` + Array.from({ length: 31 }, (_, i) => {
+        const v = String(i + 1).padStart(2, '0');
+        return `<option value="${v}" ${v === sDia ? 'selected' : ''}>${i + 1}</option>`;
+    }).join('');
+    const optMeses = `<option value="">Mes</option>` + meses.map((m, i) => {
+        const v = String(i + 1).padStart(2, '0');
+        return `<option value="${v}" ${v === sMes ? 'selected' : ''}>${m}</option>`;
+    }).join('');
+
+    card.innerHTML = `
+      <div class="vcv-card-v2" style="margin-top: 16px; margin-bottom: 16px; padding: 15px 16px; border-radius: 20px; border: 1px solid rgba(245, 197, 66, 0.24);">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
+          <div style="font-size:0.9rem; font-weight:800; color:var(--text-main);">🎂 Mi Cumpleaños <span style="font-size:0.7rem; font-weight:600; color:var(--text-muted);">(opcional)</span></div>
+          ${saved ? `<span style="font-size:0.7rem; font-weight:800; color:var(--secondary-color); background:rgba(245,197,66,0.14); padding:2px 8px; border-radius:999px;">${sDia}/${sMes}</span>` : ''}
+        </div>
+        <p style="font-size:0.74rem; color:var(--text-muted); margin:0 0 10px; line-height:1.35;">Sin año, solo día y mes. El día de tu cumple te saldrá una tarta en el Ranking y un regalo sorpresa de <b style="color:var(--secondary-color);">+1 punto</b>.</p>
+        <div style="display:grid; grid-template-columns: 0.9fr 1.3fr auto; gap:8px; align-items:center;">
+          <select id="selPerfilCumpleDia" class="form-control" style="padding:8px; font-size:0.82rem;">${optDias}</select>
+          <select id="selPerfilCumpleMes" class="form-control" style="padding:8px; font-size:0.82rem;">${optMeses}</select>
+          <button type="button" id="btnGuardarCumplePerfil" onclick="window.guardarCumplePerfil()" style="padding:9px 14px; border:none; border-radius:12px; background:var(--secondary-color); color:#140818; font-weight:900; font-size:0.8rem; cursor:pointer; white-space:nowrap;">Guardar</button>
+        </div>
+        <div id="msgPerfilCumple" style="font-size:0.74rem; margin-top:6px; display:none;"></div>
+      </div>`;
+};
+
+window.guardarCumplePerfil = async function() {
+    const d = (document.getElementById('selPerfilCumpleDia') || {}).value || '';
+    const m = (document.getElementById('selPerfilCumpleMes') || {}).value || '';
+    const msg = document.getElementById('msgPerfilCumple');
+    const btn = document.getElementById('btnGuardarCumplePerfil');
+    if ((d && !m) || (!d && m)) {
+        if (msg) { msg.style.display = 'block'; msg.style.color = '#f5c542'; msg.textContent = 'Elige día y mes (o deja ambos vacíos para quitarlo).'; }
+        return;
+    }
+    const val = (d && m) ? `${d}-${m}` : '';
+    if (btn) { btn.disabled = true; btn.textContent = '...'; }
+    try {
+        const res = await fetchSeguro(scriptURL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'save_cumple', cumple_ddmm: val, usuario: currentUser, password: currentPassword })
+        });
+        const data = await res.json();
+        if (data && data.status === 'success') {
+            if (window.appData) window.appData.cumple_ddmm = data.cumple_ddmm || '';
+            if (msg) { msg.style.display = 'block'; msg.style.color = '#10b981'; msg.textContent = data.message; }
+            window.renderPerfilCumpleCard(window.appData);
+        } else if (msg) {
+            msg.style.display = 'block'; msg.style.color = '#ef4444'; msg.textContent = (data && data.message) || 'Error guardando.';
+        }
+    } catch (_) {
+        if (msg) { msg.style.display = 'block'; msg.style.color = '#ef4444'; msg.textContent = 'Error de conexión.'; }
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Guardar'; }
+    }
+};
+
+// Auto-mostrar el regalo de Navidad (desde 24 dic hasta abrirlo), el de cumpleaños o vistas previas (?preview_navidad=1 / ?preview_cumple=1)
 (function() {
     let tries = 0;
     const t = setInterval(() => {
         tries++;
-        const isPreview = window.location.search.includes('preview_navidad=1');
+        const qs = window.location.search || '';
+        const isPrevXmas = qs.includes('preview_navidad=1');
+        const isPrevBday = qs.includes('preview_cumple=1');
         if (window.appData && !window.isGuestMode) {
-            if (isPreview) {
+            window.renderPerfilCumpleCard(window.appData);
+            if (isPrevXmas) {
                 window.mostrarModalRegaloNavidad(window.appData.regalo_navidad || {}, true);
+            } else if (isPrevBday) {
+                window.mostrarModalRegaloCumple(window.appData.regalo_cumple || {}, true);
             } else if (window.appData.regalo_navidad && window.appData.regalo_navidad.disponible && !window.appData.regalo_navidad.reclamado) {
                 window.mostrarModalRegaloNavidad(window.appData.regalo_navidad, false);
+            } else if (window.appData.regalo_cumple && window.appData.regalo_cumple.disponible && !window.appData.regalo_cumple.reclamado) {
+                window.mostrarModalRegaloCumple(window.appData.regalo_cumple, false);
             }
             clearInterval(t);
         } else if (tries > 50) {
