@@ -7,12 +7,21 @@
    1. ESTILOS BASE Y OVERLAY DE AUTO-LOGIN
    ========================================================================== */
 html {
-    background-color: #120517 !important;
+    background-color: #07020d !important;
     min-height: 100% !important;
     min-height: -webkit-fill-available !important;
   }
   body {
-    background-color: #120517 !important;
+    background-color: #07020d !important;
+    background-image: none !important;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: -120px 0 -120px 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(circle at 50% 8%, rgba(123, 44, 191, 0.22), transparent 52%), #07020d;
   }
   html.vcv-auto-logging-in #loginSection {
     display: none !important;
@@ -23,21 +32,22 @@ html {
   #vcvAutoLoginOverlay {
     display: none;
     position: fixed;
-    top: 0;
+    top: -100px;
     left: 0;
     right: 0;
     bottom: -100px;
     width: 100vw;
-    height: calc(100% + 100px);
-    height: calc(100vh + 100px);
-    height: calc(100dvh + 100px);
+    height: calc(100% + 200px);
+    height: calc(100vh + 200px);
+    height: calc(100dvh + 200px);
     min-height: -webkit-fill-available;
-    background: #120517 !important;
+    background: radial-gradient(circle at 50% 30%, rgba(123, 44, 191, 0.20), transparent 55%), #07020d !important;
     z-index: 99999;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 14px;
+    padding-top: calc(100px + env(safe-area-inset-top, 0px));
     padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px));
     box-sizing: border-box;
   }
@@ -1337,8 +1347,7 @@ html {
     
     body {
       background-color: var(--bg-general) !important;
-      background-image: radial-gradient(circle at 50% -15%, rgba(123, 44, 191, 0.22), transparent 52%) !important;
-      background-attachment: fixed !important;
+      background-image: none !important;
       font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif !important;
       color: var(--text-main) !important;
       letter-spacing: -0.01em !important;
@@ -3406,4 +3415,25 @@ textarea:focus-visible,
 
 .bottom-nav-v2 .nav-item-v2.active::after {
   display: none !important;
+}
+
+/* Transición suave al cambiar entre pestañas principales */
+@keyframes vcvTabEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+#carteleraSection:not([style*="display: none"]):not([style*="display:none"]),
+#clasificacionesSection:not([style*="display: none"]):not([style*="display:none"]),
+#historialSection:not([style*="display: none"]):not([style*="display:none"]),
+#calendarioSection:not([style*="display: none"]):not([style*="display:none"]),
+#enlacesRfevbSection:not([style*="display: none"]):not([style*="display:none"]),
+#guestInfoSection:not([style*="display: none"]):not([style*="display:none"]) {
+  animation: vcvTabEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }

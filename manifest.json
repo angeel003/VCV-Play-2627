@@ -3,8 +3,8 @@
   "short_name": "VCV Play 2627",
   "start_url": "./index.html?v=v2.2",
   "display": "standalone",
-  "background_color": "#120517",
-  "theme_color": "#120517",
+  "background_color": "#07020d",
+  "theme_color": "#07020d",
   "orientation": "portrait",
   "icons": [
     {
