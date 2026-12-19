@@ -106,14 +106,10 @@ window.renderCarteleraHTML = function(data) {
                 }
             }
         }
-        const parcialLines = [];
-        for (let i = 0; i < alignedParciales.length; i += 2) {
-            parcialLines.push(alignedParciales.slice(i, i + 2).join(' · '));
-        }
-        const parcialesLineHtml = parcialLines.length > 0
-            ? `<div style="font-size:0.58rem; font-weight:600; opacity:0.85; line-height:1.25; margin-top:2px; white-space:nowrap; text-align:center;">${parcialLines.join('<br>')}</div>`
+        const parcialesInline = alignedParciales.length > 0
+            ? `<span style="opacity:0.38; margin:0 5px;">|</span><span style="opacity:0.85; font-weight:600;">${alignedParciales.join(' · ')}</span>`
             : '';
-        return `<div class="ida-ref-mini" title="Resultado en el partido de ida" style="display:flex; flex-direction:column; align-items:center; color:var(--text-muted); opacity:0.62; text-align:center;"><div style="font-size:0.65rem; font-weight:700; line-height:1.15; white-space:nowrap;">Ida: ${idaLeftSets}-${idaRightSets}</div>${parcialesLineHtml}</div>`;
+        return `<div class="ida-ref-mini" title="Resultado en el partido de ida" style="display:inline-flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:2px; padding:4px 11px; border-radius:999px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); color:var(--text-muted); font-size:0.68rem; line-height:1.2; font-variant-numeric:tabular-nums;"><span style="font-weight:800; color:var(--text-main); opacity:0.82;">Ida ${idaLeftSets}-${idaRightSets}</span>${parcialesInline}</div>`;
     };
 
     let equiposPermitidos = 0;
