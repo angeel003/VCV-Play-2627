@@ -969,7 +969,22 @@
             }
         }
 
-        // 2. Chrome/Edge escritorio -> Document Picture-in-Picture (ventana emergente flotante siempre visible al cambiar de pestaña o app)
+        // 2. YouTube en escritorio: Document PiP abre un documento about:blank donde Chromium
+        // no siempre envía el HTTP Referer y YouTube devuelve Error 153. Abrir una ventana flotante
+        // nativa de YouTube evita el error al 100% y permite usar PiP/controles nativos.
+        const isMobile = /Android|iPhone|iPad|iPod/i.test((navigator && navigator.userAgent) || '');
+        if (srcInfo.provider === 'YouTube' && !isMobile) {
+            clearInlineSlot();
+            removeFloatingShell();
+            closeDocPipIfOpen();
+            state.activeMatchId = null;
+            state.mode = null;
+            refreshAllStreamButtons();
+            window.openExternalStreamPopup(srcInfo.rawUrl);
+            return;
+        }
+
+        // 3. Chrome/Edge escritorio (otros proveedores embebibles) -> Document Picture-in-Picture
         if (srcInfo.canEmbed && 'documentPictureInPicture' in window && typeof window.documentPictureInPicture.requestWindow === 'function') {
             try {
                 closeDocPipIfOpen();
@@ -1009,8 +1024,7 @@
             }
         }
 
-        // 3. Fallback: en escritorio abre ventana emergente flotante; en móvil sin PiP nativo no se simula mini-reproductor
-        const isMobile = /Android|iPhone|iPad|iPod/i.test((navigator && navigator.userAgent) || '');
+        // 4. Fallback: en escritorio abre ventana emergente flotante; en móvil sin PiP nativo no se simula mini-reproductor
         if (!srcInfo.canEmbed || !isMobile) {
             window.openExternalStreamPopup(srcInfo.rawUrl);
             return;
