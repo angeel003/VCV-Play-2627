@@ -2365,7 +2365,7 @@ window.renderPerfilCumpleCard = function(data) {
           <div style="font-size:0.9rem; font-weight:800; color:var(--text-main);">🎂 Mi Cumpleaños <span style="font-size:0.7rem; font-weight:600; color:var(--text-muted);">(opcional)</span></div>
           ${saved ? `<span style="font-size:0.7rem; font-weight:800; color:var(--secondary-color); background:rgba(245,197,66,0.14); padding:2px 8px; border-radius:999px;">${sDia}/${sMes}${sAnio ? '/' + sAnio : ''}</span>` : ''}
         </div>
-        <p style="font-size:0.74rem; color:var(--text-muted); margin:0 0 10px; line-height:1.35;">El año es opcional. El día de tu cumple te saldrá una tarta en el Ranking y un regalo sorpresa de <b style="color:var(--secondary-color);">+1 punto</b>.</p>
+        <p style="font-size:0.74rem; color:var(--text-muted); margin:0 0 10px; line-height:1.35;">El año es opcional. El día de tu cumple te saldrá una tarta en el Ranking y <b style="color:var(--secondary-color);">un regalo sorpresa</b>.</p>
         <div style="display:grid; grid-template-columns: 0.85fr 1.25fr 0.9fr; gap:8px; align-items:center; margin-bottom:8px;">
           <select id="selPerfilCumpleDia" class="form-control" style="padding:8px; font-size:0.8rem;">${optDias}</select>
           <select id="selPerfilCumpleMes" class="form-control" style="padding:8px; font-size:0.8rem;">${optMeses}</select>
@@ -2437,7 +2437,7 @@ window.renderBannerCumplePartidos = function(data, forcePreview = false) {
       <div style="position:relative; margin: 8px auto 12px; max-width: 600px; padding: 13px 14px; border-radius: 16px; background: linear-gradient(135deg, rgba(64, 20, 88, 0.85) 0%, rgba(20, 6, 30, 0.96) 100%); border: 1px solid rgba(245, 197, 66, 0.30); border-left: 3px solid var(--secondary-color); box-shadow: 0 8px 20px rgba(0,0,0,0.28);">
         <button type="button" onclick="window.cerrarBannerCumplePartidos()" aria-label="Cerrar" style="position:absolute; top:9px; right:9px; width:26px; height:26px; border-radius:50%; border:1px solid rgba(255,255,255,0.14); background:rgba(255,255,255,0.06); color:var(--text-muted); font-size:0.78rem; cursor:pointer; display:flex; align-items:center; justify-content:center;">✕</button>
         <div style="font-size:0.86rem; font-weight:800; color:var(--text-main); padding-right:28px; margin-bottom:3px;">🎂 ¡Añade tu cumpleaños!</div>
-        <div style="font-size:0.73rem; color:var(--text-muted); margin-bottom:10px; line-height:1.35;">Es opcional (y el año también). Ese día tendrás una tarta en el Ranking y un regalo de <b style="color:var(--secondary-color);">+1 punto</b>.</div>
+        <div style="font-size:0.73rem; color:var(--text-muted); margin-bottom:10px; line-height:1.35;">Es opcional (el año también). Ese día tendrás una tarta en el Ranking y <b style="color:var(--secondary-color);">un regalo sorpresa</b>.</div>
         <div style="display:grid; grid-template-columns: 0.78fr 1.15fr 0.85fr auto; gap:6px; align-items:center;">
           <select id="selBannerCumpleDia" class="form-control" style="padding:7px 6px; font-size:0.76rem;">${optDias}</select>
           <select id="selBannerCumpleMes" class="form-control" style="padding:7px 6px; font-size:0.76rem;">${optMeses}</select>
