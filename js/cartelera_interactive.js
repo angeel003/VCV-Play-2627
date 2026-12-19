@@ -209,11 +209,11 @@
     window.switchTabV2 = switchTabV2;
 
     window.recargarDatosAppSilencioso = async function(silentToast = false) {
-        if (!currentUser || !currentPassword) return;
+        if (!currentUser || (!currentPassword && !window.vcvSessionToken)) return;
         try {
             const res = await fetchSeguro(scriptURL, {
                 method: 'POST',
-                body: JSON.stringify({ action: 'login', usuario: currentUser, password: currentPassword }),
+                body: JSON.stringify(currentPassword ? { action: 'login', usuario: currentUser, password: currentPassword } : { action: 'login', usuario: currentUser, session_token: window.vcvSessionToken }),
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' }
             });
             const data = await res.json();

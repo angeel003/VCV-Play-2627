@@ -1028,7 +1028,7 @@
         if (!adminWrapper) return;
 
         const { usr, pwd } = getCredentials();
-        if (!usr || !pwd) return;
+        if (!usr || (!pwd && !window.vcvSessionToken)) return;
 
         // 1. Cargar estado de 'Modo Pruebas (Solo Administradores)'
         try {
@@ -1302,7 +1302,7 @@ window.adminCargarLogsNotificaciones = async function() {
         if (!tableContainer) return;
 
         const { usr, pwd } = getCredentials();
-        if (!usr || !pwd) return;
+        if (!usr || (!pwd && !window.vcvSessionToken)) return;
 
         try {
             const res = await fetchSeguro(window.scriptURL, {
