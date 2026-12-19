@@ -2421,6 +2421,9 @@ window.guardarCumplePerfil = async function(source = 'perfil') {
                 if (typeof window.renderClasificacionesV2 === 'function') {
                     try { window.renderClasificacionesV2(window.appData); } catch (_) {}
                 }
+                if (typeof window.renderCumplesHoyBannerPartidos === 'function') {
+                    try { window.renderCumplesHoyBannerPartidos(window.appData); } catch (_) {}
+                }
             }
             if (msg) { msg.style.display = 'block'; msg.style.color = '#10b981'; msg.textContent = data.message; }
             window.renderPerfilCumpleCard(window.appData);
@@ -2462,6 +2465,39 @@ window.cerrarBannerCumplePartidos = function() {
     }
 };
 
+window.renderCumplesHoyBannerPartidos = function(data) {
+    const el = document.getElementById('cumplesHoyBannerPartidos');
+    if (!el) return;
+    const map = (data && data.cumples_hoy && typeof data.cumples_hoy === 'object') ? data.cumples_hoy : {};
+    const names = Object.keys(map).filter(k => map[k]);
+    if (names.length === 0) {
+        el.innerHTML = '';
+        return;
+    }
+    const esc = (typeof window.vcvEsc === 'function') ? window.vcvEsc : (s => String(s || ''));
+    const escAttr = (typeof window.vcvEscAttr === 'function') ? window.vcvEscAttr : esc;
+    const pills = names.map(u => {
+        const info = map[u];
+        const age = (info && typeof info === 'object' && info.edad) ? info.edad : null;
+        const ageTxt = age ? ` <span style="opacity:0.85; font-weight:700;">(${age})</span>` : '';
+        return `<button type="button" onclick="if(typeof window.openPlayerInfo==='function') window.openPlayerInfo('${escAttr(u)}')" style="display:inline-flex; align-items:center; gap:4px; padding:3px 9px; border-radius:999px; border:1px solid rgba(245,197,66,0.38); background:rgba(245,197,66,0.14); color:#ffe27a; font-size:0.78rem; font-weight:800; cursor:pointer;">@${esc(u)}${ageTxt}</button>`;
+    }).join(' ');
+    const isPlural = names.length > 1;
+    const titulo = isPlural ? '🎂 ¡Hoy están de cumple!' : '🎂 ¡Hoy es el cumple de...';
+    const sub = isPlural ? '¡Pásate a felicitarles! 🎉' : '¡Mándale un mensaje para felicitarle! 🎉';
+    el.innerHTML = `
+      <div style="margin: 8px auto 10px; max-width: 600px; padding: 10px 13px; border-radius: 14px; background: linear-gradient(135deg, rgba(245, 197, 66, 0.14) 0%, rgba(74, 21, 98, 0.55) 100%); border: 1px solid rgba(245, 197, 66, 0.34); display: flex; align-items: center; gap: 10px; box-shadow: 0 6px 18px rgba(0,0,0,0.22);">
+        <div style="font-size: 1.45rem; line-height: 1; flex-shrink: 0;">🎉</div>
+        <div style="min-width: 0; flex: 1;">
+          <div style="font-size: 0.78rem; font-weight: 800; color: var(--text-main); margin-bottom: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+            <span>${titulo}</span>
+            ${pills}
+          </div>
+          <div style="font-size: 0.7rem; color: var(--text-muted);">${sub}</div>
+        </div>
+      </div>`;
+};
+
 window.renderBannerCumplePartidos = function(data, forcePreview = false) {
     const bw = document.getElementById('cumpleBannerPartidos');
     if (!bw || !data || window.isGuestMode) return;
@@ -2498,6 +2534,7 @@ window.renderBannerCumplePartidos = function(data, forcePreview = false) {
         const isPrevBanner = qs.includes('preview_cumple_banner=1');
         if (window.appData && !window.isGuestMode) {
             window.renderPerfilCumpleCard(window.appData);
+            window.renderCumplesHoyBannerPartidos(window.appData);
             window.renderBannerCumplePartidos(window.appData, isPrevBanner);
             if (isPrevXmas) {
                 window.mostrarModalRegaloNavidad(window.appData.regalo_navidad || {}, true);
