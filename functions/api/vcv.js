@@ -765,6 +765,7 @@ export async function onRequestPost(context) {
 
     if (action === "login_guest") {
         const autoKeyGuest = 'AUTO_UNFREEZE_' + getLunesSemanaClave(new Date());
+        const isGuestCacheValid = Boolean(Date.now() - isolateSharedCache.timestamp < 90000);
         const [
             rawPartidosRes,
             resOfRes,
@@ -774,16 +775,24 @@ export async function onRequestPost(context) {
             regGuestRes,
             guestGlobalLigaRow
         ] = await Promise.all([
-            db.prepare('SELECT * FROM "Ajustes" WHERE "Visibilidad" != \'OCULTAR\' ORDER BY "timestamp" ASC').all(),
-            db.prepare('SELECT * FROM "Resultados_Oficiales"').all(),
+            (isGuestCacheValid && isolateSharedCache.rawPartidosRes)
+                ? Promise.resolve({ results: ((isolateSharedCache.rawPartidosRes.results) || []).filter(r => r && r.Visibilidad !== 'OCULTAR') })
+                : db.prepare('SELECT * FROM "Ajustes" WHERE "Visibilidad" != \'OCULTAR\' ORDER BY "timestamp" ASC').all(),
+            (isGuestCacheValid && isolateSharedCache.resOfRes)
+                ? Promise.resolve(isolateSharedCache.resOfRes)
+                : db.prepare('SELECT * FROM "Resultados_Oficiales"').all(),
             db.prepare('SELECT * FROM "Permisos_Equipos" WHERE lower("Jugador") = \'invitado\'').first(),
-            db.prepare(`
+            (isGuestCacheValid && isolateSharedCache.rawNotifRes)
+                ? Promise.resolve(isolateSharedCache.rawNotifRes)
+                : db.prepare(`
                 SELECT * FROM "Notificaciones" 
                 WHERE "Visibilidad" IS NULL OR ("Visibilidad" != 'OCULTAR' AND "Visibilidad" != 'BORRADA' AND "Visibilidad" != 'ELIMINADA') 
                 ORDER BY "timestamp" DESC, "ID" DESC
             `).all().catch(() => null),
             db.prepare("SELECT clave, valor FROM Cache_App WHERE clave IN ('FREEZE_OVERRIDE', ?)").bind(autoKeyGuest).all().catch(() => null),
-            db.prepare('SELECT "Regla", "Puntos" FROM "Reglas_Puntuacion"').all().catch(() => null),
+            (isGuestCacheValid && isolateSharedCache.regRowsRes)
+                ? Promise.resolve(isolateSharedCache.regRowsRes)
+                : db.prepare('SELECT "Regla", "Puntos" FROM "Reglas_Puntuacion"').all().catch(() => null),
             db.prepare('SELECT * FROM "Ligas_Equipos" WHERE lower(trim("Liga")) = \'global\'').first().catch(() => null)
         ]);
 

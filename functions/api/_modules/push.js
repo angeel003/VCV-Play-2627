@@ -1244,13 +1244,22 @@ export async function handlePush(action, ctx) {
         if (horaMadridNow === 0 && !body.forzar_partido_id && !forzarResultados) cacheKeys.push(claveResSync);
         const cachePlaceholders = cacheKeys.map(() => '?').join(', ');
 
-        // Ola 1 ligera: solo Cache_App puntual, Ajustes y candidatos MVP si aplica (evita leer Porras/Logs en ticks vacíos)
+        // Ola 1 ligera: filtra Ajustes por ventana de tiempo (idx_ajustes_ts) y MVP por ventana de cierre
+        const minCronTs = viernesCandidato ? (now - (6 * 60 * 60 * 1000)) : minTs;
+        const maxCronTs = viernesCandidato ? (now + (60 * 60 * 60 * 1000)) : maxTs;
+        const ajustesQuery = body.forzar_partido_id
+            ? db.prepare('SELECT * FROM "Ajustes" WHERE "ID_Partido" = ?').bind(String(body.forzar_partido_id).trim()).all()
+            : db.prepare('SELECT * FROM "Ajustes" WHERE "timestamp" >= ? AND "timestamp" <= ?').bind(minCronTs, maxCronTs).all();
+        const mvpQuery = !shouldRunMvp1h
+            ? Promise.resolve({ results: [] })
+            : (body.forzar_partido_id
+                ? db.prepare('SELECT "ID Partido" as id_partido, mvp_cierre_votacion_ts, mvp_publicacion_ts, mvp_visible, mvp_candidatos, mvp_oficial FROM "Resultados_Oficiales" WHERE "ID Partido" = ?').bind(String(body.forzar_partido_id).trim()).all().catch(() => ({ results: [] }))
+                : db.prepare('SELECT "ID Partido" as id_partido, mvp_cierre_votacion_ts, mvp_publicacion_ts, mvp_visible, mvp_candidatos, mvp_oficial FROM "Resultados_Oficiales" WHERE "mvp_visible" = 1 AND LENGTH("mvp_candidatos") > 5 AND ("mvp_oficial" IS NULL OR "mvp_oficial" = \'\') AND "mvp_cierre_votacion_ts" >= ? AND "mvp_cierre_votacion_ts" <= ?').bind(now + (5 * 60 * 1000), now + (65 * 60 * 1000)).all().catch(() => ({ results: [] })));
+
         const [cacheRowsRes, rawPartidosRes, mvpRoRes] = await Promise.all([
             db.prepare(`SELECT clave, valor, timestamp FROM Cache_App WHERE clave IN (${cachePlaceholders})`).bind(...cacheKeys).all().catch(() => ({ results: [] })),
-            db.prepare('SELECT * FROM "Ajustes"').all(),
-            shouldRunMvp1h
-                ? db.prepare('SELECT "ID Partido" as id_partido, mvp_cierre_votacion_ts, mvp_publicacion_ts, mvp_visible, mvp_candidatos, mvp_oficial FROM "Resultados_Oficiales" WHERE "mvp_visible" = 1 AND LENGTH("mvp_candidatos") > 5 AND "mvp_cierre_votacion_ts" > 0').all().catch(() => ({ results: [] }))
-                : Promise.resolve({ results: [] })
+            ajustesQuery,
+            mvpQuery
         ]);
 
         const cacheMap = {};
