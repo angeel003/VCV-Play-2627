@@ -568,9 +568,67 @@ function drawHistorialUI(selectedJornada = 'todas', selectedEquipo = 'todos') {
         listHTML = `<div class="historial-matches-grid" style="display: flex; flex-direction: column; gap: 12px;">` + partidosEvaluados.join("") + `</div>`;
     }
 
+    // Ejemplo numérico real con las reglas vigentes
+    const ejBasePleno = ptsGanador + ptsSets + ptsDiffExacta;
+    const ejMvpBonus = pctMvp > 0 ? Math.ceil(ejBasePleno * (pctMvp / 100)) : 0;
+    const ejTotalConMvp = ejBasePleno + ejMvpBonus;
+    const ejDistCerca = maxDistancia > 2 ? Math.min(2, maxDistancia - 1) : 1;
+    const ejPtsCerca = maxDistancia > 0 ? Math.round(ptsDiffExacta * ((maxDistancia - ejDistCerca) / maxDistancia)) : 0;
+
+    const comoSeCalculanHTML = `
+      <details class="vcv-faq-master" style="margin-top: -6px; margin-bottom: 16px; border: 1px solid rgba(192, 132, 252, 0.25); border-radius: 18px; background: linear-gradient(180deg, rgba(36, 12, 52, 0.88) 0%, rgba(18, 6, 28, 0.96) 100%); overflow: hidden; box-shadow: 0 8px 22px rgba(0,0,0,0.3);">
+        <summary style="padding: 13px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; user-select: none; list-style: none;">
+          <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
+            <span style="width: 28px; height: 28px; border-radius: 9px; background: rgba(245, 197, 66, 0.14); border: 1px solid rgba(245, 197, 66, 0.35); color: var(--secondary-color); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;">
+              <i data-lucide="help-circle" style="width: 15px; height: 15px;"></i>
+            </span>
+            <span style="font-size: 0.86rem; font-weight: 800; color: var(--text-main);">¿Cómo se calculan mis puntos?</span>
+          </div>
+          <span style="font-size: 0.72rem; font-weight: 700; color: var(--secondary-color); white-space: nowrap;">Ver reglas ▾</span>
+        </summary>
+        <div style="padding: 12px 16px 16px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; flex-direction: column; gap: 10px; font-size: 0.8rem; color: var(--text-muted); line-height: 1.45;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);">
+            <div><strong style="color:#38bdf8;">1. Acertar el ganador</strong><br><span style="font-size:0.74rem;">Acertar qué equipo gana el partido, aunque no claves el número de sets.</span></div>
+            <span style="font-family:'Space Grotesk', sans-serif; font-weight:900; color:#38bdf8; white-space:nowrap; font-size:0.86rem;">+${ptsGanador} pts</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);">
+            <div><strong style="color:#10b981;">2. Acertar sets exactos</strong><br><span style="font-size:0.74rem;">Si pronosticas por ejemplo <b>3-1</b> y el partido termina exactamente <b>3-1</b>.</span></div>
+            <span style="font-family:'Space Grotesk', sans-serif; font-weight:900; color:#10b981; white-space:nowrap; font-size:0.86rem;">+${ptsSets} pts</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);">
+            <div>
+              <strong style="color:var(--secondary-color);">3. Diferencia de puntos totales</strong><br>
+              <span style="font-size:0.74rem;">Se suma la diferencia real de todos los sets (local − visitante) y se compara con tu pronóstico:</span>
+              <ul style="margin: 5px 0 0 16px; padding: 0; font-size: 0.73rem;">
+                <li><b>Distancia 0 (exacta):</b> +${ptsDiffExacta} pts.</li>
+                <li><b>Distancia entre 1 y ${maxDistancia - 1}:</b> puntos proporcionales (ej. a ${ejDistCerca} pts de margen: <b>+${ejPtsCerca} pts</b>).</li>
+                <li><b>Distancia de ${maxDistancia} o más:</b> 0 pts en este apartado.</li>
+              </ul>
+            </div>
+            <span style="font-family:'Space Grotesk', sans-serif; font-weight:900; color:var(--secondary-color); white-space:nowrap; font-size:0.86rem;">hasta +${ptsDiffExacta}</span>
+          </div>
+          ${pctMvp > 0 ? `
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 12px; background: rgba(245, 197, 66, 0.06); border: 1px solid rgba(245, 197, 66, 0.22);">
+            <div><strong style="color:var(--secondary-color);">4. Bonus MVP VALCYL</strong><br><span style="font-size:0.74rem;">Si además votas al MVP ganador (y sumas al menos 1 punto en el partido), recibes un extra redondeado hacia arriba.</span></div>
+            <span style="font-family:'Space Grotesk', sans-serif; font-weight:900; color:var(--secondary-color); white-space:nowrap; font-size:0.86rem;">+${pctMvp}%</span>
+          </div>` : ''}
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 12px; background: rgba(231, 76, 60, 0.07); border: 1px solid rgba(231, 76, 60, 0.25);">
+            <div><strong style="color:#ff6b81;">🔥 Partidos Derby (×2)</strong><br><span style="font-size:0.74rem;">Si ambos equipos del partido están en una misma liga que sigues, <b>todo lo que sumes en ese partido se multiplica ×2</b>.</span></div>
+            <span style="font-family:'Space Grotesk', sans-serif; font-weight:900; color:#ff6b81; white-space:nowrap; font-size:0.86rem;">×2</span>
+          </div>
+          <div style="padding: 10px 12px; border-radius: 12px; background: rgba(16, 185, 129, 0.08); border-left: 3px solid var(--success); font-size: 0.74rem; color: var(--text-main);">
+            <b>Ejemplo de pleno:</b> ganas <b>+${ptsGanador}</b> (ganador) + <b>+${ptsSets}</b> (sets exactos) + <b>+${ptsDiffExacta}</b> (diferencia exacta) = <b>${ejBasePleno} pts</b>${pctMvp > 0 ? `. Si aciertas el MVP: +${ejMvpBonus} → <b>${ejTotalConMvp} pts</b>` : ''}. En un Derby serían <b>${ejTotalConMvp * 2} pts</b>.
+          </div>
+          <div style="font-size: 0.71rem; opacity: 0.8; text-align: center;">
+            * Los puntos de los partidos se cierran al empezar el encuentro. El promedio base de arriba no incluye el ×2 de los derbys.
+          </div>
+        </div>
+      </details>
+    `;
+
     // Mini botón para avanzar a la Predicción de Puntos Totales
     const miniBotonTotalesHTML = `
-      <div style="display: flex; justify-content: flex-end; margin-top: -10px; margin-bottom: 22px;">
+      <div style="display: flex; justify-content: flex-end; margin-top: -6px; margin-bottom: 22px;">
         <button type="button" onclick="window.irAPrediccionTotales && window.irAPrediccionTotales()" style="display: inline-flex; align-items: center; gap: 7px; background: rgba(212, 175, 55, 0.12); border: 1px solid rgba(212, 175, 55, 0.45); color: var(--vcv-dorado, #ffd700); padding: 6px 14px; border-radius: 20px; font-size: 0.76rem; font-weight: 800; cursor: pointer; backdrop-filter: blur(4px); box-shadow: 0 2px 8px rgba(0,0,0,0.2); transition: all 0.2s ease;">
           <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--vcv-dorado, #ffd700);"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
           <span>Predicción Puntos Totales</span>
@@ -579,7 +637,7 @@ function drawHistorialUI(selectedJornada = 'todas', selectedEquipo = 'todos') {
       </div>
     `;
 
-    container.innerHTML = topBar + statsHTML + miniBotonTotalesHTML + `<h3 style="font-size:1.1rem; font-weight:800; color:var(--text-main); margin-bottom:12px; margin-top:15px;">Desglose de Partidos</h3>` + listHTML;
+    container.innerHTML = topBar + statsHTML + comoSeCalculanHTML + miniBotonTotalesHTML + `<h3 style="font-size:1.1rem; font-weight:800; color:var(--text-main); margin-bottom:12px; margin-top:15px;">Desglose de Partidos</h3>` + listHTML;
     
     if (typeof window.renderLucideIcons === 'function') {
         window.renderLucideIcons(container);
