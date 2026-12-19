@@ -2465,10 +2465,13 @@ window.cerrarBannerCumplePartidos = function() {
     }
 };
 
-window.renderCumplesHoyBannerPartidos = function(data) {
+window.renderCumplesHoyBannerPartidos = function(data, forcePreview = false) {
     const el = document.getElementById('cumplesHoyBannerPartidos');
     if (!el) return;
-    const map = (data && data.cumples_hoy && typeof data.cumples_hoy === 'object') ? data.cumples_hoy : {};
+    const rawMap = (data && data.cumples_hoy && typeof data.cumples_hoy === 'object') ? data.cumples_hoy : {};
+    const map = (forcePreview && Object.keys(rawMap).length === 0)
+        ? { [((data && data.usuario) || 'Ejemplo')]: { cumple: true, edad: 22 } }
+        : rawMap;
     const names = Object.keys(map).filter(k => map[k]);
     if (names.length === 0) {
         el.innerHTML = '';
@@ -2532,9 +2535,10 @@ window.renderBannerCumplePartidos = function(data, forcePreview = false) {
         const isPrevXmas = qs.includes('preview_navidad=1');
         const isPrevBday = qs.includes('preview_cumple=1');
         const isPrevBanner = qs.includes('preview_cumple_banner=1');
+        const isPrevCumplesHoy = qs.includes('preview_cumples_hoy=1');
         if (window.appData && !window.isGuestMode) {
             window.renderPerfilCumpleCard(window.appData);
-            window.renderCumplesHoyBannerPartidos(window.appData);
+            window.renderCumplesHoyBannerPartidos(window.appData, isPrevCumplesHoy);
             window.renderBannerCumplePartidos(window.appData, isPrevBanner);
             if (isPrevXmas) {
                 window.mostrarModalRegaloNavidad(window.appData.regalo_navidad || {}, true);
