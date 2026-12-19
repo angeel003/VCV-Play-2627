@@ -433,8 +433,16 @@ export async function onRequestPost(context) {
             const [ddStr, mmStr] = savedCumple.split('-');
             const mmNum = parseInt(mmStr, 10);
             const ddNum = parseInt(ddStr, 10);
-            const bdaySeasonYear = mmNum >= 8 ? 2026 : 2027;
-            const bdayTs = getMadridTimestamp(bdaySeasonYear, mmNum - 1, ddNum, 0, 0);
+            let bdayTs;
+            if (mmNum >= 6 && mmNum <= 8) {
+                // Cumpleaños de verano (jun–ago): se desbloquea el día del último partido de la temporada
+                const lastRow = await db.prepare('SELECT MAX("timestamp") as max_ts FROM "Ajustes" WHERE "timestamp" > 0').first().catch(() => null);
+                const lastMatchTs = (lastRow && Number(lastRow.max_ts) > 0) ? Number(lastRow.max_ts) : getMadridTimestamp(2027, 4, 15, 0, 0);
+                bdayTs = lastMatchTs - (12 * 3600000);
+            } else {
+                const bdaySeasonYear = mmNum >= 9 ? 2026 : 2027;
+                bdayTs = getMadridTimestamp(bdaySeasonYear, mmNum - 1, ddNum, 0, 0);
+            }
             if (nowMs < bdayTs) {
                 return jsonResponse({ status: "error", message: "Aún no ha llegado tu cumpleaños de esta temporada." }, 403);
             }
@@ -1878,13 +1886,25 @@ export async function onRequestPost(context) {
         const myCumpleDdMm = String(userRow.Fecha_Cumple || "").trim();
         let myBdayAvailable = false;
         let myBdayIsToday = false;
+        let myBdayIsSummerEarly = false;
         if (/^\d{2}-\d{2}(-\d{4})?$/.test(myCumpleDdMm)) {
             const [ddStr, mmStr] = myCumpleDdMm.split('-');
             const mmNum = parseInt(mmStr, 10);
             const ddNum = parseInt(ddStr, 10);
-            const bdaySeasonYear = mmNum >= 8 ? 2026 : 2027;
-            const myBdayTs = getMadridTimestamp(bdaySeasonYear, mmNum - 1, ddNum, 0, 0);
-            myBdayAvailable = (xmasNowMs >= myBdayTs);
+            if (mmNum >= 6 && mmNum <= 8) {
+                let maxMatchTs = 0;
+                for (const m of (rawPartidos || [])) {
+                    const mts = Number(m && m.timestamp || 0);
+                    if (mts > maxMatchTs) maxMatchTs = mts;
+                }
+                const summerUnlockTs = maxMatchTs > 0 ? (maxMatchTs - 12 * 3600000) : getMadridTimestamp(2027, 4, 15, 0, 0);
+                myBdayAvailable = (xmasNowMs >= summerUnlockTs);
+                myBdayIsSummerEarly = true;
+            } else {
+                const bdaySeasonYear = mmNum >= 9 ? 2026 : 2027;
+                const myBdayTs = getMadridTimestamp(bdaySeasonYear, mmNum - 1, ddNum, 0, 0);
+                myBdayAvailable = (xmasNowMs >= myBdayTs);
+            }
             myBdayIsToday = (`${String(ddNum).padStart(2, '0')}-${String(mmNum).padStart(2, '0')}` === todayDdMm);
         }
 
@@ -2028,6 +2048,7 @@ export async function onRequestPost(context) {
                 disponible: myBdayAvailable,
                 reclamado: myBdayClaimed,
                 es_hoy: myBdayIsToday,
+                es_verano: myBdayIsSummerEarly,
                 anio: '26/27',
                 bonus: 1
             },

@@ -2289,12 +2289,14 @@ window.mostrarModalRegaloCumple = function(regaloCfg, isPreview = false) {
       <div style="width:100%; max-width:340px; border-radius:26px; padding:28px 22px 24px; text-align:center; background:linear-gradient(160deg, rgba(64,18,86,0.97) 0%, rgba(20,6,30,0.99) 100%); border:1px solid rgba(245,197,66,0.45); box-shadow:0 24px 60px rgba(0,0,0,0.7); position:relative;">
         <button type="button" onclick="document.getElementById('vcvCumpleGiftModal')?.remove();" aria-label="Cerrar" style="position:absolute; top:12px; right:12px; width:30px; height:30px; border-radius:50%; border:1px solid rgba(255,255,255,0.14); background:rgba(255,255,255,0.06); color:#fff; font-size:0.9rem; cursor:pointer; display:flex; align-items:center; justify-content:center;">✕</button>
         <div id="vcvCumpleStage">
-          <div style="font-size:4.2rem; line-height:1; margin:6px 0 14px; animation:vcvGiftShake 1.6s ease-in-out infinite; display:inline-block;">🎂</div>
-          <div style="font-family:'Space Grotesk', sans-serif; font-size:1.35rem; font-weight:900; color:#fff; margin-bottom:6px;">${(regaloCfg && regaloCfg.es_hoy === false && !isPreview) ? '¡Cumpleaños atrasado!' : '¡Feliz Cumpleaños!'}</div>
+          <div style="font-size:4.2rem; line-height:1; margin:6px 0 14px; animation:vcvGiftShake 1.6s ease-in-out infinite; display:inline-block;">${(regaloCfg && regaloCfg.es_verano && !isPreview) ? '☀️' : '🎂'}</div>
+          <div style="font-family:'Space Grotesk', sans-serif; font-size:1.35rem; font-weight:900; color:#fff; margin-bottom:6px;">${(regaloCfg && regaloCfg.es_verano && !isPreview) ? '¡Regalo adelantado!' : ((regaloCfg && regaloCfg.es_hoy === false && !isPreview) ? '¡Cumpleaños atrasado!' : '¡Feliz Cumpleaños!')}</div>
           <p style="font-size:0.84rem; color:var(--text-muted); margin:0 0 20px; line-height:1.45;">
-            ${(regaloCfg && regaloCfg.es_hoy === false && !isPreview)
-              ? 'Aunque ya haya pasado tu cumple esta temporada, ¡en VCV Play no se nos olvida!'
-              : 'Como es tu cumple, en VCV Play también tenemos un detallito para ti.'}
+            ${(regaloCfg && regaloCfg.es_verano && !isPreview)
+              ? 'Como tu cumple cae en verano y ya se acaba la liga, ¡te adelantamos tu regalo! ☀️🎂'
+              : ((regaloCfg && regaloCfg.es_hoy === false && !isPreview)
+                ? 'Aunque ya haya pasado tu cumple esta temporada, ¡en VCV Play no se nos olvida!'
+                : 'Como es tu cumple, en VCV Play también tenemos un detallito para ti.')}
           </p>
           <button type="button" id="btnAbrirRegaloCumple" style="width:100%; padding:13px 16px; border:none; border-radius:14px; font-weight:900; font-size:0.92rem; color:#140818; background:linear-gradient(135deg, #ffd766, #f5c542); box-shadow:0 8px 22px rgba(245,197,66,0.35); cursor:pointer;">
             🎁 Abrir mi regalo
