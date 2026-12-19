@@ -586,7 +586,7 @@ function drawHistorialUI(selectedJornada = 'todas', selectedEquipo = 'todos') {
     const totalExtrasPts = extrasEventos.reduce((acc, ev) => acc + ev.pts, 0);
     const extrasEventosHtml = extrasEventos.length > 0
         ? extrasEventos.map(ev => `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:4px; font-size:0.74rem;"><span style="color:var(--text-main);">${ev.label}</span><span style="font-family:'Space Grotesk', sans-serif; font-weight:900; color:#6ee7b7;">+${ev.pts} pt</span></div>`).join('')
-        : `<div style="font-size:0.73rem; color:var(--text-muted); margin-top:3px;">Todavía no has sumado puntos extra de eventos (Navidad, cumpleaños, etc.).</div>`;
+        : `<div style="font-size:0.73rem; color:var(--text-muted); margin-top:3px;">Todavía no tienes puntos extra de eventos.</div>`;
 
     const comoSeCalculanHTML = `
       <details class="vcv-faq-master" style="margin-top: -6px; margin-bottom: 16px; border: 1px solid rgba(192, 132, 252, 0.25); border-radius: 18px; background: linear-gradient(180deg, rgba(36, 12, 52, 0.88) 0%, rgba(18, 6, 28, 0.96) 100%); overflow: hidden; box-shadow: 0 8px 22px rgba(0,0,0,0.3);">
