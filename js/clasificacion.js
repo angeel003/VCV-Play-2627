@@ -545,7 +545,7 @@
                         <div class="user-profile-stat-val" style="color:#fcfaff;">${mediaPos}</div>
                     </div>
                     <div class="user-profile-stat-box">
-                        <div class="user-profile-stat-label" title="Récord de una jornada">Récord J.</div>
+                        <div class="user-profile-stat-label" title="Récord de una semana">Récord S.</div>
                         <div class="user-profile-stat-val" style="color:#10b981;">${recordJornada}</div>
                     </div>
                     <div class="user-profile-stat-box">
@@ -555,7 +555,7 @@
                 </div>
 
                 <div style="text-align: left; margin-bottom: 20px;">
-                    <h4 style="margin: 0 0 8px; font-size: 0.85rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Desglose de Puntos (Jornadas y Partidos)</h4>
+                    <h4 style="margin: 0 0 8px; font-size: 0.85rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Desglose de Puntos (Semanas y Partidos)</h4>
                     <div style="max-height: 220px; overflow-y: auto; padding-right: 5px; scrollbar-width: thin;">
                         ${desgloseHtml}
                     </div>
@@ -1490,17 +1490,17 @@ window.renderRankingV2 = function() {
         }
         let modeDesc = '';
         if (mode === 'vuelta1') {
-            modeDesc = `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">1ª Vuelta · Partidos de ida de cada competición${targetJornadas.length > 0 ? ` (${targetJornadas.length} ${targetJornadas.length === 1 ? 'jornada' : 'jornadas'})` : ''}</div>`;
+            modeDesc = `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">1ª Vuelta · Partidos de ida de cada competición${targetJornadas.length > 0 ? ` (${targetJornadas.length} ${targetJornadas.length === 1 ? 'semana' : 'semanas'})` : ''}</div>`;
         } else if (mode === 'vuelta2') {
             const waitMsg = firstV2DateStr
                 ? `⏳ La 2ª Vuelta arranca el ${firstV2DateStr} con los primeros partidos de vuelta (cada competición según su calendario). Todos partiréis de 0 puntos.`
                 : `⏳ La 2ª Vuelta arranca con los primeros partidos de vuelta de cada competición. Todos partiréis de 0 puntos.`;
             modeDesc = targetJornadas.length > 0
-                ? `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">2ª Vuelta · Partidos de vuelta · Todos parten de 0 (${targetJornadas.length} ${targetJornadas.length === 1 ? 'jornada' : 'jornadas'})</div>`
+                ? `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">2ª Vuelta · Partidos de vuelta · Todos parten de 0 (${targetJornadas.length} ${targetJornadas.length === 1 ? 'semana' : 'semanas'})</div>`
                 : `<div style="background:rgba(212,175,55,0.1); border:1px dashed rgba(212,175,55,0.4); border-radius:8px; padding:8px 10px; text-align:center; font-size:0.74rem; color:var(--secondary-color); margin:4px 0 8px; font-weight:700;">${waitMsg}</div>`;
         } else if (mode === 'ultimas4') {
-            const jTxt = targetJornadas.length > 0 ? targetJornadas.map(j => 'J' + j).join(', ') : 'sin datos todavía';
-            modeDesc = `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">🔥 Estado de forma · Últimas ${targetJornadas.length || 4} jornadas (${jTxt})</div>`;
+            const jTxt = targetJornadas.length > 0 ? targetJornadas.map(j => 'S' + j).join(', ') : 'sin datos todavía';
+            modeDesc = `<div style="text-align:center; font-size:0.73rem; color:var(--secondary-color); margin-bottom:4px; font-weight:700;">🔥 Estado de forma · Últimas ${targetJornadas.length || 4} semanas (${jTxt})</div>`;
         }
         let textoEquipos = equiposQuePuntuan.length > 0 ? "Aquí puntúan: " + equiposQuePuntuan.join(", ") : "Esta clasificación no tiene equipos asignados.";
         html += `${modeDesc}<div style="text-align:center; font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; margin-bottom: 18px; font-style: italic;">${textoEquipos}</div>`;
