@@ -430,7 +430,22 @@ export function getLunesSemanaClave(date = new Date()) {
 export async function verificarDescongelacionAutomatica(db, env, context, preloaded = {}) {
     try {
         const now = new Date();
-        const utcDay = now.getUTCDay(); // 0=Dom, 1=Lun, 2=Mar, 3=Mie, 4=Jue, 5=Vie, 6=Sab
+        let weekdayMadrid = '';
+        let hourMadrid = 0;
+        try {
+            const parts = new Intl.DateTimeFormat('en-US', {
+                timeZone: 'Europe/Madrid',
+                weekday: 'short',
+                hour: 'numeric',
+                hour12: false
+            }).formatToParts(now);
+            weekdayMadrid = (parts.find(p => p.type === 'weekday') || {}).value || '';
+            const hourVal = parseInt((parts.find(p => p.type === 'hour') || {}).value || '0', 10);
+            hourMadrid = hourVal === 24 ? 0 : hourVal;
+        } catch(e) {
+            weekdayMadrid = now.getUTCDay() === 1 ? 'Mon' : '';
+            hourMadrid = now.getUTCHours() + 1;
+        }
 
         const parseOverrideRow = (rowOverride) => {
             if (!rowOverride || !rowOverride.valor) return null;
@@ -448,18 +463,7 @@ export async function verificarDescongelacionAutomatica(db, env, context, preloa
 
         let freezeOverride = preloaded.hasOverride ? parseOverrideRow(preloaded.overrideRow) : undefined;
 
-        if (utcDay !== 1) {
-            return false;
-        }
-
-        let hourMadrid = 0;
-        try {
-            const hourStr = new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: 'numeric', hour12: false }).format(now);
-            hourMadrid = parseInt(hourStr, 10);
-        } catch(e) {
-            hourMadrid = now.getUTCHours() + 1;
-        }
-        if (hourMadrid < 10) {
+        if (weekdayMadrid !== 'Mon' || hourMadrid < 10) {
             return false;
         }
 
@@ -1595,13 +1599,20 @@ export async function handlePush(action, ctx) {
         try {
             const lastSyncRow = cacheMap['LAST_ACTAS_SYNC_TS'] || null;
             const lastSyncTs = lastSyncRow ? Number(lastSyncRow.timestamp || 0) : 0;
-            const hasRecentRfevbMatch = partidos.some(p =>
-                String(p.id_partido || '').startsWith('RFEVB_') &&
-                p.timestamp > 0 && p.timestamp < now && p.timestamp >= now - (48 * 3600 * 1000)
-            );
-            const isMatchPeriod = (diaSemanaMadrid === 6 || diaSemanaMadrid === 0 || diaSemanaMadrid === 1) || hasRecentRfevbMatch;
-            const actasIntervalMs = isMatchPeriod ? (50 * 60 * 1000) : (6 * 60 * 60 * 1000);
-            if (now - lastSyncTs > actasIntervalMs) {
+            const elapsedActasMs = now - lastSyncTs;
+            const actasShortMs = 50 * 60 * 1000;
+            const actasLongMs = 6 * 60 * 60 * 1000;
+            let shouldSyncActas = elapsedActasMs > actasLongMs;
+            if (!shouldSyncActas && elapsedActasMs > actasShortMs) {
+                if (diaSemanaMadrid === 6 || diaSemanaMadrid === 0 || diaSemanaMadrid === 1) {
+                    shouldSyncActas = true;
+                } else {
+                    const recentRfevbRow = await db.prepare('SELECT 1 FROM "Ajustes" WHERE "ID_Partido" LIKE \'RFEVB_%\' AND "timestamp" < ? AND "timestamp" >= ? LIMIT 1')
+                        .bind(now, now - (48 * 3600 * 1000)).first().catch(() => null);
+                    shouldSyncActas = Boolean(recentRfevbRow);
+                }
+            }
+            if (shouldSyncActas) {
                 const actasResponse = await handleMatches('cron_sync_actas', ctx);
                 if (actasResponse) {
                     actasRes = await actasResponse.json().catch(() => null);
