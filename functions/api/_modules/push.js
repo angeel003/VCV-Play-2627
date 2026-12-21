@@ -959,7 +959,7 @@ export async function procesarResumenViernes(db, env, body, subs, insMap, sentSe
 }
 
 export async function handlePush(action, ctx) {
-    const { db, env, body, usuario, getAuthUser } = ctx;
+    const { db, env, context, body, usuario, getAuthUser } = ctx;
 
     if (action === 'get_vapid_public_key') {
         const pubKey = (env && env.VAPID_PUBLIC_KEY) || DEFAULT_VAPID_PUBLIC;
@@ -1233,15 +1233,21 @@ export async function handlePush(action, ctx) {
 
         const shouldRunMvp1h = action === 'cron_recordatorio_mvp_1hora' || (action === 'cron_recordatorio_2horas' && !body.forzar_partido_id);
         const shouldRunViernes = action === 'cron_resumen_viernes' || (action === 'cron_recordatorio_2horas' && !body.forzar_partido_id);
+        const shouldRunAutoUnfreeze = action === 'cron_recordatorio_2horas' && !body.forzar_partido_id;
         const forzarViernes = Boolean(body.forzar_viernes || action === 'cron_resumen_viernes');
         const ignorarFiltros = Boolean(body.ignorar_filtros_prueba || body.forzar_partido_id);
         const viernesCandidato = shouldRunViernes && ((diaSemanaMadrid === 5 && horaMadridNow >= 18) || forzarViernes);
+        const autoUnfreezeCandidato = shouldRunAutoUnfreeze && diaSemanaMadrid === 1 && horaMadridNow >= 10;
+        const autoKeyCron = 'AUTO_UNFREEZE_' + getLunesSemanaClave(new Date(now));
         const forzarResultados = Boolean(body.forzar_resultados_sync);
 
         const cacheKeys = ['LAST_ACTAS_SYNC_TS'];
         if (body.solo_admin === undefined) cacheKeys.push('NOTIF_SOLO_ADMIN');
         if (viernesCandidato && !forzarViernes && !ignorarFiltros) cacheKeys.push(claveViernesCache);
         if (horaMadridNow === 0 && !body.forzar_partido_id && !forzarResultados) cacheKeys.push(claveResSync);
+        if (autoUnfreezeCandidato) {
+            cacheKeys.push('FREEZE_OVERRIDE', autoKeyCron);
+        }
         const cachePlaceholders = cacheKeys.map(() => '?').join(', ');
 
         // Ola 1 ligera: filtra Ajustes por ventana de tiempo (idx_ajustes_ts) y MVP por ventana de cierre
@@ -1634,12 +1640,28 @@ export async function handlePush(action, ctx) {
             erroresCron.push('resultados: ' + (resSyncErr && resSyncErr.message ? resSyncErr.message : String(resSyncErr)));
         }
 
+        // Descongelación automática de rankings los lunes >= 10:00 (Europe/Madrid) sin depender de la primera visita
+        let autoUnfreezeTriggered = false;
+        if (autoUnfreezeCandidato) {
+            try {
+                autoUnfreezeTriggered = await verificarDescongelacionAutomatica(db, env, context, {
+                    hasOverride: true,
+                    overrideRow: cacheMap['FREEZE_OVERRIDE'] || null,
+                    hasAuto: true,
+                    autoRow: cacheMap[autoKeyCron] || null
+                });
+            } catch (unfreezeErr) {
+                erroresCron.push('unfreeze: ' + (unfreezeErr && unfreezeErr.message ? unfreezeErr.message : String(unfreezeErr)));
+            }
+        }
+
         if (noSubsEarly) {
             return jsonResponse({
                 status: 'success',
                 message: 'No hay usuarios suscritos a notificaciones Push.',
                 partidos_encontrados: partidosObjetivo.length,
                 enviados: 0,
+                descongelacion_auto: autoUnfreezeTriggered,
                 actas_sync: actasRes ? { checked: actasRes.checked, actas_added: actasRes.actas_added } : 'skipped_recently',
                 resultados_sync: resultadosSyncRes ? { checked: resultadosSyncRes.checked, applied_count: resultadosSyncRes.applied_count, applied_ids: resultadosSyncRes.applied_ids } : 'skipped',
                 solo_admin: soloAdmin
@@ -1659,6 +1681,7 @@ export async function handlePush(action, ctx) {
             enviados: totalEnviados,
             enviados_mvp: mvpRes.totalEnviadosMvp,
             enviados_viernes: resumenViernesRes.totalEnviadosViernes,
+            descongelacion_auto: autoUnfreezeTriggered,
             actas_sync: actasRes ? { checked: actasRes.checked, actas_added: actasRes.actas_added } : 'skipped_recently',
             resultados_sync: resultadosSyncRes ? { checked: resultadosSyncRes.checked, applied_count: resultadosSyncRes.applied_count, applied_ids: resultadosSyncRes.applied_ids } : 'skipped',
             solo_admin: soloAdmin,
