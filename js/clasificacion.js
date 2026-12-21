@@ -1,6 +1,36 @@
 // ==================================================================
 // CLASIFICACIONES, PODIOS, ESTADÍSTICAS Y PERFIL DE JUGADOR
 // ==================================================================
+    const VCV_BASE_SEASON_TS = 1790892000000; // Viernes 2 Octubre 2026 00:00 CEST
+    const VCV_ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+    window.getSemanaIndexFromMatch = function(p) {
+        if (p && p.timestamp && Number(p.timestamp) >= VCV_BASE_SEASON_TS) {
+            return Math.floor((Number(p.timestamp) - VCV_BASE_SEASON_TS) / VCV_ONE_WEEK_MS) + 1;
+        }
+        const fallback = parseInt(p && p.ronda_global, 10);
+        if (!isNaN(fallback) && fallback > 0) return fallback;
+        return parseInt(p && p.jornada_eq, 10) || 1;
+    };
+
+    window.formatSemanaFindeLabel = function(semanaNum) {
+        const n = parseInt(semanaNum, 10);
+        if (isNaN(n) || n <= 0) return `S${semanaNum}`;
+        const friMs = VCV_BASE_SEASON_TS + (n - 1) * VCV_ONE_WEEK_MS + 12 * 3600 * 1000;
+        const sunMs = friMs + 2 * 24 * 60 * 60 * 1000;
+        try {
+            const fmtPart = (ms, opt) => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', ...opt }).format(new Date(ms)).replace(/\./g, '').trim();
+            const d1 = fmtPart(friMs, { day: 'numeric' });
+            const m1 = fmtPart(friMs, { month: 'short' }).toLowerCase();
+            const d2 = fmtPart(sunMs, { day: 'numeric' });
+            const m2 = fmtPart(sunMs, { month: 'short' }).toLowerCase();
+            const range = (m1 === m2) ? `${d1}–${d2} ${m1}` : `${d1} ${m1}–${d2} ${m2}`;
+            return `S${n} · ${range}`;
+        } catch (e) {
+            return `S${n}`;
+        }
+    };
+
     window.updateHeaderStats = function() {
         if (!window.appData || !window.appData.clasificaciones || !window.appData.ligas || window.appData.ligas.length === 0) return;
         let loggedUser = window.appData.usuario || (typeof currentUser !== 'undefined' ? currentUser : '');
@@ -106,8 +136,7 @@
 
                 let isDerbyInLiga = Boolean(equiposDeEstaLiga && hasLocalInLiga && hasRivalInLiga && p.es_derby);
 
-                let jNum = parseInt(p.ronda_global);
-                if (isNaN(jNum) || jNum <= 0) jNum = parseInt(p.jornada_eq) || 1;
+                let jNum = window.getSemanaIndexFromMatch(p);
 
                 const oSets = p.oficial_sets.split("-");
                 const oLocalWin = parseInt(oSets[0]) > parseInt(oSets[1]);
@@ -233,7 +262,7 @@
                     desgloseHtml += `
                         <div style="padding: 6px 0; border-bottom: 1px dashed rgba(255,255,255,0.1);">
                             <div style="display:flex; justify-content:space-between; align-items:center;">
-                                <span style="font-size:0.82rem; font-weight:800; color:var(--text-main);">Jornada ${j}</span>
+                                <span style="font-size:0.82rem; font-weight:800; color:var(--text-main);">${window.formatSemanaFindeLabel(j)}</span>
                                 <span style="font-weight:800; color:var(--secondary-color); font-size:0.92rem;">+${jData.totalPts} pts</span>
                             </div>
                             <div style="margin-top:4px;">
@@ -322,7 +351,7 @@
                     if (isViewingOther && isFrozenThisLiga && String(j) === String(data.jornada)) {
                         desgloseHtml += `
                             <div style="display:flex; justify-content:space-between; align-items:center; padding: 6px 0; border-bottom: 1px dashed rgba(255,255,255,0.1);">
-                                <span style="font-size:0.8rem; font-weight:700;">Jornada ${j}</span>
+                                <span style="font-size:0.8rem; font-weight:700;">${window.formatSemanaFindeLabel(j)}</span>
                                 <div style="display:flex; gap:12px; align-items:center;">
                                     <span style="font-weight:700; color:#3498db; font-size:0.82rem;">❄️ Puntos congelados</span>
                                 </div>
@@ -336,7 +365,7 @@
                     if (ptsJ > maxPVal) maxPVal = ptsJ;
                     desgloseHtml += `
                         <div style="display:flex; justify-content:space-between; align-items:center; padding: 9px 12px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; margin-bottom: 6px;">
-                            <span style="font-size:0.82rem; font-weight:800; color:var(--text-main);">Jornada ${j}</span>
+                            <span style="font-size:0.82rem; font-weight:800; color:var(--text-main);">${window.formatSemanaFindeLabel(j)}</span>
                             <span style="font-weight:900; color:var(--secondary-color); font-size:0.95rem; font-family:'Space Grotesk',sans-serif;">+${ptsJ} pts</span>
                         </div>
                     `;
@@ -1362,7 +1391,7 @@ window.renderRankingV2 = function() {
         
         const badgeLabel = mode === 'vuelta1'
             ? '1ª Vuelta'
-            : (mode === 'vuelta2' ? '2ª Vuelta' : (mode === 'ultimas4' ? 'Últimas 4 J.' : `Jornada ${maxJornada}`));
+            : (mode === 'vuelta2' ? '2ª Vuelta' : (mode === 'ultimas4' ? 'Últimas 4 S.' : window.formatSemanaFindeLabel(maxJornada)));
 
         // Cabecera y Jornada
         html += `<div class="card-title-row" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
