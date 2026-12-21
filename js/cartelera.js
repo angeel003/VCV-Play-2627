@@ -765,7 +765,60 @@ window.renderCarteleraHTML = function(data) {
     });
 
     if (equiposPermitidos === 0) {
-        htmlPartidos = `<div class="alert-box alert-warning" style="display:block;">No hay partidos pendientes de predecir o en curso en este momento.</div>`;
+        const nowEmptyMs = Date.now();
+        const futurosPermitidos = (Array.isArray(data.todos_partidos) ? data.todos_partidos : [])
+            .filter(m => m && Number(m.timestamp) > nowEmptyMs && !(m.oficial_sets && String(m.oficial_sets).trim() !== ''))
+            .sort((a, b) => Number(a.timestamp) - Number(b.timestamp));
+        const proximoPartido = futurosPermitidos[0] || null;
+
+        let proximoHtml = '';
+        if (proximoPartido) {
+            let fechaLarga = '';
+            let horaStr = '';
+            try {
+                const dt = new Date(Number(proximoPartido.timestamp));
+                const rawFecha = new Intl.DateTimeFormat('es-ES', {
+                    timeZone: 'Europe/Madrid',
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'long'
+                }).format(dt);
+                fechaLarga = rawFecha.charAt(0).toUpperCase() + rawFecha.slice(1);
+                horaStr = new Intl.DateTimeFormat('es-ES', {
+                    timeZone: 'Europe/Madrid',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: false
+                }).format(dt);
+            } catch (_) {}
+
+            const localTxt = window.vcvEsc ? window.vcvEsc(proximoPartido.equipo_local || '') : (proximoPartido.equipo_local || '');
+            const rivalTxt = window.vcvEsc ? window.vcvEsc(proximoPartido.rival || '') : (proximoPartido.rival || '');
+            proximoHtml = `
+                <div style="margin-top:18px; font-size:0.86rem; color:var(--text-muted); line-height:1.5;">
+                    <div style="text-transform:uppercase; letter-spacing:0.9px; font-size:0.68rem; font-weight:700; opacity:0.7; margin-bottom:4px;">Próximo partido</div>
+                    <div style="font-size:1.05rem; font-weight:800; color:var(--vcv-dorado, #f5c542); font-family:'Space Grotesk', sans-serif;">${fechaLarga}${horaStr ? ` · ${horaStr}` : ''}</div>
+                    ${(localTxt && rivalTxt) ? `<div style="font-size:0.8rem; opacity:0.8; margin-top:2px;">${localTxt} vs ${rivalTxt}</div>` : ''}
+                </div>`;
+        }
+
+        htmlPartidos = `
+            <div style="text-align:center; padding:54px 20px 44px; background:transparent; border:none;">
+                <div style="display:inline-flex; align-items:center; justify-content:center; width:46px; height:46px; border-radius:50%; background:rgba(199,148,206,0.12); color:#e2a6ea; margin-bottom:14px;">
+                    <i data-lucide="calendar-clock" style="width:22px; height:22px;"></i>
+                </div>
+                <div style="font-family:'Space Grotesk', sans-serif; font-size:1.15rem; font-weight:800; color:var(--text-main); letter-spacing:-0.2px;">No hay partidos próximamente</div>
+                <div style="font-size:0.86rem; color:var(--text-muted); margin-top:6px; max-width:300px; margin-left:auto; margin-right:auto; line-height:1.45;">
+                    Ahora mismo no hay pronósticos abiertos ni partidos en juego.
+                </div>
+                ${proximoHtml}
+                <div style="margin-top:24px;">
+                    <button type="button" onclick="if(typeof switchTabV2==='function') switchTabV2('calendarioSection', document.querySelector('.nav-item-v2[onclick*=calendarioSection]'));" style="display:inline-flex; align-items:center; gap:8px; background:rgba(199,148,206,0.14); color:#f3e8ff; border:1px solid rgba(199,148,206,0.38); padding:10px 20px; border-radius:999px; font-size:0.85rem; font-weight:700; cursor:pointer; transition:all 0.2s ease;">
+                        <i data-lucide="calendar" style="width:16px; height:16px;"></i>
+                        <span>Ir al calendario</span>
+                    </button>
+                </div>
+            </div>`;
         const bSub = document.getElementById('btnSubmit');
         if (bSub) bSub.style.display = "none";
     } else if (equiposPermitidos === equiposCerrados || window.isGuestMode) {
