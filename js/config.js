@@ -2,7 +2,7 @@
 // CONFIGURACIÓN GLOBAL, ESTADO Y UTILIDADES
 // ==================================================================
 
-window._imgCacheBust = '20261221_v1';
+window._imgCacheBust = '20261221_v2';
 
 // Helpers globales de seguridad XSS (HTML, atributos JS y URLs)
 window.vcvEsc = function(val) {
